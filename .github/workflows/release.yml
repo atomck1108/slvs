@@ -298,7 +298,9 @@ jobs:
           Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
           $env:Path = "$env:USERPROFILE\scoop\shims;$env:Path"
           # Код выхода scoop (скрипт PowerShell) ненадёжен — проверяется результат: есть ли slvs.exe.
-          scoop bucket add slvs "$env:GITHUB_WORKSPACE\tap"
+          # Scoop принимает только адрес git: локальный путь D:\… отклоняет («not a valid Git URL»).
+          scoop bucket add slvs ('file:///' + ("$env:GITHUB_WORKSPACE/tap" -replace '\\', '/'))
+          if (-not (Test-Path "$env:USERPROFILE\scoop\buckets\slvs\bucket\slvs.json")) { throw 'scoop bucket add slvs не добавил бакет' }
           scoop install slvs/slvs
           $exe = "$env:LOCALAPPDATA\S.L.V.S.\slvs.exe"
           if (-not (Test-Path $exe)) { throw "После scoop install нет $exe" }

@@ -100,8 +100,7 @@ export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }:
             className="agent-plan-chip ctx-chip"
             title={`${ctx}\nКонтекст разговора: ${v?.context?.tokens ?? '?'} из ${v?.context?.window} токенов. Сжатий: ${v?.context?.compactions ?? 0}`}
           >
-            <span className="wide-label">{ctx}</span>
-            <span className="short-label">{v?.context?.percent} %</span>
+            {v?.context?.percent} %
           </span>
         )}
         {!curator && taskId && (
@@ -112,8 +111,7 @@ export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }:
               title="Сжать разговор агента сейчас (/compact): план и задача сохраняются; только между фазами"
               aria-label="Сжать сейчас"
             >
-              <span className="wide-label">Сжать сейчас</span>
-              <span className="short-label">Сжать</span>
+              Сжать
             </button>
           </>
         )}
@@ -134,8 +132,7 @@ export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }:
               title="Сжать разговор сейчас (/compact): план, решения и вопросы сохраняются, вывод команд — по строке"
               aria-label="Сжать сейчас"
             >
-              <span className="wide-label">Сжать сейчас</span>
-              <span className="short-label">Сжать</span>
+              Сжать
             </button>
           </>
         )}
