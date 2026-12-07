@@ -1,0 +1,5 @@
+/* Экономия вызовов (Efficiency.tsx). */
+.eff-examples code,
+.eff-note {
+  overflow-wrap: anywhere;
+}

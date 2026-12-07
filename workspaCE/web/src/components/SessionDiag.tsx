@@ -1,0 +1,494 @@
+// Зависший ответ и журнал сессии: полоса «нет ответа модели» с повтором на другой модели и окно
+// с хвостом журнала (`DATA_DIR/logs/sessions/…`). Серверная часть — desk-server/src/diag.rs.
+import { useEffect, useRef, useState } from 'react';
+import type { ChatItem, ModelsInfo, SessionLogTail, SessionState, UpstreamErrors } from '../../../shared/types.ts';
+import { api, errorText } from '../api.ts';
+import { Icon } from './Icon.tsx';
+import { ModelPicker } from './ModelPicker.tsx';
+import { loopDetail, loopTitle } from '../loopGuard.ts';
+import { typingNow } from '../typing.ts';
+
+/** Без событий модели дольше — «нет ответа модели N с». */
+export const SILENT_AFTER = 45_000;
+/** Дольше — полоса с действиями и ошибками CLIProxy. */
+export const STALL_AFTER = 120_000;
+
+function clock(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(s / 60);
+  return m ? `${m}:${String(s % 60).padStart(2, '0')}` : `${s} с`;
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    // Раз в секунду меняется только текст полосы; пока печатают — стоит (кадр — перерисовка всего окна).
+    // Тик — на целой секунде таймлайна документа, там же, где шаги пульса и спиннеров (anim.ts):
+    // одна перерисовка на всё, а не своя у таймера.
+    let t = 0;
+    const tick = () => {
+      if (!typingNow()) setNow(Date.now());
+      t = window.setTimeout(tick, 1001 - (performance.now() % 1000));
+    };
+    t = window.setTimeout(tick, 1001 - (performance.now() % 1000));
+    return () => clearTimeout(t);
+  }, [active]);
+  return now;
+}
+
+/** Телефон: кнопка «⋯» компактной полосы — раскрывает подробности и смену модели слоем над полосой. */
+function MoreToggle({ open, onToggle, label = '⋯' }: { open: boolean; onToggle: () => void; label?: string }) {
+  return (
+    <button
+      className={`link-btn stall-more-btn${open ? ' on' : ''}`}
+      onClick={onToggle}
+      aria-expanded={open}
+      title={open ? 'Свернуть подробности' : 'Подробности и смена модели'}
+    >
+      {open ? '✕' : label}
+    </button>
+  );
+}
+
+/** Класс полосы: на телефоне компактная (строка-заголовок), раскрытая — с подробностями слоем над ней. */
+const barClass = (base: string, compact: boolean, open: boolean) => `${base}${compact ? ' compact' : ''}${compact && open ? ' open' : ''}`;
+
+/** Что сейчас идёт в ходе: длинный инструмент — это не зависание. */
+function runningTool(items: ChatItem[]): string | null {
+  for (let i = items.length - 1; i >= 0 && i >= items.length - 30; i--) {
+    const it = items[i];
+    if (it.kind === 'tool' && it.status === 'running') return it.name;
+    if (it.kind === 'user' && !it.queued) break;
+  }
+  return null;
+}
+
+export function StallBar({
+  sessionId,
+  state,
+  items,
+  lastEventAt,
+  agent,
+  models,
+  projectId,
+  onLog,
+  onNotify,
+  compact = false,
+}: {
+  sessionId: string;
+  state: SessionState;
+  items: ChatItem[];
+  /** Когда пришло последнее событие модели (дельта, элемент, activity), мс. */
+  lastEventAt: number;
+  agent: string;
+  models: ModelsInfo | null;
+  projectId: string;
+  onLog: () => void;
+  onNotify: (text: string, kind?: 'info' | 'error') => void;
+  /** Телефон: строка-заголовок, подробности и действия — по «⋯». */
+  compact?: boolean;
+}) {
+  const turn = state.turn;
+  // Раскрыта на телефоне — до конца этого хода.
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const active = state.status === 'running' && !!turn;
+  const now = useNow(active);
+  const [upstream, setUpstream] = useState<UpstreamErrors | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fetchedFor = useRef<string | null>(null);
+
+  const started = turn ? Date.parse(turn.startedAt) : now;
+  const last = Math.max(lastEventAt, started, turn?.firstEventAt ? Date.parse(turn.firstEventAt) : 0);
+  const silent = now - last;
+  const tool = runningTool(items);
+  const stalled = active && !tool && (silent >= STALL_AFTER || (!!turn?.retry && silent >= SILENT_AFTER));
+
+  // Ошибки CLIProxy за этот ход — один раз, когда ход признан зависшим.
+  useEffect(() => {
+    if (!stalled || !turn || fetchedFor.current === turn.startedAt) return;
+    fetchedFor.current = turn.startedAt;
+    api<UpstreamErrors>(`/api/claude/sessions/${sessionId}/upstream`)
+      .then(setUpstream)
+      .catch((e: unknown) => setUpstream({ ok: false, error: errorText(e), since: 0, errorLogs: [], lines: [], hint: null }));
+  }, [stalled, turn, sessionId]);
+  useEffect(() => {
+    if (!active) setUpstream(null);
+  }, [active]);
+
+  if (!active || !turn) return null;
+
+  const retry = async (model: string) => {
+    setBusy(true);
+    try {
+      const r = await api<{ sent: number }>(`/api/claude/sessions/${sessionId}/retry`, { json: { model: model || null } });
+      onNotify(`Повтор на ${model || 'модели по умолчанию'}: сообщений ${r.sent}`, 'info');
+    } catch (e) {
+      onNotify(errorText(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const interrupt = () =>
+    void api(`/api/claude/sessions/${sessionId}/interrupt`, { json: {} }).catch((e: unknown) => onNotify(errorText(e), 'error'));
+
+  const r = turn.retry;
+  const retryText = r
+    ? `CLI повторяет запрос${r.status ? `: ${r.status}` : ''} ${r.error ? `(${r.error})` : ''}, попытка ${r.attempt}/${r.maxRetries}${r.waitedMs ? `, ждал ответа ${clock(r.waitedMs)}` : ''}`
+    : null;
+
+  let line: string;
+  if (tool) line = `${agent} работает ${clock(now - started)} · выполняется ${tool}`;
+  else if (silent >= SILENT_AFTER) line = `${agent} работает ${clock(now - started)} · нет ответа модели ${clock(silent)}`;
+  else line = `${agent} работает ${clock(now - started)}${turn.firstTokenAt ? '' : ' · ждём первый ответ'}`;
+
+  const open = openFor === turn.startedAt;
+  const more = !!(retryText || turn.error) || stalled;
+  return (
+    <div className={barClass(`stall-bar${stalled ? ' stalled' : silent >= SILENT_AFTER && !tool ? ' silent' : ''}`, compact, open)}>
+      <div className="stall-line">
+        <Icon name={stalled ? 'stop' : 'history'} />
+        <span className="stall-text">
+          <span>{line}</span>
+          {turn.messages > 1 && <span className="muted"> · сообщений в ходе: {turn.messages}</span>}
+        </span>
+        {compact && stalled && (
+          <button
+            className="btn small"
+            onClick={interrupt}
+            disabled={busy}
+          >
+            Прервать
+          </button>
+        )}
+        <button
+          className="link-btn"
+          onClick={onLog}
+          title="Журнал сессии: что приходило от CLI и когда"
+        >
+          Журнал
+        </button>
+        {compact && more && (
+          <MoreToggle
+            open={open}
+            onToggle={() => setOpenFor(open ? null : turn.startedAt)}
+          />
+        )}
+      </div>
+      {(!compact || open) && more && (
+      <div className="stall-more">
+      {(retryText || turn.error) && (
+        <div className="stall-detail">
+          {retryText && <div>{retryText}</div>}
+          {turn.error && <div className="stall-error">{turn.error}</div>}
+        </div>
+      )}
+      {stalled && (
+        <>
+          {upstream && (
+            <div className="stall-detail">
+              {upstream.error && <div className="muted">{upstream.error}</div>}
+              {upstream.errorLogs.map((l) => (
+                <details key={l.name}>
+                  <summary>
+                    CLIProxy: {l.name} ({new Date(l.modified * 1000).toLocaleTimeString()})
+                  </summary>
+                  <pre className="stall-pre">{l.excerpt}</pre>
+                </details>
+              ))}
+              {upstream.lines.length > 0 && (
+                <details open={!upstream.errorLogs.length}>
+                  <summary>Журнал CLIProxy: строк с ошибками {upstream.lines.length}</summary>
+                  <pre className="stall-pre">{upstream.lines.slice(-12).join('\n')}</pre>
+                </details>
+              )}
+              {upstream.ok && !upstream.errorLogs.length && !upstream.lines.length && (
+                <div className="muted">CLIProxy с начала хода ошибок не записал: запрос, похоже, ещё ждёт ответа провайдера.</div>
+              )}
+              {upstream.hint && <div className="muted">{upstream.hint}</div>}
+            </div>
+          )}
+          <div className="stall-actions">
+            {!compact && (
+              <button
+                className="btn small"
+                onClick={interrupt}
+                disabled={busy}
+              >
+                Прервать
+              </button>
+            )}
+            <span className="muted small">Сменить модель и повторить:</span>
+            <ModelPicker
+              info={models}
+              value=""
+              onChange={(m) => void retry(m)}
+              projectId={projectId}
+              defaultLabel="Модель по умолчанию"
+              title="Прервать ход, сменить модель и отправить заново неотвеченные сообщения и очередь"
+            />
+          </div>
+        </>
+      )}
+      </div>
+      )}
+    </div>
+  );
+}
+
+/** У провайдера кончились деньги или квота (`SessionState.exhausted`): повторять бесполезно —
+ * пополнить или сменить модель и повторить неотвеченное. */
+export function ExhaustedBar({
+  sessionId,
+  state,
+  models,
+  projectId,
+  onNotify,
+  compact = false,
+}: {
+  sessionId: string;
+  state: SessionState;
+  models: ModelsInfo | null;
+  projectId: string;
+  onNotify: (text: string, kind?: 'info' | 'error') => void;
+  /** Телефон: строка-заголовок, подробности и смена модели — по кнопке. */
+  compact?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const e = state.exhausted;
+  if (!e) return null;
+  const fix = e.kind === 'quota' ? 'дождитесь новой квоты или смените модель' : e.kind === 'no_auth' ? 'проверьте учётку в CLIProxy или смените модель' : 'пополните или смените модель';
+  const retry = async (model: string) => {
+    setBusy(true);
+    try {
+      const r = await api<{ sent: number }>(`/api/claude/sessions/${sessionId}/retry`, { json: { model: model || null } });
+      onNotify(`Повтор на ${model || 'модели по умолчанию'}: сообщений ${r.sent}`, 'info');
+    } catch (err) {
+      onNotify(errorText(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Модели того же исчерпанного провайдера в выборе не помогут — их видно, но помечены.
+  return (
+    <div className={barClass('stall-bar stalled exhausted-bar', compact, open)}>
+      <div className="stall-line">
+        <Icon name="stop" />
+        <strong className="stall-text">
+          {e.label}: {e.reason} — {fix}
+        </strong>
+        {compact && (
+          <MoreToggle
+            open={open}
+            onToggle={() => setOpen(!open)}
+            label="Сменить модель"
+          />
+        )}
+      </div>
+      {(!compact || open) && (
+      <div className="stall-more">
+      {compact && (
+        <strong className="stall-full">
+          {e.label}: {e.reason} — {fix}
+        </strong>
+      )}
+      <div className="stall-detail">
+        <div className="stall-error">{e.detail}</div>
+      </div>
+      <div className="stall-actions">
+        <span className="muted small">Сменить модель и повторить:</span>
+        <ModelPicker
+          info={models}
+          value=""
+          onChange={(m) => void retry(m)}
+          projectId={projectId}
+          defaultLabel="Модель по умолчанию"
+          title="Сменить модель и отправить заново сообщения, на которые провайдер не ответил"
+        />
+        {busy && <span className="muted small">…</span>}
+      </div>
+      </div>
+      )}
+    </div>
+  );
+}
+
+/** Модель в ходе повторяет одно и то же (`SessionState.loopAlert`): прервать, сменить модель и
+ * повторить, открыть журнал. Висит до следующего хода; «Скрыть» убирает её только здесь. */
+export function LoopBar({
+  sessionId,
+  state,
+  models,
+  projectId,
+  onLog,
+  onNotify,
+  compact = false,
+}: {
+  sessionId: string;
+  state: SessionState;
+  models: ModelsInfo | null;
+  projectId: string;
+  onLog: () => void;
+  onNotify: (text: string, kind?: 'info' | 'error') => void;
+  /** Телефон: строка-заголовок с «Прервать»/«Журнал»/«Скрыть», пояснение и смена модели — по «⋯». */
+  compact?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [hidden, setHidden] = useState<string | null>(null);
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const a = state.loopAlert;
+  if (!a || hidden === a.at) return null;
+  const running = state.status === 'running' && !!state.turn;
+  const retry = async (model: string) => {
+    setBusy(true);
+    try {
+      const r = await api<{ sent: number }>(`/api/claude/sessions/${sessionId}/retry`, { json: { model: model || null } });
+      onNotify(`Повтор на ${model || 'модели по умолчанию'}: сообщений ${r.sent}`, 'info');
+    } catch (err) {
+      onNotify(errorText(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const interrupt = () =>
+    void api(`/api/claude/sessions/${sessionId}/interrupt`, { json: {} }).catch((e: unknown) => onNotify(errorText(e), 'error'));
+  const open = openFor === a.at;
+  return (
+    <div className={barClass('stall-bar stalled loop-bar', compact, open)}>
+      <div className="stall-line">
+        <Icon name="stop" />
+        <strong className="stall-text">{loopTitle(a)}</strong>
+        {compact && running && (
+          <button
+            className="btn small"
+            onClick={interrupt}
+            disabled={busy}
+          >
+            Прервать
+          </button>
+        )}
+        <button
+          className="link-btn"
+          onClick={onLog}
+          title="Журнал сессии: повторы, пустые результаты, блок записи на доску"
+        >
+          Журнал
+        </button>
+        {!running && (
+          <button
+            className="link-btn"
+            onClick={() => setHidden(a.at)}
+          >
+            Скрыть
+          </button>
+        )}
+        {compact && (
+          <MoreToggle
+            open={open}
+            onToggle={() => setOpenFor(open ? null : a.at)}
+          />
+        )}
+      </div>
+      {(!compact || open) && (
+      <div className="stall-more">
+      {compact && <strong className="stall-full">{loopTitle(a)}</strong>}
+      <div className="stall-detail">
+        <div className="stall-error">{loopDetail(a, running)}</div>
+      </div>
+      <div className="stall-actions">
+        {running && !compact && (
+          <button
+            className="btn small"
+            onClick={interrupt}
+            disabled={busy}
+          >
+            Прервать
+          </button>
+        )}
+        <span className="muted small">Сменить модель и повторить:</span>
+        <ModelPicker
+          info={models}
+          value=""
+          onChange={(m) => void retry(m)}
+          projectId={projectId}
+          defaultLabel="Модель по умолчанию"
+          title="Прервать ход, сменить модель и отправить заново сообщения этого хода"
+        />
+        {busy && <span className="muted small">…</span>}
+      </div>
+      </div>
+      )}
+    </div>
+  );
+}
+
+export function LogDialog({ sessionId, onClose, onNotify }: { sessionId: string; onClose: () => void; onNotify: (text: string, kind?: 'info' | 'error') => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [log, setLog] = useState<SessionLogTail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pre = useRef<HTMLPreElement>(null);
+  const load = () =>
+    api<SessionLogTail>(`/api/claude/sessions/${sessionId}/log?tail=131072`)
+      .then((l) => {
+        setLog(l);
+        setError(null);
+      })
+      .catch((e: unknown) => setError(errorText(e)));
+  useEffect(() => {
+    dialog.current?.showModal();
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+  useEffect(() => {
+    if (pre.current) pre.current.scrollTop = pre.current.scrollHeight;
+  }, [log]);
+  const openDir = () =>
+    void api(`/api/claude/sessions/${sessionId}/log/open`, { json: {} }).catch((e: unknown) => onNotify(errorText(e), 'error'));
+  return (
+    <dialog
+      ref={dialog}
+      className="dialog log-dialog"
+      onClose={onClose}
+    >
+      <h2>Журнал сессии</h2>
+      <div className="muted small log-path">
+        {log?.path ?? (log ? 'Журнала этой сессии нет (сессия открыта до обновления панели?)' : 'Загрузка…')}
+        {log && (
+          <>
+            <br />
+            Журнал сервера: {log.serverLog}
+          </>
+        )}
+      </div>
+      {error && <div className="banner error">{error}</div>}
+      <pre
+        ref={pre}
+        className="log-text"
+      >
+        {log?.text || ''}
+      </pre>
+      <div className="dialog-actions">
+        <button
+          className="btn"
+          onClick={() => void load()}
+        >
+          Обновить
+        </button>
+        <button
+          className="btn"
+          onClick={openDir}
+        >
+          Открыть папку
+        </button>
+        <button
+          className="btn primary"
+          onClick={() => dialog.current?.close()}
+        >
+          Закрыть
+        </button>
+      </div>
+    </dialog>
+  );
+}

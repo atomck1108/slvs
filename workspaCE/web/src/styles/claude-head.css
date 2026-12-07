@@ -1,0 +1,518 @@
+/* ---------- Claude ---------- */
+.claude {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Обёртки шапки для телефона (строка в потоке и слой кнопок поверх ленты): на ПК их нет в раскладке. */
+.claude-top,
+.claude-drawer {
+  display: contents;
+}
+
+.claude-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px 14px;
+  /* Шапка и строка настроек не сжимаются лентой и не просвечивают: лента прокручивается под ними. */
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+  background: var(--surface);
+}
+
+.claude-title strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.claude-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.claude-title > div {
+  min-width: 0;
+}
+
+.claude-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: #d97757;
+  color: #fff;
+  flex: none;
+}
+
+.claude-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* «закрепить»/«закреплена» — словом, не квадратной иконкой (иначе текст наезжал на соседей). */
+/* Кнопки только для узкого экрана (пункты «⋯» вместо иконок шапки чата); на ПК их нет. */
+.claude .narrow-only {
+  display: none;
+}
+
+.claude-tools .icon-btn.model-lock {
+  width: auto;
+  padding: 0 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.status-badge.running {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.status-badge.waiting {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.status-badge.error {
+  background: var(--err-soft);
+  color: var(--err-text);
+}
+
+.model-chip {
+  max-width: 11em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.model-chip.mcp-bad {
+  border-color: var(--err);
+  color: var(--err);
+}
+
+/* ---------- выбор модели (ModelPicker) ---------- */
+/* Свой поповер вместо нативного <select>: в WebKitGTK длинный список с optgroup не показывает,
+   что ниже Claude есть Cursor и Bothub. Тени без размытия (--shadow): размытие дорого в WebKitGTK. */
+.mp-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 15em;
+  min-width: 0;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mp-trigger:hover,
+.mp-trigger.open {
+  border-color: var(--accent);
+}
+
+.mp-trigger-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-trigger-warn {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.mp-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mp-trigger.open .mp-chevron {
+  transform: rotate(180deg);
+}
+
+/* Цвет провайдера: чип, вкладка, заголовок группы. */
+.mp-p-claude { --mp-fg: var(--warn-text); --mp-bg: var(--warn-soft); }
+.mp-p-openai { --mp-fg: var(--ok-text); --mp-bg: var(--ok-soft); }
+.mp-p-gemini { --mp-fg: var(--teal); --mp-bg: var(--teal-soft); }
+.mp-p-cursor { --mp-fg: var(--violet); --mp-bg: var(--violet-soft); }
+.mp-p-bothub { --mp-fg: var(--pink-text); --mp-bg: var(--pink-soft); }
+.mp-p-qwen,
+.mp-p-grok,
+.mp-p-kimi,
+.mp-p-other,
+.mp-p-all { --mp-fg: var(--text-2); --mp-bg: var(--surface-3); }
+
+.mp-chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--mp-bg);
+  color: var(--mp-fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+}
+
+.mp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 199;
+  background: var(--backdrop);
+}
+
+.mp-pop {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.mp-pop.sheet {
+  border-radius: 14px 14px 0 0;
+  border-bottom: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mp-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.mp-search input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.mp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--mp-bg);
+  color: var(--mp-fg);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mp-tab:hover {
+  border-color: var(--mp-fg);
+}
+
+.mp-tab.on {
+  border-color: var(--mp-fg);
+  box-shadow: inset 0 0 0 1px var(--mp-fg);
+}
+
+.mp-tab.empty {
+  opacity: 0.45;
+}
+
+.mp-tab-count {
+  font-weight: 500;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-error {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mp-error .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.mp-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  padding-bottom: 6px;
+}
+
+/* scrollbar-color отключил бы ::-webkit-scrollbar в Chromium и WebKit — только там, где его нет. */
+@supports not selector(::-webkit-scrollbar) {
+  .mp-list {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) var(--surface-2);
+  }
+}
+
+/* Полоса прокрутки видна всегда: иначе в WebKitGTK не понять, что ниже есть ещё провайдеры. */
+.mp-list::-webkit-scrollbar {
+  width: 10px;
+}
+
+.mp-list::-webkit-scrollbar-track {
+  background: var(--surface-2);
+}
+
+.mp-list::-webkit-scrollbar-thumb {
+  border: 2px solid var(--surface-2);
+  border-radius: 999px;
+  background: var(--border-strong);
+  min-height: 32px;
+}
+
+.mp-list::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+.mp-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 4px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--mp-fg, var(--accent-text));
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mp-group-count {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.mp-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  scroll-margin-top: 30px;
+  cursor: pointer;
+}
+
+.mp-option.active {
+  background: var(--accent-soft);
+}
+
+.mp-option.selected .mp-name {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mp-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mp-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mp-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.mp-id {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.mp-alias {
+  padding-left: 14px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.mp-count {
+  color: var(--pink-text);
+}
+
+.mp-more {
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.mp-more:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.mp-check {
+  flex: none;
+  color: var(--accent-text);
+}
+
+.mp-empty {
+  padding: 16px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.mp-foot {
+  padding: 5px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.mp-foot kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.mp-pop.sheet .mp-option {
+  padding: 10px 14px;
+}
+
+.mp-pop.sheet .mp-tab {
+  height: 30px;
+  padding: 0 12px;
+}
+
+.claude-bar .select.grow {
+  min-width: 7em;
+}
+
+.pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  /* Дышит шагами по 100 мс (10 на каждую половину, anim.ts): на общей фазе вместе со спиннерами, точками
+     .typing и тиком таймера хода — одна перерисовка на шаг на всех. */
+  animation: pulse 2s steps(10) infinite;
+}
+
+/* «Ждёт решения» — ход стоит: точка без мигания (цвет значка и так предупреждает). */
+.status-badge.waiting .pulse {
+  animation: none;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.claude-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 12px 10px 14px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+  background: var(--surface);
+  /* Тень под строкой: обрезанный сверху текст ленты читается как прокрутка под ней, а не наложение.
+     Без размытия: размытая тень над лентой перерисовывается с каждым кадром ввода (WebKitGTK). */
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.08);
+}
+
+.claude-bar > * {
+  min-width: 0;
+}
+

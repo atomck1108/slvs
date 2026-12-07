@@ -1,0 +1,70 @@
+.ext-agents-form {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr);
+  gap: 8px 12px;
+}
+
+.ext-agents-form select {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Узкий экран (телефон): имя и права — друг под другом. */
+@media (max-width: 560px) {
+  .ext-agents-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ext-agents-projects .settings-toggle {
+  margin-top: 0;
+  align-items: center;
+}
+
+.ext-agents-projects input[type='checkbox'] {
+  flex: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.ext-agents-created {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.ext-agents-cmd {
+  display: block;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+
+.ext-agents-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ext-agents-table th,
+.ext-agents-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.ext-agents-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ext-agents-table td:last-child {
+  text-align: right;
+}

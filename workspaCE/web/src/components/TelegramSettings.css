@@ -1,0 +1,31 @@
+/* «Настройки» → Telegram (`TelegramSettings.tsx`). */
+.telegram-card h3 {
+  margin: 14px 0 4px;
+}
+
+.telegram-pair {
+  margin-top: 6px;
+}
+
+.telegram-code {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--border-strong);
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.telegram-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 4px 16px;
+  margin-bottom: 10px;
+}
+
+.settings-inline.telegram-quiet input {
+  flex: 0 0 auto;
+  width: 140px;
+}

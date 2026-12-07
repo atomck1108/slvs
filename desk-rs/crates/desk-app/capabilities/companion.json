@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "companion",
+  "description": "Окно компаньона на рабочем столе: закрыть, поверх окон, перетаскивание, размер, где модель (клики мимо — окнам под ним)",
+  "windows": ["companion"],
+  "remote": { "urls": ["http://localhost:*", "http://127.0.0.1:*"] },
+  "permissions": ["allow-companion-window", "allow-companion-drag", "allow-companion-resize", "allow-companion-hit"]
+}

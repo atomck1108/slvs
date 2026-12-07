@@ -1,0 +1,101 @@
+# Смоук собранного установщика NSIS на раннере Windows — общий для проверочной сборки (windows.yml) и
+# выпуска (release.yml публичного зеркала, job windows: до публикации). Ждёт:
+#   - установщик в $CARGO_TARGET_DIR\release\bundle\nsis\*-setup.exe;
+#   - дерево исходников в $RUNNER_TEMP\x\slvs (распакованный архив или копия; из него собирается desk-server).
+# Проверяет: в установщике и в установленной папке нет моделей аватаров; тихая установка (/S) сама ставит
+# недостающее (slvs.exe --setup); claude --version, CLIProxyAPI на месте, автозапуск; desk-server
+# отвечает на /api/status и /api/setup. В конце удаляет установленное (uninstall.exe /S), чтобы следом
+# (в выпуске — проверка Scoop) ставилось с чистого листа.
+name: Windows smoke
+description: Тихая установка собранного установщика NSIS и смоук S.L.V.S.
+
+runs:
+  using: composite
+  steps:
+    - name: Файлы установщика — без моделей аватаров
+      shell: pwsh
+      run: |
+        $setup = Get-ChildItem "$env:CARGO_TARGET_DIR\release\bundle\nsis\*-setup.exe" | Select-Object -First 1
+        if (-not $setup) { throw 'Нет собранного установщика NSIS' }
+        "Установщик: $($setup.Name), $([math]::Round($setup.Length / 1MB, 1)) МБ"
+        $list = & 7z l $setup.FullName
+        if ($LASTEXITCODE -ne 0) { throw "7z l: код $LASTEXITCODE" }
+        $list | Select-String -Pattern '\s(\S+\.(exe|dll|ico|nsh|json|md))$' | ForEach-Object { $_.Line }
+        $models = $list | Select-String -Pattern '\.(vrm|vrma|glb|fbx|pmx)\s*$'
+        if ($models) { $models; throw 'В установщике файлы моделей аватаров' }
+
+    - name: Тихая установка (/S → slvs.exe --setup)
+      shell: pwsh
+      run: |
+        $setup = Get-ChildItem "$env:CARGO_TARGET_DIR\release\bundle\nsis\*-setup.exe" | Select-Object -First 1
+        # Не -Wait: он ждёт и потомков, а запущенный мастером CLIProxyAPI работает дальше.
+        $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -PassThru
+        if (-not $p.WaitForExit(1800000)) { throw 'установщик не закончил за 30 минут' }
+        "Код установщика: $($p.ExitCode)"
+        if ($p.ExitCode -ne 0) { throw "установщик: код $($p.ExitCode)" }
+        $log = "$env:APPDATA\slvs\logs\setup.log"
+        if (Test-Path $log) { Get-Content $log } else { throw "нет $log — хук установщика не запускал slvs.exe --setup" }
+        $exe = Get-ChildItem $env:LOCALAPPDATA -Filter slvs.exe -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $exe) { throw 'slvs.exe не установлен' }
+        "Установлено: $($exe.DirectoryName)"
+        Get-ChildItem $exe.DirectoryName -Recurse | ForEach-Object { $_.FullName.Substring($exe.DirectoryName.Length) }
+        $models = Get-ChildItem $exe.DirectoryName -Recurse -Include *.vrm, *.vrma, *.glb, *.fbx, *.pmx
+        if ($models) { $models.FullName; throw 'В установленной папке файлы моделей аватаров' }
+        "SLVS_DIR=$($exe.DirectoryName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+    - name: Смоук — claude, CLIProxyAPI, автозапуск
+      shell: pwsh
+      run: |
+        $env:Path = "$env:USERPROFILE\.local\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:Path"
+        $claude = Get-Command claude -ErrorAction Stop
+        "claude: $($claude.Source)"
+        & $claude.Source --version
+        if ($LASTEXITCODE -ne 0) { throw "claude --version: код $LASTEXITCODE" }
+        $proxy = "$env:LOCALAPPDATA\slvs\cliproxy\cli-proxy-api.exe"
+        if (-not (Test-Path $proxy)) { throw "нет $proxy" }
+        "CLIProxyAPI: $proxy"
+        $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'SLVS CLIProxyAPI' -ErrorAction Stop
+        "Автозапуск: $($run.'SLVS CLIProxyAPI')"
+
+    # Зависимости уже собраны сборкой установщика (тот же CARGO_TARGET_DIR) — здесь в основном линковка.
+    - name: Смоук — desk-server отвечает
+      shell: pwsh
+      run: |
+        Push-Location "$env:RUNNER_TEMP\x\slvs\desk-rs"
+        cargo build --release -p desk-server --features embed-web
+        if ($LASTEXITCODE -ne 0) { throw "cargo build desk-server: код $LASTEXITCODE" }
+        Pop-Location
+        $root = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\smoke-root"
+        $env:DESK_ROOT = $root.FullName
+        $env:DESK_DATA_DIR = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\smoke-data").FullName
+        $env:DESK_PORT = '4399'
+        $env:Path = "$env:USERPROFILE\.local\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:Path"
+        $srv = Start-Process -FilePath "$env:CARGO_TARGET_DIR\release\desk-server.exe" -PassThru -NoNewWindow `
+          -RedirectStandardOutput "$env:RUNNER_TEMP\srv.out" -RedirectStandardError "$env:RUNNER_TEMP\srv.err"
+        $ok = $false
+        foreach ($i in 1..60) {
+          Start-Sleep -Seconds 2
+          if ($srv.HasExited) { break }
+          try { $st = Invoke-RestMethod http://127.0.0.1:4399/api/status -TimeoutSec 5; $ok = $true; break } catch { }
+        }
+        Get-Content "$env:RUNNER_TEMP\srv.out", "$env:RUNNER_TEMP\srv.err" -ErrorAction SilentlyContinue | Select-Object -Last 40
+        if (-not $ok) { throw 'desk-server не ответил на /api/status' }
+        "GET /api/status: ok"
+        $setup = Invoke-RestMethod http://127.0.0.1:4399/api/setup -TimeoutSec 60
+        $setup.tools | Format-Table key, found, version, path -AutoSize | Out-String -Width 200
+        $missing = @($setup.tools | Where-Object { -not $_.found } | ForEach-Object { $_.key })
+        Stop-Process -Id $srv.Id -Force
+        if ($missing.Count) { throw "мастер не нашёл: $($missing -join ', ')" }
+
+    # Деинсталлятор NSIS копирует себя во временную папку и сразу возвращается — ждём, пока уйдёт slvs.exe.
+    - name: Удаление (uninstall.exe /S)
+      shell: pwsh
+      run: |
+        Get-Process slvs -ErrorAction SilentlyContinue | Stop-Process -Force
+        $un = Join-Path $env:SLVS_DIR 'uninstall.exe'
+        if (-not (Test-Path $un)) { throw "нет $un" }
+        Start-Process -FilePath $un -ArgumentList '/S' -Wait
+        $exe = Join-Path $env:SLVS_DIR 'slvs.exe'
+        foreach ($i in 1..60) { if (-not (Test-Path $exe)) { break }; Start-Sleep -Seconds 2 }
+        if (Test-Path $exe) { throw "После uninstall.exe /S остался $exe" }
+        "Удалено: $env:SLVS_DIR"

@@ -1,0 +1,348 @@
+# Выпуск S.L.V.S.: DMG для macOS (Apple Silicon) и установщик NSIS для Windows из снимка исходников.
+#
+# Запуск — только явно:
+#   - push тега vX.Y.Z (снимок с тегом приходит одним push) — сборка и публикация;
+#   - Run workflow: поле tag пустое — проверочная сборка main без публикации (и кэш cargo для тегов:
+#     запуск по тегу видит кэш main); tag=vX.Y.Z — перевыпуск этого тега.
+# pull_request и pull_request_target здесь нет и быть не должно: код из чужих веток с правами записи не идёт.
+#
+# Права: по умолчанию contents: read. Запись — только job release (релиз в этом репозитории, GITHUB_TOKEN)
+# и job tap: tap <владелец>/homebrew-slvs пишется ключом развёртывания TAP_DEPLOY_KEY (запись только в tap),
+# секрет есть только в шаге «Публикация в tap». Всё проверяется до него: смоук установщика Windows до
+# релиза; brew install cask и scoop install манифеста — из опубликованного релиза, до записи в tap.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Пусто — проверочная сборка main без публикации; vX.Y.Z — перевыпуск этого тега'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+# Два выпуска сразу не пишут в tap. Без отмены: оборванный выпуск оставил бы tap наполовину.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    name: Тег и версия
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Тег, коммит и версия снимка
+        id: meta
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ]; then tag="$REF_NAME"; else tag="$IN_TAG"; fi
+          version="$(cat desk-rs/VERSION)"
+          if [ -n "$tag" ]; then
+            printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::Тег не vX.Y.Z: $tag"; exit 1; }
+            [ "$version" = "${tag#v}" ] || { echo "::error::В снимке desk-rs/VERSION $version, а тег $tag"; exit 1; }
+            publish=true
+          else
+            publish=false
+          fi
+          { echo "sha=$(git rev-parse HEAD)"; echo "tag=$tag"; echo "version=$version"; echo "publish=$publish"; } >> "$GITHUB_OUTPUT"
+          echo "::notice::$( [ "$publish" = true ] && echo "Выпуск $tag" || echo "Проверочная сборка $version без публикации")"
+
+  macos:
+    name: macOS (DMG)
+    needs: meta
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/desk-rs/target
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          persist-credentials: false
+      # Кэш только зависимостей; сохраняет его main (запуск по тегу кэш main видит, а свой отдать некому).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desk-rs -> target
+          shared-key: macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Сборка .app и .dmg (install-macos.sh --ci)
+        run: |
+          rm -rf "$CARGO_TARGET_DIR/release/bundle"
+          bash desk-rs/scripts/install-macos.sh --ci
+      - name: DMG — arm64, версия, sha256
+        run: |
+          apps=("$CARGO_TARGET_DIR"/release/bundle/macos/*.app)
+          dmgs=("$CARGO_TARGET_DIR"/release/bundle/dmg/*.dmg)
+          app="${apps[0]}"
+          [ -d "$app" ] && [ -f "${dmgs[0]}" ] || { echo "::error::Нет собранных .app или .dmg"; exit 1; }
+          lipo -archs "$app/Contents/MacOS/slvs" | grep -qw arm64 || { echo "::error::В $app нет arm64"; exit 1; }
+          got="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          # Метку пред-версии (-test) Tauri может отрезать — главное, что номер X.Y.Z совпал.
+          [ "$got" = "$VERSION" ] || [ "$got" = "${VERSION%%-*}" ] || { echo "::error::В Info.plist $got, а версия $VERSION"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/out"
+          dmg="$RUNNER_TEMP/out/slvs-$VERSION-arm64.dmg"
+          cp "${dmgs[0]}" "$dmg"
+          echo "$(basename "$dmg") $(du -h "$dmg" | cut -f1) sha256 $(shasum -a 256 "$dmg" | cut -d' ' -f1)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos
+          path: ${{ runner.temp }}/out/*.dmg
+          retention-days: 3
+          if-no-files-found: error
+
+  windows:
+    name: Windows (NSIS, смоук)
+    needs: meta
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}\desk-rs\target
+      PYTHON: python
+      # Релизы CLIProxyAPI с GitHub при установке: без ключа — 60 запросов в час на общий адрес раннера.
+      GITHUB_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          persist-credentials: false
+      # Сборка и смоук — из $RUNNER_TEMP\x\slvs, как у распакованного архива (.github/actions/windows-smoke
+      # собирает desk-server оттуда). Копия — до кэша: target в неё не попадает.
+      - name: Дерево сборки в $RUNNER_TEMP\x\slvs
+        shell: pwsh
+        run: |
+          $dst = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\x\slvs"
+          Copy-Item desk-rs, workspaCE -Destination $dst -Recurse
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desk-rs -> target
+          shared-key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Сборка установщика (install-windows.ps1 -Ci)
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force "$env:CARGO_TARGET_DIR\release\bundle" -ErrorAction SilentlyContinue
+          & "$env:RUNNER_TEMP\x\slvs\desk-rs\scripts\install-windows.ps1" -Ci
+      - name: Установщик — версия, sha256
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "$env:CARGO_TARGET_DIR\release\bundle\nsis\*-setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw 'Нет собранного установщика NSIS' }
+          $base = ($env:VERSION -split '-')[0]
+          if ($setup.Name -notlike "*_$($env:VERSION)_*" -and $setup.Name -notlike "*_$($base)_*") {
+            throw "В имени установщика $($setup.Name) нет версии $env:VERSION"
+          }
+          $pv = $setup.VersionInfo.ProductVersion
+          if (-not "$pv".StartsWith($base)) { throw "В установщике версия $pv, а снимок $env:VERSION" }
+          $out = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\out"
+          $dst = Join-Path $out "slvs-$($env:VERSION)-x64-setup.exe"
+          Copy-Item $setup.FullName $dst
+          "$($setup.Name), версия $pv, $([math]::Round($setup.Length / 1MB, 1)) МБ, sha256 $((Get-FileHash $dst -Algorithm SHA256).Hash.ToLower())"
+      # Тихая установка, claude, CLIProxyAPI, desk-server, удаление — до релиза: не прошло — ничего не публикуется.
+      - uses: ./.github/actions/windows-smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows
+          path: ${{ runner.temp }}\out\*-setup.exe
+          retention-days: 3
+          if-no-files-found: error
+
+  release:
+    name: Релиз в этом репозитории
+    needs: [meta, macos, windows]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.meta.outputs.tag }}
+      VERSION: ${{ needs.meta.outputs.version }}
+      OWNER: ${{ github.repository_owner }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: desk-rs/packaging
+      # Пока здесь только артефакты macos и windows (tap выгружается ниже).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+      # Шаблоны desk-rs/packaging → файлы tap: владелец и репозиторий — отсюда, версия и sha256 — из сборок.
+      - name: Cask, манифест Scoop, README tap, заметки релиза
+        run: |
+          python3 -I -X utf8 - "$RUNNER_TEMP/dist" "$RUNNER_TEMP/tap" <<'EOF'
+          import hashlib, json, os, re, sys
+          from pathlib import Path
+          dist, tap = Path(sys.argv[1]), Path(sys.argv[2])
+          v, tag, owner, repo = (os.environ[k] for k in ('VERSION', 'TAG', 'OWNER', 'REPO'))
+          src = Path('desk-rs/packaging')
+          def fill(text):
+              return text.replace('@OWNER@', owner).replace('@REPO@', repo).replace('@VERSION@', v)
+          def sha(name):
+              return hashlib.sha256((dist / name).read_bytes()).hexdigest()
+          (tap / 'Casks').mkdir(parents=True)
+          (tap / 'bucket').mkdir()
+          cask = fill((src / 'homebrew/Casks/slvs.rb').read_text(encoding='utf-8'))
+          cask = re.sub(r'(?m)^  version ".*"$', f'  version "{v}"', cask)
+          cask = re.sub(r'(?m)^  sha256 ".*"$', f'  sha256 "{sha(f"slvs-{v}-arm64.dmg")}"', cask)
+          (tap / 'Casks/slvs.rb').write_text(cask, encoding='utf-8')
+          (tap / 'README.md').write_text(fill((src / 'homebrew/README.md').read_text(encoding='utf-8')), encoding='utf-8')
+          m = json.loads(fill((src / 'scoop/slvs.json').read_text(encoding='utf-8')))
+          m['version'] = v
+          setup = f'slvs-{v}-x64-setup.exe'
+          m['architecture']['64bit']['url'] = f'https://github.com/{repo}/releases/download/{tag}/{setup}#/setup.exe'
+          m['architecture']['64bit']['hash'] = sha(setup)
+          (tap / 'bucket/slvs.json').write_text(json.dumps(m, ensure_ascii=False, indent=4) + '\n', encoding='utf-8')
+          Path(os.environ['RUNNER_TEMP'], 'notes.md').write_text(fill((src / 'release-notes.md').read_text(encoding='utf-8')), encoding='utf-8')
+          left = [str(p) for p in tap.rglob('*') if p.is_file() and re.search(r'@(OWNER|REPO|VERSION)@', p.read_text(encoding='utf-8'))]
+          if left:
+              sys.exit('Не заполнены шаблоны: ' + ', '.join(left))
+          EOF
+          cat "$RUNNER_TEMP/tap/Casks/slvs.rb" "$RUNNER_TEMP/tap/bucket/slvs.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tap
+          path: ${{ runner.temp }}/tap
+          retention-days: 3
+          if-no-files-found: error
+      - name: Релиз (DMG и установщик)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=()
+          case "$VERSION" in *-*) pre=(--prerelease) ;; esac
+          files=("$RUNNER_TEMP"/dist/*)
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --repo "$REPO" --verify-tag \
+              --title "S.L.V.S. $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}"
+          fi
+
+  # Настоящая проверка cask до записи в tap: brew ставит из только что опубликованного релиза.
+  check-brew:
+    name: Проверка cask (brew)
+    needs: [meta, release]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      OWNER: ${{ github.repository_owner }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tap
+          path: tap
+      - name: brew style, audit, install, uninstall
+        run: |
+          git -C tap init -q
+          git -C tap add -A
+          git -C tap -c user.name=ci -c user.email=ci@example.invalid commit -qm tap
+          brew tap "$OWNER/slvs" "$GITHUB_WORKSPACE/tap"
+          # Homebrew 6+ не загружает cask из стороннего tap без явного доверия.
+          brew trust "$OWNER/slvs"
+          brew style --cask "$OWNER/slvs/slvs"
+          brew audit --cask --strict "$OWNER/slvs/slvs"
+          brew install --cask "$OWNER/slvs/slvs"
+          app="/Applications/S.L.V.S..app"
+          [ -d "$app" ] || { echo "::error::После brew install нет S.L.V.S..app"; exit 1; }
+          if xattr -r "$app" | grep -q com.apple.quarantine; then echo "::error::Карантин не снят с $app"; exit 1; fi
+          brew uninstall --cask "$OWNER/slvs/slvs"
+          brew untap "$OWNER/slvs"
+
+  # Настоящая проверка манифеста Scoop до записи в tap: тихая установка из опубликованного релиза.
+  check-scoop:
+    name: Проверка Scoop
+    needs: [meta, release]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tap
+          path: tap
+      - name: scoop bucket add, install, uninstall
+        shell: pwsh
+        run: |
+          git -C tap init -q
+          git -C tap add -A
+          git -C tap -c user.name=ci -c user.email=ci@example.invalid commit -qm tap
+          Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
+          $env:Path = "$env:USERPROFILE\scoop\shims;$env:Path"
+          # Код выхода scoop (скрипт PowerShell) ненадёжен — проверяется результат: есть ли slvs.exe.
+          scoop bucket add slvs "$env:GITHUB_WORKSPACE\tap"
+          scoop install slvs/slvs
+          $exe = "$env:LOCALAPPDATA\S.L.V.S.\slvs.exe"
+          if (-not (Test-Path $exe)) { throw "После scoop install нет $exe" }
+          $pv = (Get-Item $exe).VersionInfo.ProductVersion
+          "Установлено: $exe, версия $pv"
+          if (-not "$pv".StartsWith(($env:VERSION -split '-')[0])) { throw "У slvs.exe версия $pv, а выпуск $env:VERSION" }
+          scoop uninstall slvs
+          if (Test-Path $exe) { throw "После scoop uninstall остался $exe" }
+
+  tap:
+    name: Публикация в tap
+    needs: [meta, check-brew, check-scoop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tap
+          path: ${{ runner.temp }}/tap
+      # Единственный шаг с секретом: ключ развёртывания tap (запись только в <владелец>/homebrew-slvs).
+      - name: Публикация в tap (cask, манифест Scoop, README)
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+          TAP: ${{ github.repository_owner }}/homebrew-slvs
+        run: |
+          set -euo pipefail
+          [ -n "$TAP_DEPLOY_KEY" ] || { echo "::error::Нет секрета TAP_DEPLOY_KEY (ключ развёртывания $TAP с записью)"; exit 1; }
+          key="$RUNNER_TEMP/tap_key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$TAP_DEPLOY_KEY" > "$key")
+          curl -fsSL https://api.github.com/meta | python3 -c 'import json,sys; print("\n".join("github.com " + k for k in json.load(sys.stdin)["ssh_keys"]))' > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          git clone -q --depth=20 "git@github.com:$TAP.git" "$RUNNER_TEMP/tap-git"
+          cp -R "$RUNNER_TEMP/tap/." "$RUNNER_TEMP/tap-git/"
+          cd "$RUNNER_TEMP/tap-git"
+          bot=(-c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com")
+          git add -A
+          if git diff --cached --quiet; then echo "Tap уже на $VERSION — отправлять нечего"; exit 0; fi
+          git "${bot[@]}" commit -qm "slvs $VERSION"
+          for i in 1 2 3 4 5; do
+            git "${bot[@]}" pull -q --rebase origin main && git push -q origin HEAD:main && exit 0
+            sleep $((i * 5))
+          done
+          echo "::error::Не удалось отправить коммит в main $TAP"; exit 1

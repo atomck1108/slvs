@@ -1,0 +1,71 @@
+//! Обновление S.L.V.S. (с ПК и привязанного телефона; prepare-restart — только с ПК).
+
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::routing::{get, post};
+use axum::Router;
+use serde_json::json;
+
+use crate::desk::Desk;
+use crate::types::*;
+
+use super::{body_json, ok_json, ApiError, ApiResult, AppState};
+
+/// Статус обновления для веба: заодно id проекта панели с клоном установки — по нему интерфейс
+/// предлагает подключить свой репозиторий, пока у клона нет `origin` (установка из архива).
+async fn update_status_with_project(desk: &Desk) -> crate::update::UpdateStatus {
+    let mut s = desk.updater.status().await;
+    s.install_project = crate::board::selfproj::panel_id(desk);
+    s
+}
+
+async fn update_status(State(desk): State<AppState>) -> ApiResult {
+    ok_json(update_status_with_project(&desk).await)
+}
+
+/// Проверка по запросу (кнопка, меню трея): событие `manual` — фронт скажет «последняя версия».
+async fn update_check(State(desk): State<AppState>) -> ApiResult {
+    desk.updater.check().await;
+    desk.bus.emit(DeskEvent::UpdateChanged { manual: true });
+    ok_json(update_status_with_project(&desk).await)
+}
+
+async fn update_apply(State(desk): State<AppState>) -> ApiResult {
+    if let Err(e) = crate::update::start(&desk).await {
+        return Err(ApiError::new(409, e));
+    }
+    ok_json(update_status_with_project(&desk).await)
+}
+
+#[derive(serde::Deserialize)]
+struct ConnectRepoBody {
+    url: String,
+}
+
+/// `POST /api/update/repository` — «Свой репозиторий»: `origin` клона установки и отправка ветки.
+/// Ошибка отправки приходит текстом (origin при этом остаётся), после успеха проверка идёт из origin.
+async fn update_connect(State(desk): State<AppState>, body: Bytes) -> ApiResult {
+    let body: ConnectRepoBody = body_json(&body)?;
+    if let Err(e) = desk.updater.connect_origin(&body.url).await {
+        return Err(ApiError::new(409, e));
+    }
+    desk.bus.emit(DeskEvent::UpdateChanged { manual: true });
+    ok_json(update_status_with_project(&desk).await)
+}
+
+/// `POST /api/update/prepare-restart` — скрипт обновления перед тем, как закрыть панель: снимок для
+/// продолжения работы после запуска (`resume.rs`). Только с ПК (`PC_ONLY` в `access.rs`).
+async fn update_prepare_restart(State(desk): State<AppState>) -> ApiResult {
+    crate::resume::on_shutdown(&desk, "update");
+    ok_json(json!({ "ok": true, "file": desk.paths.data_dir.join(crate::resume::FILE) }))
+}
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/update", get(update_status))
+        .route("/api/update/check", post(update_check))
+        .route("/api/update/apply", post(update_apply))
+        .route("/api/update/repository", post(update_connect))
+        .route("/api/update/prepare-restart", post(update_prepare_restart))
+}

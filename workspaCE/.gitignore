@@ -1,0 +1,7 @@
+node_modules
+web/dist/
+data/
+desk.config.local.json
+*.log
+dist-electron/
+release/

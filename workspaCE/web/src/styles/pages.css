@@ -1,0 +1,309 @@
+/* ---------- markdown ---------- */
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md table,
+.md blockquote {
+  margin: 0 0 10px;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 18px 0 8px;
+}
+
+.md h1 {
+  font-size: 18px;
+}
+
+.md h2 {
+  font-size: 16px;
+}
+
+.md h3,
+.md h4 {
+  font-size: 14px;
+}
+
+.md ul,
+.md ol {
+  padding-left: 22px;
+}
+
+.md li + li {
+  margin-top: 3px;
+}
+
+.md li > ul,
+.md li > ol {
+  margin: 4px 0 0;
+}
+
+.md code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-3);
+}
+
+.md pre {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  /* Длинные строки переносятся, а не прокручиваются: каждая область прокрутки на экране в WebKitGTK
+     без DMA-BUF добавляет ~3–4 мс к каждому кадру, то есть к каждой нажатой клавише в поле ввода. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md pre code {
+  padding: 0;
+  background: none;
+}
+
+.md blockquote {
+  padding: 4px 12px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-2);
+}
+
+.md table {
+  border-collapse: collapse;
+  display: block;
+  /* Прокрутка широкой таблицы — только под указателем (см. .md pre: области прокрутки дороги). */
+  overflow-x: hidden;
+  font-size: 13px;
+  overflow-wrap: normal;
+}
+
+.md table:hover,
+.md table:focus-within {
+  overflow-x: auto;
+}
+
+@media (hover: none) {
+  .md table {
+    overflow-x: auto;
+  }
+}
+
+.md td:first-child,
+.md th:first-child {
+  white-space: nowrap;
+}
+
+.md th,
+.md td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md th {
+  background: var(--surface-2);
+}
+
+.md img {
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.md input[type='checkbox'] {
+  margin: 0 6px 0 0;
+  vertical-align: -1px;
+}
+
+.md li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -18px;
+}
+
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 16px 0;
+}
+
+/* ---------- страницы ---------- */
+.page {
+  padding: 24px 28px 48px;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.page.narrow {
+  max-width: 920px;
+}
+
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.page-head h1 {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.page-head p {
+  margin: 4px 0 0;
+}
+
+.next-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.next-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin: 0;
+  color: inherit;
+  text-decoration: none !important;
+}
+
+.next-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.next-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.next-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.next-title {
+  margin: 3px 0;
+  font-weight: 600;
+}
+
+.next-action {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--accent-text);
+  font-size: 13px;
+}
+
+.next-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.next-pct {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.repo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.repo {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.repo.focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.repo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.repo-head h2 {
+  font-size: 16px;
+}
+
+.repo-links {
+  display: flex;
+  margin-left: auto;
+}
+
+.repo-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.repo-stack {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.repo-branch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.repo-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
+.repo-facts dt {
+  color: var(--muted);
+}
+
+.repo-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+}
+
+.repo-facts dd.ellipsis {
+  display: block;
+}
+

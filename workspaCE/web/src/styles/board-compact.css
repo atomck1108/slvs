@@ -1,0 +1,293 @@
+/* ---------- компактные карточки доски ---------- */
+.board-search {
+  width: 150px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.board-card.compact {
+  gap: 4px;
+  padding: 7px 8px;
+}
+
+.bc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bc-head .chip,
+.bc-head select {
+  flex: none;
+}
+
+/* Заголовок — в строку с чипами, а в узкой колонке — своей строкой (не «#…»). */
+.bc-title {
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+.bc-num {
+  margin-right: 2px;
+  color: var(--muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-card-desc.bc-desc {
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+}
+
+.bc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.bc-meta .bname {
+  font-size: 11px;
+}
+
+.bc-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 140px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bc-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mp-fg, var(--muted));
+}
+
+.bc-age {
+  margin-left: auto;
+}
+
+.bc-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
+.board-card.compact .task-progress,
+.board-card.compact .tp {
+  margin: 0;
+}
+
+.bc-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bc-actions .btn.small {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.bc-more {
+  position: relative;
+}
+
+.bc-more > summary {
+  list-style: none;
+  cursor: pointer;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.bc-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.bc-menu {
+  position: absolute;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-width: 320px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.bc-menu .menu-item {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.bc-menu .menu-item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.bc-menu .menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bc-menu .menu-item.danger {
+  color: var(--err);
+}
+
+.menu-row {
+  display: flex;
+}
+
+.menu-row .menu-item {
+  flex: 1;
+}
+
+.bc-menu-block {
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.board-done-toggle {
+  align-self: flex-start;
+}
+
+.board-done-row {
+  display: flex;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.board-done-row:hover {
+  background: var(--surface);
+}
+
+.board-card.focused,
+.board-done-row.focused {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.board-card.compact .tp {
+  gap: 2px;
+}
+
+.board-card.compact .tp-row {
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: 'label bar pct';
+  align-items: center;
+}
+
+.board-card.compact .tp-bar {
+  height: 3px;
+}
+
+.board-card.compact .tp-label,
+.board-card.compact .tp-pct {
+  font-size: 10.5px;
+}
+
+.dialog-actions.column {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* История задачи своей доски (подробности задачи). */
+.board-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+/* ---------- время в ленте ---------- */
+.msg-time {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+.msg-time:hover {
+  opacity: 1;
+}
+
+.msg-assistant > .msg-time {
+  display: block;
+  margin-top: 2px;
+}
+
+.tool-group-head .msg-time,
+.tool-head .msg-time,
+.perm-head .msg-time,
+.perm-done .msg-time {
+  margin-left: auto;
+}
+
+.notice .msg-time {
+  margin-right: 4px;
+  color: inherit;
+}
+
+.day-sep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.day-sep::before,
+.day-sep::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.day-sep span {
+  padding: 1px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+

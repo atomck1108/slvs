@@ -1,0 +1,264 @@
+/* Бюджет задачи, цены моделей, отчёт за сутки (Budget.tsx, CostSettings.tsx, Digests.tsx). */
+
+.bud-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.bud-chip.bud-warn {
+  color: var(--warn-text);
+}
+.bud-chip.bud-over {
+  color: var(--err-text);
+  font-weight: 600;
+}
+.bud-mini {
+  display: inline-block;
+  width: 28px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.bud-mini > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+.bud-warn .bud-mini > span {
+  background: var(--warn);
+}
+.bud-over .bud-mini > span {
+  background: var(--err);
+}
+
+.bud-card .bud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bud-card h3 {
+  margin: 0;
+}
+.bud-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 8px 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.bud-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.bud-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+.bud-bar.bud-warn > span {
+  background: var(--warn);
+}
+.bud-bar.bud-over > span {
+  background: var(--err);
+}
+.bud-bar > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-strong);
+}
+.bud-paused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.bud-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bud-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+.bud-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bud-edit input {
+  width: 120px;
+}
+
+/* «Цены моделей» */
+.prices-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.prices-table th,
+.prices-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.prices-table input {
+  width: 100%;
+  min-width: 56px;
+  box-sizing: border-box;
+}
+.prices-table td.pm input {
+  min-width: 150px;
+}
+.prices-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.prices-src {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.prices-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 8px 0;
+}
+
+/* Отчёт за сутки */
+.dg-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  cursor: pointer;
+  border: 1px solid transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+}
+.dg-row.on {
+  border-color: var(--accent);
+}
+.dg-project {
+  margin-top: 12px;
+}
+.dg-project h4 {
+  margin: 0 0 4px;
+}
+.dg-project ul {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+}
+.dg-warn {
+  color: var(--muted);
+}
+
+.cost-card h3 {
+  margin: 18px 0 6px;
+}
+.cost-card .row-actions {
+  margin-top: 8px;
+}
+
+/* Траты без бюджета на карточке доски — блёкло. */
+.bud-chip.bud-spent {
+  opacity: 0.8;
+}
+
+/* Чип трат в шапке страницы задачи (рядом с прогрессом). */
+.cost-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cost-chip:hover {
+  border-color: var(--border-strong);
+}
+.cost-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cost-chip-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+.cost-chip b {
+  font-size: 15px;
+}
+.cost-chip.empty b {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.cost-breakdown {
+  margin: 8px 0;
+  overflow-x: auto;
+}
+.cost-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cost-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cost-table th,
+.cost-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.cost-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+.cost-table .cost-model {
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-all;
+}

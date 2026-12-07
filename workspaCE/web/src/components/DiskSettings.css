@@ -1,0 +1,47 @@
+/* «Настройки» → «Место на диске» (`DiskSettings.tsx`). */
+.disk-card h3 {
+  margin: 14px 0 4px;
+}
+
+.disk-low {
+  margin: 6px 0;
+}
+
+.disk-table {
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.disk-table th,
+.disk-table td {
+  padding: 3px 12px 3px 0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.disk-table th {
+  font-weight: 500;
+}
+
+.disk-table tr.sub th {
+  padding-left: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.disk-cmd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.disk-cmd code {
+  user-select: all;
+}
+
+.disk-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 4px 16px;
+}

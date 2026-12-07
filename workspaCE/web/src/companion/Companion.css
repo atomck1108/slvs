@@ -1,0 +1,711 @@
+/* Компаньон куратора в чате. Правила производительности ввода (cssPerf.test.ts): тени без
+   размытия, без filter/backdrop-filter, без бесконечных CSS-анимаций — аватар живёт в WebGL. */
+
+.companion-host-off {
+  display: contents;
+}
+
+.companion-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.companion {
+  position: absolute;
+  overflow: hidden;
+}
+
+.companion-canvas {
+  position: relative;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  /* Касания пальцем: вертикальный свайп — прокрутка, поглаживание — поперёк (touchInput.ts). */
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Угол ленты: карточка справа сверху (свежие сообщения внизу остаются открыты). */
+.companion-corner {
+  z-index: 3;
+  top: 8px;
+  right: 14px;
+  width: min(190px, 34%);
+  height: 250px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--surface-2), var(--accent-soft));
+  box-shadow: 0 2px 0 var(--border);
+}
+
+/* Лента не уходит под карточку: справа отступ на её ширину (узкая панель — карточка поверх). */
+@media (min-width: 861px) {
+  .companion-host-corner .chat,
+  .companion-host-corner .claude-empty {
+    padding-right: calc(min(190px, 34%) + 26px);
+  }
+}
+
+/* Весь чат: аватар — фон, лента поверх; верх ленты растворяется, чтобы было видно лицо. */
+.companion-full {
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 30%, var(--pink-soft), transparent 70%),
+    radial-gradient(ellipse 90% 60% at 50% 100%, var(--accent-soft), transparent 75%),
+    linear-gradient(180deg, var(--surface-2), var(--bg));
+}
+
+.companion-host-full .chat-wrap,
+.companion-host-full .claude-empty {
+  position: relative;
+  z-index: 1;
+}
+
+.companion-host-full .chat {
+  background: transparent;
+  /* Аватар под лентой: горизонтальное движение пальца — поглаживание, вертикальное — прокрутка. */
+  touch-action: pan-y pinch-zoom;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 18%, #000 58%);
+  mask-image: linear-gradient(180deg, transparent 0, transparent 18%, #000 58%);
+}
+
+/* Короткая лента — внизу, у поля ввода (свежее не растворяется). */
+.companion-host-full .chat > :first-child {
+  margin-top: auto;
+}
+
+.companion-host-full .msg-assistant {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+
+/* Свёрнутый аватар (телефон): кружок с лицом, нажатие — на весь чат. */
+.companion-mini {
+  z-index: 3;
+  top: calc(8px + var(--drawer-h, 0px));
+  right: 10px;
+  width: 56px;
+  height: 56px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--accent-soft);
+}
+
+.companion-ctrl {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+
+.companion:hover .companion-ctrl,
+.companion-full .companion-ctrl {
+  opacity: 1;
+}
+
+.companion-full .companion-ctrl {
+  z-index: 4;
+  top: calc(8px + var(--drawer-h, 0px));
+  right: 10px;
+}
+
+.companion-ctrl .icon-btn {
+  width: 26px;
+  height: 26px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.companion-say {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  text-align: center;
+  box-shadow: 0 1px 0 var(--border);
+}
+
+.companion-full .companion-say {
+  left: 50%;
+  right: auto;
+  top: calc(12px + var(--drawer-h, 0px));
+  bottom: auto;
+  max-width: 70%;
+  transform: translateX(-50%);
+  font-size: 13px;
+}
+
+.companion-note {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  right: 8px;
+  top: 40%;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.companion-note.warn {
+  top: auto;
+  bottom: 8px;
+  color: var(--warn-text);
+}
+
+.companion-mini .companion-note {
+  display: none;
+}
+
+/* Карточка «Компаньон» в настройках (Вид). */
+.companion-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.companion-row > span {
+  flex: 1 1 260px;
+}
+
+/* Сердечко симпатии: в углу аватара (у свёрнутого — маленькое снизу). */
+.companion-heart {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px 2px 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: auto;
+  cursor: default;
+}
+
+.companion-full .companion-heart {
+  top: calc(8px + var(--drawer-h, 0px));
+  left: 10px;
+  font-size: 13px;
+}
+
+.companion-heart svg {
+  width: 20px;
+  height: 18px;
+}
+
+.companion-heart.mini {
+  top: auto;
+  left: 50%;
+  bottom: 1px;
+  padding: 1px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.companion-heart.mini svg {
+  width: 16px;
+  height: 14px;
+}
+
+.companion-heart-empty {
+  fill: color-mix(in srgb, var(--pink) 30%, var(--surface));
+}
+
+.companion-heart-fill {
+  fill: var(--pink-text);
+}
+
+.companion-heart-line {
+  fill: none;
+  stroke: var(--pink-text);
+  stroke-width: 1.4;
+}
+
+.companion-heart-delta {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  margin: -9px 0 0 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+  animation: companion-heart-delta 2.4s ease-out 1 both;
+}
+
+.companion-heart-delta.up {
+  color: var(--pink-text);
+}
+
+.companion-heart-delta.down {
+  color: var(--muted);
+}
+
+@keyframes companion-heart-delta {
+  0% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  12% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  80% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+/* Фоны полноэкранного режима (`outfits.ts`, `wardrobe.rs`); свой — картинка. */
+.companion-full.companion-bg-sunset {
+  background:
+    radial-gradient(ellipse 80% 45% at 50% 85%, #ffb37a, transparent 70%),
+    linear-gradient(180deg, #46316e 0%, #b8577a 45%, #f7a26b 80%, #ffd59a 100%);
+}
+
+.companion-full.companion-bg-night {
+  background:
+    radial-gradient(circle at 78% 18%, #f4f1d8 0 3%, transparent 3.6%),
+    radial-gradient(ellipse 70% 50% at 50% 100%, #2c3d78, transparent 75%),
+    linear-gradient(180deg, #0b1026 0%, #1b2350 60%, #2b3570 100%);
+}
+
+.companion-full.companion-bg-sakura {
+  background:
+    radial-gradient(circle at 15% 20%, #ffd3e4 0 6%, transparent 6.5%),
+    radial-gradient(circle at 85% 30%, #ffc2d9 0 8%, transparent 8.5%),
+    radial-gradient(circle at 70% 75%, #ffe0ec 0 5%, transparent 5.5%),
+    linear-gradient(180deg, #fff0f6 0%, #ffd6e6 55%, #f7b9d1 100%);
+}
+
+.companion-full.companion-bg-sky {
+  background:
+    radial-gradient(ellipse 30% 10% at 25% 30%, #ffffff, transparent 70%),
+    radial-gradient(ellipse 35% 12% at 75% 45%, #ffffff, transparent 70%),
+    linear-gradient(180deg, #5aa9e6 0%, #9fd0f5 60%, #dff1ff 100%);
+}
+
+.companion-full.companion-bg-image {
+  background-position: center;
+  background-size: cover;
+}
+
+/* Настройки: голос компаньона. */
+.companion-voice {
+  margin: 10px 0;
+}
+
+.companion-voice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px 14px;
+  margin: 8px 0;
+}
+
+.companion-voice-grid label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.companion-voice-grid select,
+.companion-voice-grid input {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Настройки: поля персонажа и наборы нарядов и фонов. */
+.companion-character {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.companion-character label {
+  display: grid;
+  gap: 3px;
+}
+
+.companion-character textarea {
+  min-height: 56px;
+  resize: vertical;
+}
+
+.companion-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.companion-chips .chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+/* Настройки: модели нет — подсказка с кнопкой загрузки. */
+.companion-card .companion-no-model {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+/* Реплики аватара: кнопка журнала, облачко у свёрнутого аватара, сам журнал. */
+.companion-log-btn.on {
+  color: var(--accent);
+}
+
+.companion-logbtn-mini {
+  position: absolute;
+  z-index: 3;
+  top: calc(40px + var(--drawer-h, 0px));
+  right: 66px;
+  display: flex;
+  gap: 4px;
+}
+
+.companion-logbtn-mini .icon-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+}
+
+.companion-say-mini {
+  z-index: 3;
+  top: calc(10px + var(--drawer-h, 0px));
+  right: 74px;
+  bottom: auto;
+  left: auto;
+  max-width: min(260px, 70%);
+  text-align: left;
+}
+
+.companion-log {
+  position: absolute;
+  z-index: 5;
+  right: 14px;
+  width: min(300px, calc(100% - 28px));
+  max-height: min(340px, 45%);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 2px 0 var(--border);
+  font-size: 12px;
+}
+
+.companion-log-corner {
+  top: 266px;
+}
+
+.companion-log-full {
+  top: calc(44px + var(--drawer-h, 0px));
+}
+
+.companion-log.companion-log-mini {
+  top: calc(72px + var(--drawer-h, 0px));
+  right: 10px;
+}
+
+.companion-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.companion-log-head .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.companion-log-list {
+  margin: 0;
+  padding: 6px 10px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.companion-log-list li {
+  padding: 3px 0;
+  line-height: 1.35;
+}
+
+.companion-log-list time {
+  margin-right: 6px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.companion-log-empty {
+  padding: 10px;
+  color: var(--muted);
+}
+
+.msg-avatar-only {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+
+/* «Инициатива» в настройках: интервалы в одну-две строки. */
+.companion-initiative {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.companion-initiative-row {
+  gap: 14px;
+}
+.companion-initiative-num {
+  width: 5.5em;
+}
+
+/* «Что я о тебе помню» в настройках: факты о хозяине, правка в строке. */
+.companion-facts {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.companion-fact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.2));
+}
+.companion-fact > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.companion-fact.editing input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.companion-fact-date {
+  margin-left: 6px;
+  font-size: 0.85em;
+}
+.companion-memory-project {
+  margin-top: 10px;
+  font-weight: 600;
+}
+.companion-memory-new {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* Окно компаньона на рабочем столе (`DesktopCompanion.tsx`): только аватар на прозрачном фоне. */
+html.desk-companion-page,
+html.desk-companion-page body,
+html.desk-companion-page #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+.desk-companion {
+  position: fixed;
+  inset: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.desk-companion .companion-full {
+  background: none !important;
+}
+.desk-companion .companion-ctrl,
+.desk-companion .companion-heart {
+  display: none;
+}
+.desk-companion .companion-full .companion-say {
+  top: 42px;
+  max-width: 88%;
+}
+.desk-companion-bar {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 10;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  opacity: 0.45;
+  transition: opacity 0.2s;
+}
+.desk-companion-bar:hover,
+.desk-companion-bar:focus-within {
+  opacity: 1;
+}
+.desk-companion-bar .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.desk-companion-grip {
+  cursor: grab;
+}
+.desk-companion-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  opacity: 0.5;
+  background: linear-gradient(135deg, transparent 55%, var(--muted) 55%, var(--muted) 65%, transparent 65%, transparent 75%, var(--muted) 75%, var(--muted) 85%, transparent 85%);
+}
+.desk-companion-off {
+  position: absolute;
+  inset: auto 8px 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+.desk-chat {
+  position: absolute;
+  left: 6px;
+  right: 22px;
+  bottom: 6px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  max-height: 46%;
+  padding: 4px 6px 6px;
+  border-radius: var(--radius);
+  /* Сплошная подложка: окно прозрачное, под чатом — чужие окна с текстом. */
+  background: var(--surface);
+  border: 1px solid var(--border);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.desk-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.desk-chat-head > span {
+  flex: 1;
+}
+.desk-chat-head .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+.desk-chat-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.desk-chat-msg {
+  max-width: 85%;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.desk-chat-msg.owner {
+  align-self: flex-end;
+  background: var(--accent-soft);
+}
+.desk-chat-msg.avatar {
+  align-self: flex-start;
+  background: var(--pink-soft, var(--surface-2));
+}
+.desk-chat-error {
+  color: var(--danger, #d33);
+  font-size: 12px;
+}
+.desk-chat-input {
+  resize: none;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* Мини-чат с аватаром в панели (кнопка 💬): внизу, лицо аватара сверху остаётся открытым; над
+   экранной клавиатурой его поднимает --kb (DesktopChat, visualViewport). */
+.companion-chat {
+  z-index: 5;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + var(--kb, 0px));
+  max-width: 520px;
+  max-height: min(46%, 340px);
+  margin-inline: auto;
+  box-shadow: 0 2px 0 var(--border);
+}
+.companion-chat .desk-chat-msg,
+.companion-chat .desk-chat-input {
+  font-size: 14px;
+}
+/* ПК, аватар в углу: чат под карточкой аватара, лента слева свободна. */
+@media (min-width: 861px) {
+  .companion-chat-corner {
+    left: auto;
+    right: 14px;
+    top: 266px;
+    bottom: auto;
+    width: min(320px, calc(100% - 28px));
+    margin-inline: 0;
+  }
+}
+/* Телефон: поле не мельче 16px — иначе Safari приближает страницу при фокусе. */
+@media (max-width: 860px) {
+  .companion-chat .desk-chat-input {
+    font-size: 16px;
+  }
+}

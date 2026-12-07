@@ -1,0 +1,90 @@
+/* Снимки интерфейса: настройки проверок и «до / после / разница» на странице задачи. */
+.vis-settings {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.vis-rows {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+.vis-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) 72px auto;
+  gap: 6px;
+  align-items: center;
+}
+.vis-row input {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+.qa-hint {
+  margin: 4px 0 8px;
+}
+.qa-recent {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+.vis-check + .vis-check {
+  margin-top: 12px;
+}
+.vis-pair {
+  margin-top: 8px;
+}
+.vis-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.vis-shot {
+  margin: 0;
+  min-width: 0;
+}
+.vis-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  image-rendering: auto;
+}
+.vis-shot figcaption {
+  margin-top: 2px;
+  text-align: center;
+}
+.vis-empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+@media (max-width: 720px) {
+  .vis-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .vis-row .vis-cmd {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .vis-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.lesson-sources {
+  margin: 0 0 8px;
+  padding-left: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.lesson-sources .chip {
+  margin-right: 4px;
+}

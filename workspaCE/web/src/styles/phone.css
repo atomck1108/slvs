@@ -1,0 +1,172 @@
+/* ---------- телефон: привязка и уведомления ---------- */
+.remote-page .card {
+  margin-bottom: 14px;
+}
+
+.render-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.render-mode select {
+  max-width: 100%;
+}
+
+.remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pair-box {
+  margin-top: 12px;
+}
+
+.pair-code code {
+  font-size: 18px;
+  letter-spacing: 2px;
+}
+
+.pair-qrs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.pair-qr {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.pair-qr .qr {
+  width: 220px;
+  height: 220px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.pair-qr .qr svg {
+  width: 100%;
+  height: 100%;
+}
+
+.pair-qr figcaption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.pair-qr .link-small {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.steps-list {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.steps-list li {
+  margin-bottom: 4px;
+}
+
+.device-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.device-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pair-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 16px;
+  background: var(--bg);
+}
+
+.pair-card {
+  width: min(420px, 100%);
+  text-align: center;
+}
+
+.pair-card form {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.pair-card input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 18px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+.brand-mark.big {
+  display: inline-block;
+  width: 56px;
+  height: 56px;
+}
+
+a.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  color: inherit;
+}
+
+/* ---------- телефон: крупнее цели нажатия, Claude на весь экран ---------- */
+@media (max-width: 860px) {
+  .claude-col,
+  .main.no-claude .claude-col {
+    width: 100vw;
+    top: var(--topbar);
+    bottom: 0;
+  }
+  .perm-actions .btn,
+  .board-card-actions .btn,
+  .goal-actions .btn {
+    min-height: 40px;
+  }
+  .composer textarea,
+  .tasklist-search input {
+    font-size: 16px; /* меньше 16px — Android/iOS увеличивают страницу при вводе */
+  }
+  .proj-menu {
+    position: fixed;
+    top: calc(var(--topbar) + 4px);
+    left: 8px;
+    right: 8px;
+  }
+  .pair-qr .qr {
+    width: min(260px, 70vw);
+    height: min(260px, 70vw);
+  }
+}
+

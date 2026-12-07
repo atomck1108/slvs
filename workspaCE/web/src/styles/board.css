@@ -1,0 +1,547 @@
+/* ---------- проекты ---------- */
+.proj-switch {
+  position: relative;
+  flex: none;
+}
+
+.proj-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 650;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.proj-current:hover,
+.proj-current.open {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+
+.proj-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proj-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  min-width: 240px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.proj-menu a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.proj-menu a:hover {
+  background: var(--surface-3);
+}
+
+.proj-menu a.active {
+  background: var(--accent-soft);
+}
+
+.proj-item-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.page-menu {
+  min-width: 180px;
+}
+
+.proj-item-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* источники задач рабочего проекта */
+.source-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.source-filter .chip {
+  cursor: pointer;
+}
+
+.chip.off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.chip.src-agtx {
+  background: var(--pink-soft);
+  color: var(--pink-text);
+}
+
+.chip.src-pr {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.chip.src-issue {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.chip.src-bug {
+  background: var(--err-soft);
+  color: var(--err-text);
+}
+
+.chip.src-note {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.chip.phase-working {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.chip.phase-ready {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+/* Агент ждёт человека — внимание (оранжевый), не ошибка. */
+.chip.phase-blocked {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.chip.phase-idle,
+.chip.phase-exited {
+  background: var(--surface-3);
+  color: var(--muted);
+}
+
+/* ---------- доска agtx ---------- */
+.board-page {
+  max-width: none;
+}
+
+.board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(220px, 1fr));
+  gap: 12px;
+  align-items: start;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.board-col-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.board-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.board-card.selected {
+  border-color: var(--accent);
+}
+
+.board-card.blocked {
+  border-color: var(--warn);
+}
+
+.board-card-top,
+.board-card-meta,
+.board-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.board-card-title {
+  font-size: 13.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.board-card-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Важность, заморозка, скрытые колонки своей доски (BoardPriority.tsx). */
+.board-card.dormant {
+  opacity: 0.62;
+  box-shadow: none;
+  background: var(--surface-2);
+}
+
+.board-card.dormant:hover,
+.board-card.dormant:focus-within {
+  opacity: 1;
+}
+
+.board-card[data-draggable='true'] {
+  cursor: grab;
+}
+
+.board-card-ghost {
+  box-shadow: 0 0 0 1px var(--border-strong), 0 4px 0 rgb(0 0 0 / 20%);
+  opacity: 0.92;
+  cursor: grabbing;
+}
+
+body.board-dragging {
+  user-select: none;
+  cursor: grabbing;
+}
+
+.board-col.drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.board-card.dragging {
+  opacity: 0.4;
+}
+
+.board-card.drop-target {
+  box-shadow: 0 -3px 0 var(--accent);
+}
+
+.board-card-dormant {
+  margin: 0;
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* Текущий пункт плана агента на карточке: одна строка, обрезается. */
+.board-card-plan {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-card-order {
+  display: inline-flex;
+  margin-left: auto;
+}
+
+.board-card-order .icon-btn {
+  width: 26px;
+  height: 26px;
+  font-size: 14px;
+}
+
+select.chip.prio {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.chip.prio-urgent {
+  background: var(--err-soft);
+  color: var(--err-text);
+}
+
+.chip.prio-high {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.chip.prio-normal {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.chip.prio-low {
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--border-strong);
+}
+
+.chip.frozen {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.chip.stage-planning,
+.chip.stage-running,
+.chip.stage-review {
+  background: var(--violet-soft);
+  color: var(--violet);
+}
+
+.board-col-hide {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  opacity: 0.5;
+}
+
+.board-col-hide:hover {
+  opacity: 1;
+}
+
+.board-hidden-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.board-columns-menu {
+  position: relative;
+}
+
+.board-columns-menu > summary {
+  list-style: none;
+}
+
+.board-columns-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.board-columns-pop {
+  position: absolute;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 250px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+}
+
+.board-columns-pop .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-card-alert {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 12.5px;
+}
+
+/* Модель агента на карточке доски и в шапке (agtx_models.rs, agtx_router.rs). */
+.board-card-model {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.model-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+  font-weight: 600;
+}
+
+.model-tag-name {
+  overflow-wrap: anywhere;
+}
+
+.route-text {
+  overflow-wrap: anywhere;
+}
+
+.route-text.warn {
+  color: var(--warn-text);
+}
+
+.route-risk {
+  display: block;
+  margin-top: 2px;
+  color: var(--warn-text);
+  font-size: 11.5px;
+}
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.link-btn:hover {
+  color: var(--text);
+}
+
+.board-models-btn .model-tag {
+  font-weight: 500;
+}
+
+.goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ---------- репозитории и карточки рабочих проектов ---------- */
+.repo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.repo-card .card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.repo-line,
+.repo-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+}
+
+.kv dt {
+  color: var(--muted);
+}
+
+.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dep-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 160px;
+  overflow: auto;
+}
+
+fieldset.field {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+@media (max-width: 860px) {
+  .board {
+    grid-template-columns: repeat(5, minmax(240px, 82vw));
+  }
+  .board-tools {
+    width: 100%;
+  }
+  .repo-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+

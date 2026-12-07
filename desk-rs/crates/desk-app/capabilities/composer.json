@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "composer",
+  "description": "Страница панели (свой сервер на localhost) ставит нативное поле ввода чата поверх себя командой окна composer",
+  "windows": ["main"],
+  "remote": { "urls": ["http://localhost:*", "http://127.0.0.1:*"] },
+  "permissions": ["allow-composer"]
+}

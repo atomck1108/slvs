@@ -1,0 +1,255 @@
+/* ---------- диалог ---------- */
+.dialog {
+  width: min(560px, calc(100vw - 32px));
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+
+.dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.dialog h2 {
+  font-size: 17px;
+  margin-bottom: 4px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 14px;
+}
+
+.field > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.field input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.check-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.check-chip input {
+  display: none;
+}
+
+.check-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.dialog .inline-check {
+  margin-top: 14px;
+}
+
+.dialog .banner {
+  margin: 12px 0 0;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+/* ---------- уведомления ---------- */
+.toasts {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(440px, calc(100vw - 32px));
+}
+
+.toast {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--text);
+  color: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  animation: toast-in 0.22s var(--ease-out);
+}
+
+.toast.error {
+  background: var(--err);
+  color: var(--on-err);
+}
+
+.toast.ok {
+  background: var(--ok);
+  color: var(--on-ok);
+}
+
+@keyframes toast-in {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+
+/* ---------- обновление S.L.V.S. ---------- */
+
+.update-slot {
+  min-width: 0;
+}
+
+.update-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 16px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.update-banner.busy,
+.update-banner.failed {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.update-banner.busy > .spinner {
+  margin-top: 3px;
+}
+
+.update-banner.failed {
+  background: var(--err-soft);
+  color: var(--text);
+}
+
+.update-banner.failed > svg {
+  margin-top: 2px;
+  color: var(--err-text);
+  flex: none;
+}
+
+.update-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.update-row > svg {
+  color: var(--accent-text);
+}
+
+.update-title {
+  font-weight: 600;
+}
+
+.update-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.update-note {
+  color: var(--warn-text);
+}
+
+.update-commits {
+  margin: 0;
+  padding: 6px 0 2px 26px;
+  max-height: 180px;
+  overflow: auto;
+  display: grid;
+  gap: 3px;
+}
+
+.update-commits code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent-text);
+}
+
+.update-progress {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.update-progress-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.update-pct {
+  font-weight: 600;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.update-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.update-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--pink));
+  /* Ширина — translateX полной полосы (обрезает .update-bar): без пересчёта раскладки на кадр. */
+  transition: transform 0.6s var(--ease-out);
+}
+
+.update-log {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.update-tail {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  max-height: 90px;
+  overflow: auto;
+}
+

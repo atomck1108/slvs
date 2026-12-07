@@ -1,0 +1,159 @@
+/* ---------- адаптив ---------- */
+@media (max-width: 1440px) {
+  .hide-md {
+    display: none;
+  }
+  .sources {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 1279px) {
+  .main,
+  .main.no-claude {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+  .main.page-projects,
+  .main.page-plan,
+  .main.page-projects.no-claude,
+  .main.page-plan.no-claude {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .claude-col,
+  .main.no-claude .claude-col {
+    display: flex;
+    position: fixed;
+    top: var(--topbar);
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(480px, 100vw);
+    box-shadow: var(--shadow-lg);
+    transform: translateX(105%);
+    transition: transform 0.24s var(--ease-out);
+  }
+  .claude-col.open {
+    transform: none;
+  }
+  .rsteps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .rstep:nth-child(4)::before {
+    display: none;
+  }
+}
+
+@media (min-width: 1280px) {
+  .panel-close {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 6px 0 10px;
+  }
+  .nav {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav a {
+    white-space: nowrap;
+  }
+  .topbar-right {
+    flex: none;
+    gap: 0;
+  }
+  .readiness-next {
+    flex: 1 1 180px;
+  }
+  .readiness-head .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .brand-name,
+  .hide-sm,
+  .sources {
+    display: none;
+  }
+  .main,
+  .main.no-claude {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .main.has-selection .list-col {
+    display: none;
+  }
+  .main.page-tasks:not(.has-selection) .detail-col {
+    display: none;
+  }
+  .back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+  }
+  .detail,
+  .page {
+    padding: 16px;
+  }
+  .prow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .prow-branches {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .readiness-head {
+    flex-wrap: wrap;
+  }
+  .rsteps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rstep::before {
+    display: none;
+  }
+  .qa-grid {
+    grid-template-columns: 1fr;
+  }
+  .nav a {
+    padding: 6px 8px;
+  }
+  /* Плашка обновления на телефоне: заголовок на всю строку, кнопки — во всю ширину и под палец. */
+  .update-banner {
+    padding: 10px 12px;
+  }
+  .update-banner.failed {
+    flex-wrap: wrap;
+  }
+  .update-title {
+    flex: 1 1 calc(100% - 40px);
+    min-width: 0;
+  }
+  .update-actions {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .update-actions .btn {
+    flex: 1;
+    min-height: 40px;
+    justify-content: center;
+  }
+  .update-commits {
+    padding-left: 18px;
+  }
+}
+
+@media (max-width: 480px) {
+  .hide-xs {
+    display: none;
+  }
+}
+

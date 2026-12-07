@@ -1,0 +1,317 @@
+/* ---------- расход BotHub и Cursor ---------- */
+
+.usage-periods {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.usage-period {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.usage-period strong {
+  overflow-wrap: anywhere;
+}
+
+.usage-sub {
+  margin: 12px 0 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.usage-table td {
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-table td + td {
+  padding-left: 8px;
+}
+
+.usage-table td.num {
+  text-align: right;
+  width: 34%;
+}
+
+.usage-table td.num.muted {
+  width: 24%;
+}
+
+.usage-card code {
+  font-size: 0.8em;
+  overflow-wrap: anywhere;
+}
+
+.turn-spend {
+  color: var(--accent-text);
+}
+
+/* ---------- «Ждут решения»: запросы разрешения из всех сессий ---------- */
+.approvals {
+  position: relative;
+}
+
+.approvals-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.approvals-chip.on {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.approvals-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--warn);
+  color: var(--on-warn);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.approvals-chip:not(.on) .approvals-count {
+  background: var(--border);
+  color: var(--muted);
+}
+
+.approvals-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: min(460px, calc(100vw - 24px));
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.approvals-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.approvals-empty {
+  padding: 16px 14px;
+}
+
+.approvals-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.approval-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.approval-row:last-child {
+  border-bottom: 0;
+}
+
+.approval-row.done {
+  opacity: 0.7;
+}
+
+.approval-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.approval-project {
+  font-weight: 700;
+}
+
+.approval-tool {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.approval-time {
+  margin-left: auto;
+}
+
+.approval-summary {
+  display: block;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 7.5em;
+  overflow: auto;
+}
+
+.approval-session {
+  color: var(--accent-text);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.approval-session:hover {
+  text-decoration: underline;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.approval-note {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* «Нужны решения (N)»: вопросы владельцу пачкой, ответ на каждый — прямо в карточке. */
+.digest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.digest-q {
+  border-left: 2px solid var(--accent);
+  padding-left: 8px;
+  min-width: 0;
+}
+
+.digest-q.done {
+  border-left-color: var(--border);
+  opacity: 0.7;
+}
+
+.digest-title {
+  color: var(--muted);
+}
+
+.digest-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  margin: 2px 0 4px;
+}
+
+.digest-answer {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.digest-answer input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+/* Знак агента в шапке панели: оранжевый — Claude, у остальных свой оттенок и буква. */
+.claude-mark.agent-openai { background: #10a37f; }
+.claude-mark.agent-gemini { background: #4f7cf0; }
+.claude-mark.agent-cursor { background: #2b2b2b; }
+.claude-mark.agent-bothub { background: #7c5cff; }
+.claude-mark.agent-qwen { background: #615ced; }
+.claude-mark.agent-grok { background: #3a3a3a; }
+.claude-mark.agent-kimi { background: #1f6feb; }
+.claude-mark.agent-other { background: var(--muted, #6b7280); }
+.agent-letter { font-weight: 700; font-size: 15px; line-height: 1; }
+.approval-agent { font-size: 12px; }
+
+/* Остановка Claude на пороге лимита */
+.claude-stop-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 12px 8px;
+}
+.claude-stop-text {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.claude-stop-actions,
+.claude-stop-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.claude-stop-card {
+  grid-column: 1 / -1;
+  margin-bottom: 12px;
+}
+.claude-stop-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.claude-stop-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+}
+.claude-stop-line.stopped,
+.claude-stop-line.gate {
+  border-color: var(--bad, #d9534f);
+}
+.claude-stop-badge {
+  white-space: nowrap;
+}
+

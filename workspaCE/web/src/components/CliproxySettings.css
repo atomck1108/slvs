@@ -1,0 +1,251 @@
+/* Вкладка настроек «CLIProxy». */
+.cpx-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cpx-chip {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.cpx-ok {
+  color: var(--ok-text);
+  background: var(--ok-soft);
+}
+.cpx-warn {
+  color: var(--warn-text);
+  background: var(--warn-soft);
+}
+.cpx-fail {
+  color: var(--err-text);
+  background: var(--err-soft);
+}
+/* «Не подключено» — серым, не красным. */
+.cpx-off {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.cpx-rows {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+}
+.cpx-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+}
+.cpx-label {
+  color: var(--muted);
+}
+.cpx-value {
+  overflow-wrap: anywhere;
+}
+.cpx-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.cpx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cpx-actions input,
+.cpx-actions select,
+.cpx-key-edit input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.cpx-msg {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--ok-soft);
+  color: var(--ok-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.cpx-msg.error,
+.cpx-err {
+  background: var(--err-soft);
+  color: var(--err-text);
+}
+.cpx-err {
+  margin-top: 4px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.cpx-ok-text {
+  color: var(--ok-text);
+}
+.cpx-err-text {
+  color: var(--err-text);
+  overflow-wrap: anywhere;
+}
+
+.cpx-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  grid-column: 1 / -1;
+}
+fieldset.settings-grid {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.cpx-key {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.cpx-key-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cpx-list {
+  display: grid;
+  gap: 2px;
+}
+.cpx-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.cpx-item-main {
+  min-width: 0;
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+.cpx-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.cpx-item-actions {
+  display: flex;
+  gap: 6px;
+}
+.cpx-mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.cpx-login,
+.cpx-edit {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.cpx-login-box {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.cpx-url {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.cpx-code {
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+
+.cpx-group {
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+.cpx-group summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cpx-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 4px 14px;
+}
+.cpx-model .cpx-mono {
+  flex: 1 1 200px;
+}
+
+.cpx-log {
+  max-height: 360px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .cpx-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .cpx-key {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Свой прокси учётки: поле под строкой учётки на всю ширину. */
+.cpx-proxy {
+  flex: 1 0 100%;
+}
+.cpx-proxy .cpx-actions {
+  margin-top: 4px;
+}

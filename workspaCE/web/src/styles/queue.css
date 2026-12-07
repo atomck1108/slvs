@@ -1,0 +1,288 @@
+/* ---------- доска Bothub: полоса репозиториев, чипы, «На доску» (RedmineBoard.tsx) ---------- */
+.bh-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.bh-strip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bh-strip-note {
+  margin: 0;
+}
+.chip.action.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.bh-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.bh-dot.ok {
+  background: var(--ok-text);
+}
+.bh-dot.warn {
+  background: var(--warn-text);
+}
+.bh-chips {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.bh-dialog {
+  width: min(720px, calc(100vw - 32px));
+}
+
+/* ---------- очередь, зависший ответ, журнал ---------- */
+.msg-user.queued .bubble {
+  opacity: 0.7;
+  border-style: dashed;
+}
+
+.queued-tag {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.queued-tag span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.msg-attach-notes {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+  margin: 2px 0 4px;
+}
+
+.stall-bar {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.stall-bar.silent {
+  color: var(--text-2);
+}
+
+.stall-bar.stalled {
+  background: var(--danger-soft, rgba(220, 60, 60, 0.08));
+  color: var(--text);
+}
+
+.stall-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stall-line .link-btn {
+  margin-left: auto;
+}
+
+.stall-detail {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stall-error {
+  color: var(--danger, #c33);
+  word-break: break-word;
+}
+
+.stall-pre,
+.log-text {
+  margin: 4px 0 0;
+  padding: 8px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  font: 11.5px/1.45 var(--mono, ui-monospace, monospace);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.stall-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+/* Обёртки полосы для телефона (подробности, текст строки): на ПК их нет в раскладке. */
+.stall-more,
+.stall-bar:not(.compact) span.stall-text {
+  display: contents;
+}
+
+/* Телефон: полоса — строка-заголовок не выше двух строк (что случилось и кнопки действия); пояснение и
+   смена модели — по «⋯» слоем над полосой поверх ленты: полоса и лента не меняют высоту, прокрутка стоит. */
+.stall-bar.compact {
+  position: relative;
+  padding: 4px 8px 4px 12px;
+}
+.stall-bar.compact .stall-line {
+  flex-wrap: nowrap;
+}
+.stall-bar.compact .stall-line > svg,
+.stall-bar.compact .stall-line > button {
+  flex: none;
+}
+.stall-bar.compact .stall-text {
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.stall-bar.compact:not(.stalled) .stall-text {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.stall-bar.compact .stall-line .link-btn {
+  margin-left: 0;
+  padding: 6px 4px;
+}
+.stall-bar.compact .stall-more-btn {
+  min-width: 30px;
+  font-weight: 650;
+}
+.stall-bar.compact .stall-more {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  z-index: 5;
+  max-height: 55vh;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.stall-bar.compact.stalled .stall-more {
+  background:
+    linear-gradient(var(--danger-soft, rgba(220, 60, 60, 0.08)), var(--danger-soft, rgba(220, 60, 60, 0.08))),
+    var(--surface);
+}
+.stall-full {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.log-dialog {
+  width: min(980px, calc(100vw - 32px));
+}
+
+.log-dialog .log-text {
+  max-height: 60vh;
+  min-height: 200px;
+}
+
+.log-path {
+  word-break: break-all;
+  margin-top: 4px;
+}
+
+.composer-warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft, rgba(230, 160, 30, 0.12));
+  font-size: 12.5px;
+}
+
+/* Своя доска: знания проекта, итог агента, дифф */
+.knowledge { margin-top: 10px; }
+.knowledge summary { cursor: pointer; }
+.knowledge-files { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 2px; }
+.knowledge-files li { display: flex; align-items: center; gap: 6px; }
+.board-card-report summary { cursor: pointer; }
+.board-card-report p { white-space: pre-wrap; max-height: 12em; overflow: auto; margin: 4px 0 0; }
+.diff-stat { white-space: pre; overflow: auto; max-height: 50vh; font-size: 12px; }
+.chip.phase-queued { opacity: 0.8; }
+.chip.phase-failed { color: var(--danger, #c33); }
+
+/* ---------- ширина панели Claude ---------- */
+.claude-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 5;
+  width: 7px;
+  cursor: col-resize;
+}
+
+.claude-resize:hover,
+body.col-resizing .claude-resize {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+body.col-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+@media (max-width: 1279px) {
+  .claude-resize {
+    display: none;
+  }
+}
+
+/* ---------- куратор и чат задачи в панели ---------- */
+.claude-back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-soft, var(--surface-2));
+}
+
+.continue-bar {
+  border-top-color: var(--warn);
+}
+
+.chat-reader {
+  width: min(900px, 94vw);
+}
+
+.chat-reader-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 65vh;
+  overflow: auto;
+  margin: 10px 0;
+}
+

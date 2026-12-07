@@ -1,0 +1,35 @@
+import { useState } from 'react';
+import type { ProjectMcpList, SessionState } from '../../../../shared/types.ts';
+import { api, errorText, useApi } from '../../api.ts';
+import { useMcpTick } from './useMcpTick.ts';
+
+/** Сессия старше последнего изменения MCP проекта: полоса «перезапустить» (тот же разговор, `--resume`). */
+export function McpRestartBar({ projectId, state, onRestarted }: { projectId: string; state: SessionState | null; onRestarted: (id: string) => void }) {
+  const [tick] = useMcpTick(projectId);
+  const mcp = useApi<ProjectMcpList>(`/api/projects/${projectId}/mcp`, tick);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = mcp.data?.changedAt;
+  if (!state || !changed || state.status === 'closed' || state.status === 'error' || state.createdAt >= changed) return null;
+  return (
+    <div className="banner">
+      MCP проекта изменились — перезапустить сессию, чтобы подключить.{' '}
+      <button
+        type="button"
+        className="btn ghost small"
+        disabled={busy || state.status === 'running'}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          void api<SessionState>(`/api/claude/sessions/${state.id}/restart`, { method: 'POST' })
+            .then((s) => onRestarted(s.id))
+            .catch((e: unknown) => setError(errorText(e)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        Перезапустить сессию
+      </button>
+      {error && <span className="muted"> {error}</span>}
+    </div>
+  );
+}

@@ -1,0 +1,21 @@
+/* Узкий телефон: логотип уступает место проекту и странице, вкладки — мельче. */
+@media (max-width: 400px) {
+  .topbar .brand {
+    display: none;
+  }
+  .nav a {
+    font-size: 13px;
+    padding: 0 4px;
+  }
+}
+
+/* «Уменьшить движение» в системе: ни анимаций, ни переходов (спиннер — неподвижное кольцо). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tauri сливает этот файл с Info.plist приложения (лежит рядом с tauri.conf.json). -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Микрофон нужен для разговора голосом с компаньоном: фраза распознаётся и уходит куратору. Запись не сохраняется.</string>
+</dict>
+</plist>

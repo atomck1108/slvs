@@ -1,0 +1,32 @@
+[package]
+name = "desk-claude"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Claude Code sessions for S.L.V.S.: drives the claude CLI over its stream-json control protocol"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order"] }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
+base64 = "0.22"
+dirs = "5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Тестовый «claude»: говорит тем же протоколом stream-json, нужен только тестам.
+[[bin]]
+name = "fake-claude"
+path = "src/bin/fake_claude.rs"
+test = false
+doc = false

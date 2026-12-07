@@ -1,0 +1,57 @@
+/* Карточки задач Redmine на доске (RedmineBoardCards.tsx): пунктирная рамка и полоса слева —
+   не своя задача доски, агент на ней не работает, пока её не возьмут. */
+.board-card.rb-card {
+  border-style: dashed;
+  border-left: 3px solid var(--teal);
+  background: var(--surface);
+  cursor: pointer;
+}
+.board-card.rb-card:hover,
+.board-card.rb-card:focus-visible {
+  border-color: var(--teal);
+}
+.chip.rb-src {
+  border-color: transparent;
+  background: var(--teal-soft);
+  color: var(--teal);
+  font-weight: 600;
+}
+.rb-status {
+  color: var(--text-2);
+}
+.rb-cost {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.rb-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rb-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.rb-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--teal);
+  transform-origin: left;
+}
+.rb-pct {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rb-row {
+  cursor: pointer;
+  gap: 6px;
+}
+.rb-hint {
+  font-size: 11.5px;
+  color: var(--teal);
+  white-space: nowrap;
+}

@@ -1,0 +1,295 @@
+/* ---------- лимиты подписок ---------- */
+.limits-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.limits-chip.ok {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+}
+
+.limits-chip.warn {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.limits-chip.bad {
+  border-color: var(--err);
+  background: var(--err-soft);
+}
+
+/* Цифры не живые, а последние известные (после перезапуска CLIProxy). */
+.limits-chip.stale {
+  opacity: 0.8;
+  border-style: dashed;
+}
+
+.limits-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.limit-card .card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Переключение моделей (`Failover.tsx`) */
+/* Сворачиваемая карточка (`CardFold.tsx`): закрытая — только заголовок, соседей не раздувает. */
+.card-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.card-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.card-fold > summary::before {
+  content: '▸';
+  color: var(--muted);
+}
+
+.card-fold[open] > summary {
+  margin-bottom: 12px;
+}
+
+.card-fold[open] > summary::before {
+  content: '▾';
+}
+
+.card-fold-hint {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.failover-card .card-title,
+.failover-log .card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.failover-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+
+.failover-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.failover-role {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.failover-role-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.failover-list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.failover-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: grab;
+}
+
+.failover-item.preferred {
+  border-style: dashed;
+  cursor: default;
+}
+
+.failover-item.dragging {
+  opacity: 0.5;
+}
+
+.failover-item.drop-target {
+  border-color: var(--accent);
+}
+
+.failover-grip {
+  color: var(--muted);
+  letter-spacing: -2px;
+}
+
+.failover-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.failover-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.failover-now {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.failover-now > summary,
+.failover-run > summary {
+  cursor: pointer;
+}
+
+.failover-run {
+  margin: 4px 0 0 12px;
+}
+
+.failover-run-name {
+  font-weight: 600;
+}
+
+details.failover-run .failover-run-models {
+  display: block;
+  margin: 2px 0 0 12px;
+}
+
+.failover-run-models .link-btn {
+  margin-left: 6px;
+}
+
+.failover-skipped {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.failover-off {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.failover-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.failover-event {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.failover-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.failover-move,
+.failover-reason {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.bc-failover {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-dot.ok {
+  background: var(--ok);
+}
+
+.source-dot.warn {
+  background: var(--warn);
+}
+
+.source-dot.bad {
+  background: var(--err);
+}
+
+.limit-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.limit-window {
+  margin-bottom: 12px;
+}
+
+.limit-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.limit-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.limit-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ok);
+}
+
+.limit-fill.warn {
+  background: var(--warn);
+}
+
+.limit-fill.bad {
+  background: var(--err);
+}
+
+@media (max-width: 860px) {
+  .limits-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+

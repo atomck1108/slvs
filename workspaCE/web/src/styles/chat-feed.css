@@ -1,0 +1,834 @@
+/* Одна строка управления над лентой: план и контекст (сжатие, пауза) слева, «Куратор», режим
+   и модель справа; развёрнутый план — под строкой на всю ширину. Выбора чата в панели нет. */
+.claude-bar {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-top: 4px;
+  padding-bottom: 6px;
+  /* Узкая панель (телефон, панель у края) — короткие подписи по ширине самой строки. */
+  container-type: inline-size;
+}
+.claude-bar > .agent-plan {
+  display: contents;
+}
+.claude-bar .agent-plan-bar {
+  order: 0;
+  flex: 1 1 0;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+.claude-bar .agent-plan-bar > * {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.claude-bar .agent-plan-bar > button:not(.agent-plan-toggle) {
+  /* Кнопки (пауза, «Сжать») не обрезаются: ужимаются план и чипы. */
+  flex-shrink: 0;
+}
+.claude-bar .agent-plan-toggle {
+  flex: 1 1 40px;
+  overflow: hidden;
+}
+.claude-bar .agent-plan-chip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.claude-bar > .agent-plan > :not(.agent-plan-bar) {
+  order: 2;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.claude-bar .short-label {
+  display: none;
+}
+.claude-ctrl {
+  order: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.claude-ctrl > * {
+  min-width: 0;
+}
+.claude-ctrl .mode-select {
+  /* Ширина по выбранной подписи (Chromium/Safari 18+), иначе — по самой длинной; не обрезаем. */
+  width: auto;
+  field-sizing: content;
+  flex-shrink: 0;
+}
+.claude-ctrl .mp-trigger {
+  max-width: 14em;
+}
+.curator-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@container (max-width: 620px) {
+  .claude-bar .wide-label {
+    display: none;
+  }
+  .claude-bar .short-label {
+    display: inline;
+  }
+  .claude-ctrl {
+    gap: 4px;
+  }
+  .claude-bar .agent-plan-toggle {
+    min-width: 5.5em;
+  }
+  .claude-bar .agent-plan-chip:not(.ctx-chip) {
+    max-width: 7em;
+  }
+  .claude-ctrl .mp-trigger {
+    max-width: 9em;
+  }
+  /* Узко: имя модели важнее значка провайдера (он — в подсказке и в списке). */
+  .claude-ctrl .mp-trigger > :not(.mp-trigger-name):not(.mp-chevron):not(.mp-trigger-warn) {
+    display: none;
+  }
+  .claude-bar .agent-plan-bar .btn.small,
+  .claude-ctrl .btn.small {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+}
+@container (max-width: 480px) {
+  /* Телефон: в одну строку план, чипы, кнопки, режим и модель не помещаются — план с чипами и кнопками
+     (пауза, «Сжать») занимают первую строку, «Куратор», режим и модель — вторую, у правого края.
+     Чипы не режутся до буквы: контекст — коротким «N %» целиком, режим куратора — от нескольких букв. */
+  .claude-bar {
+    row-gap: 4px;
+  }
+  .claude-bar .agent-plan-bar {
+    flex: 1 1 100%;
+  }
+  .claude-ctrl {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+  .claude-bar .agent-plan-bar > .ctx-chip {
+    flex-shrink: 0;
+  }
+  .claude-bar .agent-plan-chip:not(.ctx-chip) {
+    min-width: 4.5em;
+  }
+}
+@container (max-width: 400px) {
+  /* Телефон: «Куратор» сворачивается до ★ (подпись — в title) последним, после остальных подписей. */
+  .claude-bar .curator-label {
+    display: none;
+  }
+  .claude-bar .ctx-chip {
+    padding: 1px 5px;
+  }
+}
+
+.chat-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* Положение ленты держит ChatLog сам (низ или якорь при дорисовке старого); встроенное
+     якорение Chromium поверх него сдвигало бы ленту второй раз. */
+  overflow-anchor: none;
+}
+
+.chat-new {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 3;
+  box-shadow: var(--shadow-lg);
+  background: var(--surface);
+}
+
+.chat-more {
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.msg-user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  margin: 6px 0 2px;
+}
+
+.msg-user .bubble {
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--accent-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ctx-tag {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.msg-assistant {
+  padding: 2px 2px;
+}
+
+.msg-assistant.streaming .md > :last-child::after {
+  content: '▍';
+  margin-left: 2px;
+  color: var(--accent);
+}
+
+/* Три точки «работает…»: в экономном режиме гаснут и загораются по очереди шагами по 100 мс (общая фаза
+   anim.ts, задержки — на той же сетке), в плавном — бегут волной. */
+.typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 8px;
+}
+
+.typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: pulse 1.2s steps(6) infinite;
+}
+
+.typing i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+/* Плавный режим (motion.ts ставит один раз при запуске, когда окно рисует через GPU): без шагов. */
+:root[data-motion='smooth'] .spinner,
+:root[data-motion='smooth'] .spin {
+  animation: spin 0.9s linear infinite;
+}
+
+:root[data-motion='smooth'] .pulse {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+:root[data-motion='smooth'] .typing,
+:root[data-motion='smooth'] .status-badge.waiting .pulse {
+  animation: none;
+}
+
+:root[data-motion='smooth'] .typing i {
+  animation: wave 1.2s ease-in-out infinite;
+}
+
+:root[data-motion='smooth'] .typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+:root[data-motion='smooth'] .typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes wave {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+.working {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 4px 2px;
+}
+
+.thinking {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.thinking summary {
+  cursor: pointer;
+}
+
+.thinking div {
+  white-space: pre-wrap;
+  padding: 6px 0 0 14px;
+}
+
+.tool {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
+.tool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--muted);
+}
+
+.tool-status {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  color: var(--ok-text);
+}
+
+.tool.error .tool-status,
+.tool.denied .tool-status {
+  color: var(--err-text);
+}
+
+.tool-name {
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.tool-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.tool.compact {
+  border: 0;
+  background: transparent;
+}
+
+.tool.compact .tool-head {
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.tool.compact .tool-head:hover {
+  background: var(--surface-2);
+}
+
+.tool.compact .tool-body,
+.tool-group > .tool-body {
+  margin: 2px 0 6px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding-top: 6px;
+}
+
+.tool-brief {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.tool-group {
+  font-size: 12.5px;
+}
+
+.tool-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  color: var(--muted);
+}
+
+.tool-group-head:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.tool-group.error .tool-group-head .tool-status {
+  color: var(--err-text);
+}
+
+.tool-group-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 11px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+/* Карточка субагента (Task/Agent): заголовок с описанием, типом, моделью, состоянием и временем; внутри — его лента. */
+.subagent {
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--violet) 35%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--violet-soft) 35%, transparent);
+  font-size: 12.5px;
+}
+
+.subagent.running,
+.subagent.background {
+  border-color: color-mix(in srgb, var(--violet) 65%, var(--border));
+}
+
+.subagent.error {
+  border-color: color-mix(in srgb, var(--err) 50%, var(--border));
+}
+
+.subagent-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.subagent-head:hover {
+  background: var(--surface-2);
+}
+
+.subagent-head > .tool-status,
+.subagent-head > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.subagent.error .subagent-head > .tool-status {
+  color: var(--err-text);
+}
+
+.subagent-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.subagent-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.subagent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  color: var(--muted);
+}
+
+.subagent-chip {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.subagent-chip.model {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.subagent-state.running,
+.subagent-state.background {
+  color: var(--violet);
+}
+
+.subagent-state.ok {
+  color: var(--ok-text);
+}
+
+.subagent-state.error {
+  color: var(--err-text);
+}
+
+.subagent-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.subagent-summary {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.subagent-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px 8px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.subagent-prompt summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.subagent-prompt div {
+  padding: 4px 0 0 14px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.perm-from {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.tool-body {
+  padding: 4px 10px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.tool-result-label {
+  margin: 8px 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.code-block {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-block.diff .del {
+  color: var(--err-text);
+}
+
+.code-block.diff .add {
+  color: var(--ok-text);
+}
+
+.todos {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todos .completed {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.todos .in_progress {
+  font-weight: 600;
+}
+
+.perm {
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border));
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+}
+
+.perm.question {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: var(--accent-soft);
+}
+
+.perm-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.perm p {
+  margin: 0 0 6px;
+}
+
+.perm .code-block {
+  background: var(--surface);
+}
+
+.perm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.deny-text,
+.q-custom {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  resize: vertical;
+}
+
+.perm-done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.perm-done.allowed .icon {
+  color: var(--ok-text);
+}
+
+.perm-done.denied .icon,
+.perm-done.cancelled .icon {
+  color: var(--err-text);
+}
+
+.plan {
+  max-height: 360px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.q + .q {
+  margin-top: 12px;
+}
+
+.q-title {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.q-options {
+  display: grid;
+  gap: 6px;
+}
+
+.q-option {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  text-align: left;
+}
+
+.q-option span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.q-option.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.turn-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.turn-end::before,
+.turn-end::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.turn-end.error {
+  color: var(--err-text);
+}
+
+.notice {
+  align-self: center;
+  max-width: 92%;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+.notice.error {
+  background: var(--err-soft);
+  color: var(--err-text);
+  text-align: left;
+}
+
+.claude-empty {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 16px;
+}
+
+.claude-empty h3 {
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+
+.claude-empty > p {
+  margin: 0 0 16px;
+}
+
+.qa-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.qa-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  text-align: left;
+}
+
+.qa-card:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.qa-card span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.resume-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 20px;
+}
+
+.resume-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  color: var(--text-2);
+}
+
+.resume-item:hover {
+  background: var(--surface-3);
+}
+
+.resume-item .ellipsis {
+  flex: 1;
+}
+
+.resume-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.resume-row .resume-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.resume-trash {
+  opacity: 0;
+  color: var(--muted);
+}
+
+.resume-row:hover .resume-trash,
+.resume-trash:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .resume-trash {
+    opacity: 0.7;
+  }
+}
+
+.resume-all {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+

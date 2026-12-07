@@ -1,0 +1,70 @@
+[package]
+name = "desk-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "S.L.V.S. server (axum): port of workspaCE/server"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "desk-server"
+path = "src/main.rs"
+
+[features]
+default = []
+# Встроить workspaCE/web/dist в бинарник (для релиза).
+embed-web = ["dep:rust-embed"]
+
+[dependencies]
+desk-claude = { path = "../desk-claude" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+axum = { version = "0.8", features = ["macros"] }
+tower = "0.5"
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "socks", "multipart"] }
+serde_yaml = "0.9"
+notify = "8"
+regex = "1"
+once_cell = "1"
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+rand = "0.8"
+base64 = "0.22"
+hex = "0.4"
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+ipnet = "2"
+dirs = "6"
+web-push = { version = "0.11", default-features = false }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+mime_guess = "2"
+# Превью больших PNG, которые модель показывает владельцу (`shared_files.rs`); те же возможности, что у tauri.
+image = { version = "0.25", default-features = false, features = ["png"] }
+if-addrs = "0.13"
+indexmap = "2"
+# HTML → markdown для MCP web (`web_mcp/`); уже в дереве через wry.
+dom_query = "0.29"
+p256 = { version = "0.13", default-features = false, features = ["arithmetic", "std"] }
+rust-embed = { version = "8", optional = true }
+
+# web-push (через ece) тянет openssl-sys. На Mac ставим без Homebrew, системного OpenSSL и pkg-config там нет:
+# собираем OpenSSL из исходников (нужны только clang, perl и make из Xcode Command Line Tools).
+[target.'cfg(target_os = "macos")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
+
+# Windows: свободное место на диске (`disk.rs`); OpenSSL для web-push — из исходников, как на Mac.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+openssl = { version = "0.10", features = ["vendored"] }
+
+[dev-dependencies]
+tempfile = "3"

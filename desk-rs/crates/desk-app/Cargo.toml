@@ -1,0 +1,53 @@
+[package]
+name = "desk-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "S.L.V.S.: окно Tauri 2 вокруг desk-server"
+
+[[bin]]
+name = "slvs"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+desk-server = { path = "../desk-server" }
+tauri = { version = "2", features = ["tray-icon", "image-png", "devtools"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+serde = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+dirs = "6"
+# Уведомления «Ждут решения»: сервер панели по HTTP (те же версии, что у desk-server).
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+futures = "0.3"
+async-trait = { workspace = true }
+# Буфер обмена в процессе окна, без wl-paste/xclip (MIT OR Apache-2.0): картинки, списки файлов, текст.
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+gtk = "0.18"
+# org.freedesktop.Notifications (кнопки, CloseNotification); zbus уже в дереве через плагины Tauri.
+zbus = "5"
+# Wayland: протокол data-control (KWin); нет его — arboard сам берёт X11 через XWayland.
+arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
+
+# Windows: окно с ошибкой запуска (`fatal`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+default = []
+# Встроить web/dist в бинарник (для AppImage).
+embed-web = ["desk-server/embed-web"]

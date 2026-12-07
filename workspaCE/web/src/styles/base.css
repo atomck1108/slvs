@@ -1,0 +1,862 @@
+/* ---------- токены ---------- */
+/* Пастельная тема S.L.V.S.: акцент — фиалковый, второй цвет — розовый, «ждёт тебя» и предупреждения —
+   оранжевый. У статусов три оттенка: --X — заливка, точки и полосы, --X-text — текст на поверхности
+   (контраст ≥ 4.5), --X-soft — подложка; --on-X — текст на заливке --X. */
+:root {
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --mono: 'Cascadia Code', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --topbar: 52px;
+  /* Разовые переходы (выезд панели, тост, полосы): быстрый старт и долгое мягкое торможение — основной путь
+     проходится за первые кадры, а конец не «доезжает рывком», когда кадров мало (окно без DMA-BUF). */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  --bg: #faf7fc;
+  --surface: #ffffff;
+  --surface-2: #f4eff9;
+  --surface-3: #ece5f5;
+  --border: #e7def2;
+  --border-strong: #d8cbe8;
+  --text: #2a2333;
+  --text-2: #4e4459;
+  --muted: #72677f;
+  /* #8b72e0 из макета даёт с белым 3.8:1 — на кнопках чуть темнее. */
+  --accent: #7c63d6;
+  --accent-text: #6a51c9;
+  --accent-soft: #ece6fb;
+  --on-accent: #ffffff;
+  --pink: #f19cbf;
+  --pink-text: #b8457a;
+  --pink-soft: #fde9f2;
+  --ok: #5fbf8f;
+  --ok-text: #237a52;
+  --ok-soft: #e6f5ec;
+  --on-ok: #10261a;
+  --warn: #ffa877;
+  --warn-text: #ad4d14;
+  --warn-soft: #fff1e8;
+  --on-warn: #2b1608;
+  --err: #e0607a;
+  --err-text: #b8394f;
+  --err-soft: #fdecef;
+  --on-err: #2a0f17;
+  --violet: #6a51c9;
+  --violet-soft: #ece6fb;
+  --teal: #1f7272;
+  --teal-soft: #e2f4f2;
+  /* Тень карточек без размытия: в WebKitGTK без DMA-BUF (часто на NVIDIA) окно перерисовывается целиком
+     на каждое нажатие, и размытые тени десятков карточек делали ввод в поле Claude медленнее автоповтора. */
+  --shadow: 0 1px 0 rgb(72 52 110 / 0.1);
+  --shadow-lg: 0 0 0 1px rgb(72 52 110 / 0.12), 0 3px 0 rgb(72 52 110 / 0.12);
+  --backdrop: rgb(42 35 51 / 0.4);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #1c1822;
+    --surface: #241f2c;
+    --surface-2: #2d2737;
+    --surface-3: #352e40;
+    --border: #3a3346;
+    --border-strong: #4a4159;
+    --text: #f1ecf7;
+    --text-2: #d3cadf;
+    --muted: #a79db5;
+    --accent: #b8a5f5;
+    --accent-text: #c9baf8;
+    --accent-soft: rgb(184 165 245 / 0.16);
+    --on-accent: #1c1822;
+    --pink: #f5a8cb;
+    --pink-text: #f5a8cb;
+    --pink-soft: rgb(245 168 203 / 0.14);
+    --ok: #7fd8a8;
+    --ok-text: #7fd8a8;
+    --ok-soft: rgb(127 216 168 / 0.13);
+    --on-ok: #10261a;
+    --warn: #ffb48a;
+    --warn-text: #ffb48a;
+    --warn-soft: rgb(255 180 138 / 0.13);
+    --on-warn: #2b1608;
+    --err: #f08aa0;
+    --err-text: #f08aa0;
+    --err-soft: rgb(240 138 160 / 0.14);
+    --on-err: #2a0f17;
+    --violet: #c9baf8;
+    --violet-soft: rgb(184 165 245 / 0.16);
+    --teal: #6fd6cb;
+    --teal-soft: rgb(111 214 203 / 0.13);
+    --shadow: 0 1px 0 rgb(0 0 0 / 0.35);
+    --shadow-lg: 0 0 0 1px rgb(0 0 0 / 0.5), 0 3px 0 rgb(0 0 0 / 0.45);
+    --backdrop: rgb(8 6 12 / 0.55);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #1c1822;
+  --surface: #241f2c;
+  --surface-2: #2d2737;
+  --surface-3: #352e40;
+  --border: #3a3346;
+  --border-strong: #4a4159;
+  --text: #f1ecf7;
+  --text-2: #d3cadf;
+  --muted: #a79db5;
+  --accent: #b8a5f5;
+  --accent-text: #c9baf8;
+  --accent-soft: rgb(184 165 245 / 0.16);
+  --on-accent: #1c1822;
+  --pink: #f5a8cb;
+  --pink-text: #f5a8cb;
+  --pink-soft: rgb(245 168 203 / 0.14);
+  --ok: #7fd8a8;
+  --ok-text: #7fd8a8;
+  --ok-soft: rgb(127 216 168 / 0.13);
+  --on-ok: #10261a;
+  --warn: #ffb48a;
+  --warn-text: #ffb48a;
+  --warn-soft: rgb(255 180 138 / 0.13);
+  --on-warn: #2b1608;
+  --err: #f08aa0;
+  --err-text: #f08aa0;
+  --err-soft: rgb(240 138 160 / 0.14);
+  --on-err: #2a0f17;
+  --violet: #c9baf8;
+  --violet-soft: rgb(184 165 245 / 0.16);
+  --teal: #6fd6cb;
+  --teal-soft: rgb(111 214 203 / 0.13);
+  --shadow: 0 1px 0 rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 0 0 1px rgb(0 0 0 / 0.5), 0 3px 0 rgb(0 0 0 / 0.45);
+  --backdrop: rgb(8 6 12 / 0.55);
+  color-scheme: dark;
+}
+
+/* ---------- база ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* Обычные ссылки в тексте при наведении — розовые; ссылки-кнопки и пункты меню со своим классом — нет. */
+a:not([class]):hover {
+  color: var(--pink-text);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.25;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icon {
+  flex: none;
+  vertical-align: -3px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 12.5px;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.row-gap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+.label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.warn-text {
+  color: var(--warn-text);
+}
+
+/* ---------- кнопки и поля ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-3);
+  text-decoration: none;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, black);
+}
+
+.btn.danger {
+  color: var(--err-text);
+  border-color: color-mix(in srgb, var(--err) 45%, var(--border));
+}
+
+.btn.primary.danger {
+  background: var(--err);
+  border-color: var(--err);
+  color: var(--on-err);
+}
+
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn.ghost:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.btn.small {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.icon-btn.on {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.icon-btn.tiny {
+  width: 22px;
+  height: 22px;
+}
+
+.select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.select.small {
+  height: 28px;
+  font-size: 13px;
+}
+
+.select.grow {
+  flex: 1;
+}
+
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+/* ---------- чипы и бейджи ---------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+a.chip:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.chip.tiny {
+  padding: 0 7px;
+  font-size: 11.5px;
+  line-height: 19px;
+}
+
+.chip.guess {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--muted);
+}
+
+.chip.ok {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.chip.warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.chip.accent {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.chip.muted {
+  color: var(--muted);
+}
+
+.chip.action {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 12.5px;
+  padding: 3px 10px;
+}
+
+.chip.action:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.pill.small {
+  font-size: 11.5px;
+  padding: 0 8px;
+}
+
+.stage-dev {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.stage-review {
+  background: var(--pink-soft);
+  color: var(--pink-text);
+}
+
+.stage-test {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.stage-new {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.stage-deploy {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.stage-done {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.stage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.stage-dot.dev {
+  background: var(--accent);
+}
+
+.stage-dot.review {
+  background: var(--pink);
+}
+
+.stage-dot.test {
+  background: var(--warn);
+}
+
+.stage-dot.deploy {
+  background: var(--teal);
+}
+
+.stage-dot.done {
+  background: var(--ok);
+}
+
+.tracker-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--muted);
+  flex: none;
+}
+
+.tracker-dot.bug {
+  background: var(--err);
+  border-radius: 50%;
+}
+
+.tracker-dot.feature {
+  background: var(--accent);
+}
+
+.tracker-dot.idea {
+  background: var(--pink);
+  transform: rotate(45deg);
+}
+
+.prio {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--err-text);
+  background: var(--err-soft);
+  padding: 0 6px;
+  border-radius: 4px;
+}
+
+.prio.attn {
+  color: var(--warn-text);
+  background: var(--warn-soft);
+}
+
+.banner {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.banner.warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.banner.error {
+  background: var(--err-soft);
+  color: var(--err-text);
+}
+
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1.2s steps(12) infinite;
+}
+
+.spinner.small {
+  width: 12px;
+  height: 12px;
+  border-width: 1.6px;
+}
+
+.spin {
+  animation: spin 1.2s steps(12) infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Производительность ввода (WebKitGTK без DMA-BUF перерисовывает всё окно на любой кадр):
+   бесконечные анимации — только steps() с шагом ровно 100 мс (10 кадров/с, общая фаза — web/src/anim.ts),
+   а пока печатают — стоят
+   (web/src/typing.ts ставит их на паузу через Animation.pause(), не атрибутом на <html>:
+   `:root[data-…] *` пересчитывает стили всего документа). Проверяет web/src/cssPerf.test.ts. */
+
+/* ---------- каркас ---------- */
+.app {
+  display: grid;
+  /* Верхняя панель, плашка обновления (пустая — нулевой высоты), содержимое. */
+  grid-template-rows: var(--topbar) auto minmax(0, 1fr);
+  height: 100vh;
+  /* На телефоне — видимая область без адресной строки и клавиатуры. */
+  height: 100dvh;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-weight: 650;
+  text-decoration: none !important;
+}
+
+.brand-mark {
+  display: block;
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+
+.brand-name {
+  letter-spacing: 0.04em;
+}
+
+.nav {
+  display: flex;
+  gap: 2px;
+}
+
+.nav a {
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.nav a:hover {
+  background: var(--surface-3);
+}
+
+.nav a.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: inset 0 -2px 0 var(--pink);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.sources {
+  display: flex;
+  gap: 12px;
+  margin-right: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: default;
+}
+
+.source-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.source.ok .source-dot {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-soft);
+}
+
+.source-btn {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Выпадашки шапки: «Подключения» и счётчик запросов в обработке. Без transform/filter — диалоги MCP
+   внутри (position: fixed) открываются поверх всего окна. */
+.tb-pop {
+  position: relative;
+  display: inline-flex;
+}
+
+.tb-pop-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  min-width: 200px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.conn-btn {
+  margin-right: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.conn-btn:hover,
+.conn-btn.open {
+  color: var(--text);
+}
+
+.conn-menu .sources {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+}
+
+.conn-menu .hide-md {
+  display: inline !important;
+}
+
+.busy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.busy-chip.on {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  color: var(--text);
+}
+
+.busy-menu {
+  white-space: nowrap;
+}
+
+.busy-head {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.theme-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.busy-line {
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.mcp-dialog {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.mcp-kind {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.mcp-kind-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.mcp-server {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.mcp-stderr {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--err-soft);
+  border-radius: 6px;
+}
+
+.source.bad .source-dot {
+  background: var(--err);
+  box-shadow: 0 0 0 3px var(--err-soft);
+}
+
+.main {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr) var(--claude-w, 460px);
+  min-height: 0;
+}
+
+.main.no-claude {
+  grid-template-columns: 340px minmax(0, 1fr);
+}
+
+.main.page-projects,
+.main.page-plan {
+  grid-template-columns: minmax(0, 1fr) var(--claude-w, 460px);
+}
+
+.main.page-projects.no-claude,
+.main.page-plan.no-claude {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.col {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+.list-col {
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.claude-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.main.no-claude .claude-col {
+  display: none;
+}
+
+.back-btn {
+  display: none;
+}
+

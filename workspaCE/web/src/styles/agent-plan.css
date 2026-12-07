@@ -1,0 +1,111 @@
+/* План куратора и агента доски (AgentPlan.tsx) */
+.agent-plan {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.agent-plan-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.agent-plan-toggle {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 200px;
+  justify-content: flex-start;
+  text-align: left;
+  display: flex;
+  gap: 4px;
+}
+.agent-plan-chip {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1px 8px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.agent-plan-chip.auto-active {
+  color: var(--ok, var(--text));
+  border-color: var(--ok, var(--border));
+}
+.agent-plan-chip.auto-stopped,
+.agent-plan-chip.auto-waiting {
+  color: var(--warn, var(--text));
+}
+.agent-plan-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+  max-height: 50vh;
+  overflow: auto;
+}
+.agent-plan-body input,
+.agent-plan-body textarea {
+  width: 100%;
+}
+.agent-plan-steps {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.agent-plan-steps li {
+  display: grid;
+  grid-template-columns: 18px 1fr auto auto auto auto;
+  gap: 4px;
+  align-items: center;
+}
+.agent-plan-steps li.step-done .step-text,
+.agent-plan-steps li.step-dropped .step-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.agent-plan-steps li.step-doing .step-text {
+  font-weight: 600;
+}
+.agent-plan-steps .step-note {
+  grid-column: 2 / -1;
+}
+.agent-plan-add,
+.agent-plan-question {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.agent-plan-add input,
+.agent-plan-question input {
+  flex: 1 1 200px;
+  width: auto;
+}
+
+.agent-plan-archive {
+  margin-top: 6px;
+}
+
+/* План агента на странице задачи: только чтение, текст переносится (узкие экраны). */
+.task-plan-card .agent-plan-steps li {
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+}
+.task-plan-card .step-text {
+  overflow-wrap: anywhere;
+}
+.task-plan-card .agent-plan-archive ol {
+  padding-left: 0;
+}
+.task-plan-line {
+  font-weight: normal;
+  margin-left: 6px;
+}
+.agent-plan-archive ol {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+
