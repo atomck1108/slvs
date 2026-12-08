@@ -62,25 +62,6 @@ async fn sessions_get_style_from_project_settings() {
     assert!(!cur_sys.contains("на ты"), "стиль проекта важнее общего");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn companion_moves_style_to_avatar_voice() {
-    let e = env_style(json!({ "curator": "игриво, с шутками" }), Value::Null);
-    let d = &e.desk;
-    let dd = &d.paths.data_dir;
-    crate::companion::save(dd, &crate::companion::Settings { enabled: true, ..Default::default() }).unwrap();
-    let model = crate::companion::wardrobe::outfit_path(dd, "x");
-    std::fs::create_dir_all(model.parent().unwrap()).unwrap();
-    let mut glb = b"glTF".to_vec();
-    glb.extend(2u32.to_le_bytes());
-    glb.extend(64u32.to_le_bytes());
-    glb.resize(64, 0);
-    std::fs::write(model, glb).unwrap();
-    session::ensure_curator(d, "mega", None).await.unwrap();
-    let sys = e.fake.created.lock().unwrap().last().unwrap().setup.append.clone();
-    assert!(!sys.contains(LINE), "с компаньоном чат деловой: {sys}");
-    assert!(sys.contains("Avatar voice style (set by the owner; applies only to [say: …] lines, not to the chat text): игриво, с шутками"), "{sys}");
-}
-
 #[tokio::test]
 async fn global_style_route_saves_and_shows() {
     let e = env_style(json!({ "agents": "подробно" }), Value::Null);

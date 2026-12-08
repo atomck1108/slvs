@@ -3,7 +3,6 @@
 export type * from './types/redmine.ts';
 export type * from './types/status.ts';
 export type * from './types/session.ts';
-export type * from './types/companion.ts';
 export type * from './types/approvals.ts';
 export type * from './types/update.ts';
 export type * from './types/board.ts';

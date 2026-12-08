@@ -11,11 +11,58 @@ use regex::Regex;
 
 use crate::types::{ChatAttachment, IncomingAttachment, InlineImage, SavedAttachment};
 
-pub const MAX_FILE: usize = 25 * 1024 * 1024;
+/// Предел одного вложения в мегабайтах — для текстов ошибок.
+pub const MAX_FILE_MB: usize = 50;
+/// Предел одного вложения (чат, доска, буфер обмена, файл с диска, `share_file`).
+pub const MAX_FILE: usize = MAX_FILE_MB * 1024 * 1024;
 pub const MAX_FILES: usize = 10;
 /// Модель принимает картинку блоком до ~5 МБ; больше — только файлом.
 pub const MAX_INLINE_IMAGE: usize = 5 * 1024 * 1024;
+/// Картинок блоком `image` в одном сообщении: у API больше 20 картинок в запросе — жёстче предел
+/// размера, а всего их в запросе (со всей историей разговора) не больше 100. Остальные — путями.
+pub const MAX_INLINE_PER_MESSAGE: usize = 20;
+/// Всех картинок блоком в одном сообщении, байт (до base64): остальные модель читает по пути сама,
+/// когда они ей нужны, а не получает в контекст все сразу.
+pub const MAX_INLINE_TOTAL: usize = 8 * 1024 * 1024;
 const INLINE_IMAGE: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// «Файл больше 50 МБ: имя».
+pub fn too_big(name: &str) -> String {
+    format!("Файл больше {MAX_FILE_MB} МБ: {name}")
+}
+
+/// Формат, который модель принимает блоком `image` (до [`MAX_INLINE_IMAGE`]).
+pub fn inline_mime(mime: &str) -> bool {
+    INLINE_IMAGE.contains(&mime)
+}
+
+/// Бюджет картинок блоком на одно сообщение: по порядку, пока влезают в
+/// [`MAX_INLINE_TOTAL`] и [`MAX_INLINE_PER_MESSAGE`]; не влезшая уходит путём, а следующая,
+/// поменьше, ещё может пройти.
+#[derive(Debug, Default)]
+pub struct InlineBudget {
+    count: usize,
+    bytes: usize,
+}
+
+impl InlineBudget {
+    /// Взять картинку размером `size` байт блоком; `false` — модель получит только путь.
+    pub fn take(&mut self, size: usize) -> bool {
+        if self.count >= MAX_INLINE_PER_MESSAGE || self.bytes.saturating_add(size) > MAX_INLINE_TOTAL {
+            return false;
+        }
+        self.count += 1;
+        self.bytes += size;
+        true
+    }
+
+    /// Пометка у пузыря для картинки, не влезшей в бюджет.
+    pub fn note() -> String {
+        format!("сверх {MAX_INLINE_PER_MESSAGE} картинок или {MAX_INLINE_TOTAL_MB} МБ блоком на сообщение: модель прочитает файл сама по пути")
+    }
+}
+
+const MAX_INLINE_TOTAL_MB: usize = MAX_INLINE_TOTAL / 1024 / 1024;
 
 /// Имя без путей и спецсимволов: `[^\w.-]+` → `_`, не длиннее 80.
 pub fn safe_segment(s: &str) -> String {
@@ -86,6 +133,7 @@ impl Uploads {
         }
         let dir = self.ensure_dir(project_id)?;
         let engine = base64::engine::general_purpose::STANDARD;
+        let mut budget = InlineBudget::default();
         list.iter()
             .map(|a| {
                 let buf = engine.decode(a.data.trim()).map_err(|_| anyhow::anyhow!("Некорректное вложение"))?;
@@ -93,7 +141,7 @@ impl Uploads {
                     bail!("Пустой файл: {}", a.name);
                 }
                 if buf.len() > MAX_FILE {
-                    bail!("Файл больше 25 МБ: {}", a.name);
+                    bail!(too_big(&a.name));
                 }
                 let base = a.name.rsplit(['/', '\\']).next().unwrap_or("").replace('\0', "_");
                 let base = if base.is_empty() { "file".to_string() } else { base };
@@ -104,7 +152,7 @@ impl Uploads {
                 write_private(&full, &buf)?;
                 let mime = a.mime.to_lowercase();
                 let image = mime.starts_with("image/");
-                let inline = (INLINE_IMAGE.contains(&mime.as_str()) && buf.len() <= MAX_INLINE_IMAGE)
+                let inline = (inline_mime(&mime) && buf.len() <= MAX_INLINE_IMAGE && budget.take(buf.len()))
                     .then(|| InlineImage { mime: mime.clone(), data: a.data.trim().to_string() });
                 Ok(SavedAttachment {
                     name: base,
@@ -215,5 +263,24 @@ mod tests {
         assert!(up.file_for_url("..", file).is_none());
 
         assert!(up.save("p", &[IncomingAttachment { name: "e".into(), mime: String::new(), data: String::new() }]).is_err());
+    }
+
+    #[test]
+    fn limits_and_inline_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let up = Uploads::new(dir.path().join("uploads"));
+        let b64 = |n: usize| base64::engine::general_purpose::STANDARD.encode(vec![1u8; n]);
+        let att = |name: &str, mime: &str, n: usize| IncomingAttachment { name: name.into(), mime: mime.into(), data: b64(n) };
+        let err = up.save("p", &[att("big.bin", "application/octet-stream", MAX_FILE + 1024 * 1024)]).unwrap_err();
+        assert_eq!(err.to_string(), "Файл больше 50 МБ: big.bin");
+        let mb = 1024 * 1024;
+        // 4 + 4 МБ — блоками (ровно бюджет), третья — путём.
+        let saved = up.save("p", &[att("a.png", "image/png", 4 * mb), att("b.png", "image/png", 4 * mb), att("c.png", "image/png", 1024)]).unwrap();
+        assert_eq!(saved.iter().map(|a| a.inline.is_some()).collect::<Vec<_>>(), [true, true, false]);
+
+        let mut budget = InlineBudget::default();
+        assert!((0..MAX_INLINE_PER_MESSAGE).all(|_| budget.take(1)));
+        assert!(!budget.take(1));
+        assert!(InlineBudget::note().contains("модель прочитает файл сама"));
     }
 }

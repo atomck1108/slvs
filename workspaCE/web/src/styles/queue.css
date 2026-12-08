@@ -286,3 +286,26 @@ body.col-resizing {
   margin: 10px 0;
 }
 
+
+/* Правка последнего сообщения: над полем ввода, пока отправка заменяет прежнее. */
+.composer-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.composer-edit svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.composer-edit .link-btn {
+  margin-left: auto;
+}

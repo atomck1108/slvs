@@ -1,6 +1,6 @@
 // Тесты вставки и уменьшения картинок: `yarn test`.
 import assert from 'node:assert/strict';
-import { classifyDrop, classifyPaste, fetchSystemClipboard, formatSize, isFileDrag, parseUriList, shrinkPlan, uploadBatches, type ClipboardLike } from './attach.ts';
+import { classifyDrop, classifyPaste, fetchSystemClipboard, formatSize, isFileDrag, parseUriList, shrinkPlan, uploadBatches, BATCH_CHARS, MAX_ATTACHMENT, tooBig, type ClipboardLike } from './attach.ts';
 
 // text/uri-list (Dolphin), gnome-copied-files (Nautilus), %XX, localhost, комментарии.
 assert.deepEqual(parseUriList('file:///home/u/%D0%A1%D0%BA%D1%80%D0%B8%D0%BD%201.png\r\nfile:///tmp/a.txt\r\n'), ['/home/u/Скрин 1.png', '/tmp/a.txt']);
@@ -87,4 +87,12 @@ console.log('все тесты вложений прошли');
   assert.deepEqual(batches.flat().map((f) => f.name), files.map((f) => f.name));
   assert.deepEqual(uploadBatches(files.slice(0, 4), 10, 25).map((b) => b.length), [2, 2]);
   assert.deepEqual(uploadBatches([{ data: 'x'.repeat(100) }], 10, 25).map((b) => b.length), [1]);
+}
+
+// Файлы по 50 МБ: каждый в base64 (~67 МБ) — своей пачкой, тело запроса меньше серверного MAX_BODY (~101 МБ).
+{
+  const big = { data: { length: Math.ceil(MAX_ATTACHMENT / 3) * 4 } as unknown as string };
+  assert.ok(big.data.length <= BATCH_CHARS && BATCH_CHARS < 101 * 1024 * 1024);
+  assert.deepEqual(uploadBatches([big, big, big]).map((b) => b.length), [1, 1, 1]);
+  assert.equal(tooBig('a.bin'), 'Файл больше 50 МБ: a.bin');
 }

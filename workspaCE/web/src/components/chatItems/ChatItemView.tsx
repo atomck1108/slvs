@@ -1,8 +1,7 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ChatItem } from '../../../../shared/types.ts';
 import { noticeText, useAgentName } from '../../agent.ts';
-import { StripCuesContext } from '../../companion/CompanionDock.tsx';
-import { sayLines, stripCues } from '../../companion/tags.ts';
 import { formatCost, formatDuration } from '../../format.ts';
 import { readImagePath, sharedMedia } from '../../sharedMedia.ts';
 import { spendText, spendTitle, type TurnSpend } from '../../turnSpend.ts';
@@ -10,6 +9,7 @@ import { typingNow } from '../../typing.ts';
 import { Icon } from '../Icon.tsx';
 import { Markdown } from '../Markdown.tsx';
 import { PermissionItem } from './Permission.tsx';
+import { ReplyTextContext } from './replyText.ts';
 import { type Answer, TypingDots, TimeStamp } from './basics.tsx';
 import { Thumb, SharedMediaView, ReadThumbs } from './media.tsx';
 import { ToolItem } from './tools.tsx';
@@ -42,24 +42,23 @@ function StreamingMarkdown({ text, streaming }: { text: string; streaming: boole
   return <Markdown text={streaming ? shown : text} />;
 }
 
-/** Текст ответа; в чате куратора теги компаньона (`[happy]`, `[motion:wave]`) вырезаны. */
+/** Текст ответа; разметку сборки убирает фильтр ленты (`ReplyTextContext`). */
 function AssistantText({ text, streaming }: { text: string; streaming: boolean }) {
-  const strip = useContext(StripCuesContext);
-  const shown = useMemo(() => (strip ? stripCues(text, streaming) : text), [strip, text, streaming]);
-  // Ответ только из реплик аватара: в ленте — пометка, а не пустой ход.
-  const said = useMemo(() => (strip && !streaming && !shown.trim() ? sayLines(text) : []), [strip, streaming, shown, text]);
-  if (said.length)
+  const filter = useContext(ReplyTextContext);
+  const reply = useMemo(() => (filter ? filter(text, streaming) : { shown: text }), [filter, text, streaming]);
+  // Для ленты в ответе ничего: пометка, а не пустой ход.
+  if (reply.note)
     return (
       <div
-        className="msg-avatar-only"
-        title={said.join('\n')}
+        className="msg-note-only"
+        title={reply.note.title}
       >
-        💬 реплика аватара
+        {reply.note.label}
       </div>
     );
   return (
     <StreamingMarkdown
-      text={shown}
+      text={reply.shown}
       streaming={streaming}
     />
   );
@@ -68,6 +67,82 @@ function AssistantText({ text, streaming }: { text: string; streaming: boolean }
 /** Элемент ленты; перерисовывается, только когда сменился сам элемент (стрим меняет один, последний). */
 /** Действие с сообщением в очереди панели. */
 export type QueueAction = (id: string, action: 'remove' | 'send') => void;
+/** «Изменить» / «Удалить» у последнего сообщения владельца (решает панель: можно ли сейчас). */
+export type UserAction = (action: 'edit' | 'remove') => void;
+
+/** Кнопки «Изменить» и «Удалить» под последним сообщением владельца; `block` — почему сейчас нельзя. */
+function UserActions({ act, block }: { act: (a: 'edit' | 'remove') => void; block: string | null }) {
+  return (
+    <span className={`msg-actions${block ? ' blocked' : ''}`}>
+      <button
+        className="msg-action"
+        aria-disabled={Boolean(block)}
+        onClick={() => act('edit')}
+        title={block ?? 'Изменить (↑ в пустом поле): текст — в поле ввода, отправка заменит сообщение'}
+        aria-label="Изменить сообщение"
+      >
+        <Icon name="edit" />
+      </button>
+      <button
+        className="msg-action"
+        aria-disabled={Boolean(block)}
+        onClick={() => act('remove')}
+        title={block ?? 'Удалить сообщение и ответ на него: модель его больше не увидит'}
+        aria-label="Удалить сообщение"
+      >
+        <Icon name="trash" />
+      </button>
+    </span>
+  );
+}
+
+/** Контекстное меню последнего сообщения владельца (правая кнопка, долгое нажатие на телефоне). */
+function UserMenu({ at, text, block, act, close }: { at: { x: number; y: number }; text: string; block: string | null; act: (a: 'edit' | 'remove') => void; close: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', key);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('blur', close);
+    };
+  }, [close]);
+  const x = Math.max(4, Math.min(at.x, window.innerWidth - 200));
+  const y = Math.max(4, Math.min(at.y, window.innerHeight - 140));
+  const item = (label: string, icon: 'edit' | 'trash' | 'copy', run: () => void, off = false) => (
+    <button
+      role="menuitem"
+      className="msg-menu-item"
+      aria-disabled={off}
+      onClick={() => {
+        close();
+        run();
+      }}
+    >
+      <Icon name={icon} /> {label}
+    </button>
+  );
+  return createPortal(
+    <div
+      className="msg-menu"
+      role="menu"
+      style={{ left: x, top: y }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {item('Изменить', 'edit', () => act('edit'), Boolean(block))}
+      {item('Удалить', 'trash', () => act('remove'), Boolean(block))}
+      {text && item('Копировать текст', 'copy', () => void navigator.clipboard?.writeText(text).catch(() => undefined))}
+      {block && <div className="msg-menu-hint">{block}</div>}
+    </div>,
+    document.body,
+  );
+}
 
 function NoticeView({ level, text, ts }: { level: string; text: string; ts: string }) {
   const agent = useAgentName();
@@ -78,24 +153,44 @@ function NoticeView({ level, text, ts }: { level: string; text: string; ts: stri
   );
 }
 
-export const ChatItemView = memo(function ChatItemView({
+function UserMessage({
   item,
-  answer,
-  spend,
   queueAction,
   ended,
+  userAction,
+  userBlock = null,
 }: {
-  item: ChatItem;
-  answer: Answer;
-  spend?: TurnSpend;
+  item: Extract<ChatItem, { kind: 'user' }>;
   queueAction?: QueueAction;
-  /** Сессия закрыта или упала: очередь уже не уйдёт. */
   ended?: boolean;
+  userAction?: UserAction;
+  userBlock?: string | null;
 }) {
-  switch (item.kind) {
-    case 'user':
-      return (
-        <div className={`msg-user${item.queued ? ' queued' : ''}`}>
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useMemo(() => () => setMenu(null), []);
+  return (
+        <div
+          className={`msg-user${item.queued ? ' queued' : ''}${userAction ? ' last-own' : ''}`}
+          onContextMenu={
+            userAction
+              ? (e) => {
+                  // Выделенный текст — родное меню (копировать); иначе — действия с сообщением.
+                  if (window.getSelection()?.toString()) return;
+                  e.preventDefault();
+                  setMenu({ x: e.clientX, y: e.clientY });
+                }
+              : undefined
+          }
+        >
+          {menu && userAction && (
+            <UserMenu
+              at={menu}
+              text={item.text}
+              block={userBlock}
+              act={userAction}
+              close={closeMenu}
+            />
+          )}
           {item.withContext && <span className="ctx-tag">+ контекст задачи</span>}
           {item.attachments?.length ? (
             <div className="msg-attachments">
@@ -133,7 +228,18 @@ export const ChatItemView = memo(function ChatItemView({
             </div>
           )}
           {item.text && <div className="bubble">{item.text}</div>}
-          {!item.queued && <TimeStamp ts={item.ts} />}
+          {!item.queued &&
+            (userAction ? (
+              <div className="msg-user-foot">
+                <UserActions
+                  act={userAction}
+                  block={userBlock}
+                />
+                <TimeStamp ts={item.ts} />
+              </div>
+            ) : (
+              <TimeStamp ts={item.ts} />
+            ))}
           {item.queued && (
             <div className="queued-tag">
               <TimeStamp ts={item.ts} />
@@ -167,6 +273,39 @@ export const ChatItemView = memo(function ChatItemView({
             </div>
           )}
         </div>
+  );
+}
+
+export const ChatItemView = memo(function ChatItemView({
+  item,
+  answer,
+  spend,
+  queueAction,
+  ended,
+  userAction,
+  userBlock,
+}: {
+  item: ChatItem;
+  answer: Answer;
+  spend?: TurnSpend;
+  queueAction?: QueueAction;
+  /** Сессия закрыта или упала: очередь уже не уйдёт. */
+  ended?: boolean;
+  /** Только у последнего сообщения владельца: «Изменить» и «Удалить». */
+  userAction?: UserAction;
+  /** Почему сейчас нельзя (идёт ход, чат закрыт); null — можно. */
+  userBlock?: string | null;
+}) {
+  switch (item.kind) {
+    case 'user':
+      return (
+        <UserMessage
+          item={item}
+          queueAction={queueAction}
+          ended={ended}
+          userAction={userAction}
+          userBlock={userBlock}
+        />
       );
     case 'assistant':
       return (

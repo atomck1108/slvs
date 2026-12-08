@@ -1,7 +1,7 @@
 // Панель Claude: чат куратора, задачи или проекта. Части — в claude-panel/: поток событий (useSession),
 // выбор сессии (useChatSelection), действия (useSessionCommands), шапка (PanelHead), лента (ChatLog),
 // композер (Composer), плашки (SessionBars), диалоги (dialogs).
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardChats, PermissionModeName, SessionUsage, SessionsForContext } from '../../../shared/types.ts';
 import { errorText, useApi, useLocalStorage } from '../api.ts';
 import { useDesk } from '../desk.ts';
@@ -10,10 +10,8 @@ import { LogDialog } from './SessionDiag.tsx';
 import { useChatDelete } from './ChatsManager.tsx';
 import { providerLabel, useModelChoice, useModels } from './ModelPicker.tsx';
 import { modelMismatch } from '../modelMismatch.ts';
-import { CompanionDock, StripCuesContext, useCompanionMode, useCompanionSettings } from '../companion/CompanionDock.tsx';
-import { useDesktopOpen, useHidePanel } from '../companion/desktop.ts';
-import { TalkButton } from '../companion/TalkButton.tsx';
-import { useTalkPrefs } from '../companion/useTalkPrefs.ts';
+import { ext, type ChatExtras, type ChatExtrasInput } from '../ext.ts';
+import { ReplyTextContext } from './chatItems/replyText.ts';
 import { AgentContext, agentLabel, modelKind, modelRoute } from '../agent.ts';
 import { ClaudeStopBanner } from './ClaudeStop.tsx';
 import { sessionSpendText, turnSpend } from '../turnSpend.ts';
@@ -26,9 +24,10 @@ import { setReadingMode } from './claude-panel/layout.ts';
 import { PanelHead } from './claude-panel/PanelHead.tsx';
 import { HealthBars, SessionBars } from './claude-panel/SessionBars.tsx';
 import { CONTINUE_TEXT, ClearHistoryDialog, CuratorRepairDialog, EndSessionDialog, KnowledgeDialog } from './claude-panel/dialogs.tsx';
-import { ChatLog, NO_ITEMS } from './claude-panel/ChatLog.tsx';
+import { ChatLog, NO_ITEMS, lastOwnMessage } from './claude-panel/ChatLog.tsx';
+import type { UserAction } from './ChatItems.tsx';
 import { EmptyState } from './claude-panel/EmptyState.tsx';
-import { Composer } from './claude-panel/Composer.tsx';
+import { Composer, type ComposerDraft } from './claude-panel/Composer.tsx';
 
 export interface ClaudeRequest {
   projectId: string;
@@ -70,6 +69,14 @@ interface Props {
  * окна — это не повод пересобирать ленту, план и композер (быстрые действия App строит заново на каждый
  * рендер — сравниваем по содержимому).
  */
+const NO_EXTRAS: ChatExtras = {};
+const noExtras = (_: ChatExtrasInput): ChatExtras => NO_EXTRAS;
+/** Хук сборки или пустые дополнения (выбор один на всё время работы страницы). `ext` читается при
+ * рендере: модуль сборки сам импортирует панель, и при загрузке модуля `ext` ещё не готов. */
+function useChatExtras(p: ChatExtrasInput): ChatExtras {
+  return (ext.useChatExtras ?? noExtras)(p);
+}
+
 export const ClaudePanel = memo(ClaudePanelView, (a, b) => {
   for (const k of Object.keys(b) as (keyof Props)[]) {
     if (k === 'actions') {
@@ -140,6 +147,9 @@ function ClaudePanelView({
   });
   const { boardMode, curatorChat, boardTaskId, boardTask, onCurator, clearKind } = roles;
   const sessionModel = view.state?.model ?? null;
+  // Текст для поля ввода: правка последнего сообщения или возврат неотправленного исправления.
+  const [draft, setDraft] = useState<ComposerDraft | null>(null);
+  const dropDraft = useCallback(() => setDraft(null), []);
 
   const cmd = useSessionCommands({
     projectId,
@@ -156,8 +166,44 @@ function ClaudePanelView({
     sessionModel,
     reloadSessions,
     notify,
+    onDraft: (text, attachments) => setDraft({ text, attachments }),
   });
   const { send, start } = cmd;
+
+  // «Изменить» и «Удалить» — только у последнего сообщения владельца и только между ходами: правка
+  // обрезает разговор и перезапускает сессию, посреди ответа модели это оборвало бы ход.
+  const lastOwn = mine ? lastOwnMessage(view.items) : undefined;
+  const editBlock = !selected || ended
+    ? 'Чат закрыт — сообщение уже не изменить'
+    : status !== 'idle' || cmd.inFlight
+      ? 'Модель отвечает — изменить или удалить сообщение можно, когда она закончит (или после «Стоп»)'
+      : null;
+  const editState = useRef({ lastOwn, editBlock });
+  editState.current = { lastOwn, editBlock };
+  const editLast = useCallback((): boolean => {
+    const { lastOwn: m, editBlock: block } = editState.current;
+    if (!m) return false;
+    if (block) {
+      notify(block, 'info');
+      return false;
+    }
+    setDraft({ text: m.text, attachments: m.attachments ?? [], replace: m.text });
+    return true;
+  }, [notify]);
+  const { rewind } = cmd;
+  const userAction = useCallback<UserAction>(
+    (action) => {
+      const { lastOwn: m, editBlock: block } = editState.current;
+      if (!m) return;
+      if (block) {
+        notify(block, 'info');
+        return;
+      }
+      if (action === 'edit') editLast();
+      else if (confirm('Удалить последнее сообщение и ответ на него? Модель его больше не увидит.')) void rewind(m.text);
+    },
+    [notify, editLast, rewind],
+  );
   useAutoSelect({
     sel,
     contextKey,
@@ -258,33 +304,24 @@ function ClaudePanelView({
   const { narrow } = phone;
   const head = headTitle(roles, agent, taskLabel);
 
-  // Компаньон куратора: 3D-аватар в чате куратора (включается в настройках, сцена грузится лениво).
-  const companionSettings = useCompanionSettings();
-  const [companionMode, setCompanionMode] = useCompanionMode(narrow);
-  const companionOn = Boolean(companionSettings.data?.enabled && companionSettings.data.hasModel) && (curatorChat || (onCurator && !selected)) && visible && Boolean(projectId);
-  // Компаньон вынесен на рабочий стол: в панели его можно спрятать (реплики всё равно уходят окну).
-  const desktopOpen = useDesktopOpen();
-  const [hideOnDesktop] = useHidePanel();
-  const companionHere = companionOn && !(desktopOpen && hideOnDesktop);
-  // Разговор голосом: распознанная фраза — обычное сообщение хозяина, ответ звучит голосом аватара.
-  const [talkPrefs] = useTalkPrefs();
-  const sttEngine = companionSettings.data?.stt?.engine ?? 'whisper';
-  const talkOn = companionOn && talkPrefs.enabled;
-  const talk = useMemo(
-    () =>
-      talkOn ? (
-        <TalkButton
-          engine={sttEngine}
-          onText={(text) => send(text, taskKey !== null)}
-        />
-      ) : null,
-    [talkOn, sttEngine, send, taskKey],
-  );
+  // Дополнения сборки: док над лентой, кнопка у поля ввода, фильтр текста ответов.
+  const onText = useCallback((text: string) => send(text, taskKey !== null), [send, taskKey]);
+  const extras = useChatExtras({
+    curatorChat,
+    curatorPage: Boolean(onCurator && !selected),
+    narrow,
+    visible: Boolean(visible),
+    projectId,
+    session: selected,
+    items: mine ? view.items : NO_ITEMS,
+    tasks: boardChats?.tasks,
+    onText,
+  });
 
   return (
     <AgentContext.Provider value={agent}>
     <div
-      className="claude"
+      className="claude chat-panel"
       ref={phone.rootRef}
       // Телефон: поле ввода в фокусе — шапка с кнопками видна.
       onFocus={(e) => {
@@ -331,20 +368,12 @@ function ClaudePanelView({
         onClose={onClose}
       />
 
-      <StripCuesContext.Provider value={curatorChat}>
-      <div className={companionHere ? `companion-host companion-host-${companionMode}` : 'companion-host-off'}>
-      {companionOn && companionSettings.data && (
-        <CompanionDock
-          settings={companionSettings.data}
-          projectId={projectId}
-          items={mine ? view.items : NO_ITEMS}
-          session={selected}
-          tasks={boardChats?.tasks}
-          mode={companionMode}
-          onMode={setCompanionMode}
-          hidden={!companionHere}
-        />
-      )}
+      <ReplyTextContext.Provider value={extras.replyText ?? null}>
+      <div
+        className={extras.hostClass}
+        style={extras.hostClass ? undefined : { display: 'contents' }}
+      >
+      {extras.dock}
       {!visible ? null : selected ? (
         <ChatLog
           key={`log:${selected}`}
@@ -357,6 +386,8 @@ function ClaudePanelView({
           queueAction={cmd.queueAction}
           ended={ended}
           verboseTools={verboseTools}
+          userAction={userAction}
+          userBlock={editBlock}
         />
       ) : (
         <EmptyState
@@ -375,7 +406,7 @@ function ClaudePanelView({
         />
       )}
       </div>
-      </StripCuesContext.Provider>
+      </ReplyTextContext.Provider>
 
       <SessionBars
         projectId={projectId}
@@ -471,6 +502,9 @@ function ClaudePanelView({
         running={status === 'running'}
         disabled={cmd.starting}
         onSend={send}
+        draft={draft}
+        onDraftTaken={dropDraft}
+        onEditLast={editLast}
         onInterrupt={cmd.interrupt}
         onError={cmd.notifyError}
         imageWarning={
@@ -480,7 +514,7 @@ function ClaudePanelView({
         }
         cost={view.state?.costUsd ?? 0}
         spend={sessionSpend}
-        talk={talk}
+        talk={extras.composerButton ?? null}
       />
     </div>
     </AgentContext.Provider>

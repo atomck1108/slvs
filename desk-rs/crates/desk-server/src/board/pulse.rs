@@ -1,4 +1,4 @@
-//! «Пульс» доски для компаньона куратора: заметные владельцу смены состояния задачи
+//! «Пульс» доски: заметные владельцу смены состояния задачи
 //! (`DeskEvent::BoardPulse`). Считается в `Board::update_task` по состоянию до и после правки, так
 //! что любой путь (фаза, автопуть, кнопка, MCP) даёт одно и то же событие.
 
@@ -26,7 +26,7 @@ pub fn snap(t: &Task) -> Snap {
     (t.status.clone(), t.phase_status.clone(), t.blocked_reason.is_some())
 }
 
-/// Что произошло между снимками; `None` — для компаньона ничего заметного.
+/// Что произошло между снимками; `None` — ничего заметного.
 pub fn pulse_kind(before: &Snap, after: &Snap) -> Option<PulseKind> {
     if before == after {
         return None;

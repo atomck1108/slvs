@@ -7,11 +7,16 @@ import { Icon } from './Icon.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import { loopDetail, loopTitle } from '../loopGuard.ts';
 import { typingNow } from '../typing.ts';
+import { runningTool, workPhase } from './stallPhase.ts';
 
 /** Без событий модели дольше — «нет ответа модели N с». */
 export const SILENT_AFTER = 45_000;
 /** Дольше — полоса с действиями и ошибками CLIProxy. */
 export const STALL_AFTER = 120_000;
+/** Между шагами с инструментами модель думает дольше — молчание считается зависанием позже. */
+export const TOOLS_QUIET = 120_000;
+/** Ход застрял между инструментами: молчит дольше — полоса с действиями. */
+export const TOOLS_STALL = 300_000;
 
 function clock(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -55,15 +60,10 @@ function MoreToggle({ open, onToggle, label = '⋯' }: { open: boolean; onToggle
 /** Класс полосы: на телефоне компактная (строка-заголовок), раскрытая — с подробностями слоем над ней. */
 const barClass = (base: string, compact: boolean, open: boolean) => `${base}${compact ? ' compact' : ''}${compact && open ? ' open' : ''}`;
 
-/** Что сейчас идёт в ходе: длинный инструмент — это не зависание. */
-function runningTool(items: ChatItem[]): string | null {
-  for (let i = items.length - 1; i >= 0 && i >= items.length - 30; i--) {
-    const it = items[i];
-    if (it.kind === 'tool' && it.status === 'running') return it.name;
-    if (it.kind === 'user' && !it.queued) break;
-  }
-  return null;
-}
+/**
+ * Что сейчас идёт в ходе: длинный инструмент — это не зависание. Смотрим ленту и вглубь — по
+ * внутренним вызовам инструментов, а не только по последнему элементу.
+ */
 
 export function StallBar({
   sessionId,
@@ -102,8 +102,13 @@ export function StallBar({
   const started = turn ? Date.parse(turn.startedAt) : now;
   const last = Math.max(lastEventAt, started, turn?.firstEventAt ? Date.parse(turn.firstEventAt) : 0);
   const silent = now - last;
-  const tool = runningTool(items);
-  const stalled = active && !tool && (silent >= STALL_AFTER || (!!turn?.retry && silent >= SILENT_AFTER));
+  const tool = runningTool(items, now);
+  const phase = workPhase(items, turn?.firstEventAt);
+  // Последним было инструментальное событие — модель думает над результатом: это работа, а не «нет
+  // ответа модели». Такой тишине свой срок, но отсрочка не бесконечна — зависание всё равно видно.
+  const tools = phase === 'tools';
+  const quiet = silent >= (tools ? TOOLS_QUIET : SILENT_AFTER) && !tool;
+  const stalled = active && !tool && (silent >= (tools ? TOOLS_STALL : STALL_AFTER) || (!!turn?.retry && silent >= SILENT_AFTER));
 
   // Ошибки CLIProxy за этот ход — один раз, когда ход признан зависшим.
   useEffect(() => {
@@ -138,15 +143,17 @@ export function StallBar({
     ? `CLI повторяет запрос${r.status ? `: ${r.status}` : ''} ${r.error ? `(${r.error})` : ''}, попытка ${r.attempt}/${r.maxRetries}${r.waitedMs ? `, ждал ответа ${clock(r.waitedMs)}` : ''}`
     : null;
 
+  const elapsed = `${agent} работает ${clock(now - started)}`;
   let line: string;
-  if (tool) line = `${agent} работает ${clock(now - started)} · выполняется ${tool}`;
-  else if (silent >= SILENT_AFTER) line = `${agent} работает ${clock(now - started)} · нет ответа модели ${clock(silent)}`;
-  else line = `${agent} работает ${clock(now - started)}${turn.firstTokenAt ? '' : ' · ждём первый ответ'}`;
+  if (tool) line = `${elapsed} · выполняется ${tool}`;
+  else if (quiet) line = `${elapsed} · нет ответа модели ${clock(silent)}`;
+  else if (tools) line = `${elapsed} · думает над результатом инструмента ${clock(silent)}`;
+  else line = `${elapsed}${turn.firstTokenAt ? '' : ' · ждём первый ответ'}`;
 
   const open = openFor === turn.startedAt;
   const more = !!(retryText || turn.error) || stalled;
   return (
-    <div className={barClass(`stall-bar${stalled ? ' stalled' : silent >= SILENT_AFTER && !tool ? ' silent' : ''}`, compact, open)}>
+    <div className={barClass(`stall-bar${stalled ? ' stalled' : quiet ? ' silent' : ''}`, compact, open)}>
       <div className="stall-line">
         <Icon name={stalled ? 'stop' : 'history'} />
         <span className="stall-text">

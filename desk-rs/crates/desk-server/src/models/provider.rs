@@ -9,6 +9,9 @@ pub fn provider_of(id: &str, owned_by: Option<&str>, account_provider: Option<&s
     match id.split_once('/') {
         Some(("cursor", _)) => return "cursor",
         Some(("bothub", _)) => return "bothub",
+        // Ключ APIKeyFan заведён учёткой внутри провайдера `claude`, но шлюз называет его модели
+        // только с префиксом: это отдельный маршрут, а не подписка Claude.
+        Some(("apikey-fan", _)) => return "apikey-fan",
         _ => {}
     }
     // Провайдер `bothub` без префикса (заведён прежней сборкой «Подключить»): CLIProxy отдаёт его
@@ -64,6 +67,7 @@ fn group_label(group: &str) -> &'static str {
         "gemini" => "Gemini",
         "cursor" => "Cursor",
         "bothub" => "Bothub",
+        "apikey-fan" => "APIKey Fan",
         "qwen" => "Qwen",
         "grok" => "Grok",
         "kimi" => "Kimi",
@@ -77,6 +81,7 @@ pub fn route_of(id: &str) -> Option<&'static str> {
     match provider_of(id, None, None) {
         "cursor" => Some("cursor"),
         "bothub" => Some("bothub"),
+        "apikey-fan" => Some("apikey-fan"),
         _ => None,
     }
 }
@@ -105,8 +110,9 @@ pub fn agent_label(model: Option<&str>) -> String {
     }
 }
 
-/// Порядок групп в списке выбора моделей: маршрут BotHub идёт раньше Cursor (решение владельца).
-const ORDER: [&str; 9] = ["claude", "openai", "gemini", "bothub", "cursor", "qwen", "grok", "kimi", "other"];
+/// Порядок групп в списке выбора моделей: маршрут BotHub идёт раньше Cursor (решение владельца),
+/// ключ APIKeyFan — сразу после подписки Claude, рядом со своим семейством.
+const ORDER: [&str; 10] = ["claude", "apikey-fan", "openai", "gemini", "bothub", "cursor", "qwen", "grok", "kimi", "other"];
 
 pub(super) fn sort_models(models: &mut [ModelEntry]) {
     let rank = |p: &str| ORDER.iter().position(|o| *o == p).unwrap_or(ORDER.len());

@@ -113,8 +113,8 @@ pub fn tools() -> Vec<Value> {
         ),
         t(
             "update_state",
-            "Update a notes section: section — goal | decisions | waiting | next | facts (or the heading), content — section text in English; mode: replace (default) or append. Curator only: owner — facts about the owner in Russian (the owner reads and edits them in the panel), one per line «- …» (dates as дд.мм).",
-            json!({ "section": s("goal | decisions | waiting | next | facts | owner (curator)"), "content": s("text"), "mode": s("replace | append") }),
+            &format!("Update a notes section: section — goal | decisions | waiting | next | facts (or the heading), content — section text in English; mode: replace (default) or append.{}", crate::ext::NOTES_HINT),
+            json!({ "section": s(&format!("goal | decisions | waiting | next | facts{}", crate::ext::NOTES.map(|(k, _)| format!(" | {k} (curator)")).unwrap_or_default())), "content": s("text"), "mode": s("replace | append") }),
             &["section", "content"],
         ),
         t(
@@ -168,12 +168,11 @@ async fn run_tool(desk: &Arc<Desk>, pid: &str, agent: &Agent, by: &str, name: &s
             let content = a.get("content").and_then(Value::as_str).unwrap_or("");
             let append = str_arg(a, "mode") == Some("append");
             // Факты о хозяине (только у куратора): отдельный список по строке, без среза хвоста.
-            if *agent == Agent::Curator && crate::companion::owner::is_section(section) {
-                let title = crate::companion::owner::TITLE;
+            if let Some((_, title)) = crate::ext::NOTES.filter(|_| *agent == Agent::Curator && crate::ext::is_notes(section)) {
                 let mut err = None;
                 store.edit_state(pid, agent, Some(by), |secs| {
                     let old = secs.iter().find(|(h, _)| h.eq_ignore_ascii_case(title)).map(|(_, b)| b.clone()).unwrap_or_default();
-                    match crate::companion::owner::merged(&old, content, append) {
+                    match crate::ext::notes_merged(&old, content, append) {
                         Ok(body) => {
                             secs.retain(|(h, _)| !h.eq_ignore_ascii_case(title));
                             if !body.is_empty() {
@@ -187,10 +186,13 @@ async fn run_tool(desk: &Arc<Desk>, pid: &str, agent: &Agent, by: &str, name: &s
                     bail!(e);
                 }
                 touched(desk, pid, agent);
-                desk.bus.emit(crate::types::DeskEvent::CompanionChanged);
+                crate::ext::notes_changed(desk);
                 return Ok(json!({ "ok": true, "section": title }));
             }
-            let title = section_title(section).ok_or_else(|| anyhow!("No section «{section}»: goal, decisions, waiting, next, facts{}", if *agent == Agent::Curator { ", owner" } else { "" }))?;
+            let title = section_title(section).ok_or_else(|| anyhow!("No section «{section}»: goal, decisions, waiting, next, facts{}", match crate::ext::NOTES {
+                Some((key, _)) if *agent == Agent::Curator => format!(", {key}"),
+                _ => String::new(),
+            }))?;
             if title == JOURNAL {
                 bail!("The board journal is kept by the panel");
             }

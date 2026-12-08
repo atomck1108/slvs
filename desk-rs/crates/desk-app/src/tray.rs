@@ -14,26 +14,18 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     )?;
     let check = MenuItem::with_id(app, "check_update", "Проверить обновления", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-    let cs = companion_window::state(app);
-    let companion = CheckMenuItem::with_id(app, "companion", "Компаньон на рабочем столе", true, cs.open, None::<&str>)?;
-    let on_top = CheckMenuItem::with_id(app, "companion_top", "Компаньон поверх окон", true, cs.on_top, None::<&str>)?;
-    Menu::with_items(
-        app,
-        &[
-            &open,
-            &PredefinedMenuItem::separator(app)?,
-            &companion,
-            &on_top,
-            &PredefinedMenuItem::separator(app)?,
-            &autostart,
-            &check,
-            &PredefinedMenuItem::separator(app)?,
-            &exit,
-        ],
-    )
+    let extra = crate::ext::tray_items(app)?;
+    let (sep1, sep2, sep3) = (PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?);
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![&open, &sep1];
+    if !extra.is_empty() {
+        items.extend(extra.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>));
+        items.push(&sep2);
+    }
+    items.extend([&autostart as &dyn tauri::menu::IsMenuItem<tauri::Wry>, &check, &sep3, &exit]);
+    Menu::with_items(app, &items)
 }
 
-/// Меню трея заново: галочки автозапуска и окна компаньона.
+/// Меню трея заново: галочки автозапуска и пунктов сборки.
 pub(super) fn refresh_tray(app: &AppHandle) {
     if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
         let _ = tray.set_menu(Some(menu));
@@ -56,15 +48,11 @@ pub(super) fn create_tray(app: &AppHandle, data: PathBuf) -> tauri::Result<()> {
                 set_autostart(&data, !autostart_enabled());
                 refresh_tray(app);
             }
-            "companion" => {
-                companion_window::toggle(app);
-                refresh_tray(app);
+            id => {
+                if crate::ext::tray_event(app, id) {
+                    refresh_tray(app);
+                }
             }
-            "companion_top" => {
-                companion_window::set_on_top(app, !companion_window::state(app).on_top);
-                refresh_tray(app);
-            }
-            _ => {}
         })
         .on_tray_icon_event(|tray, event| {
             if let tauri::tray::TrayIconEvent::Click { button: tauri::tray::MouseButton::Left, .. } = event {

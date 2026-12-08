@@ -101,7 +101,21 @@ fn providers() {
     assert_eq!(provider_of("cursor/gpt-5", None, None), "cursor");
     assert_eq!(provider_of("cursor/claude-4-sonnet", Some("anthropic"), None), "cursor");
     assert_eq!(provider_of("bothub/deepseek-chat", None, None), "bothub");
+    assert_eq!(provider_of("apikey-fan/claude-opus-5-5", Some("claude"), None), "apikey-fan");
     assert_eq!(provider_of("models/gemini-2.5-pro", None, None), "gemini");
+}
+
+/// Ключ APIKeyFan — отдельный маршрут, хотя заведён учёткой внутри провайдера `claude`: сессия
+/// подписки (`claude-opus-5-5`) и её ключ (`apikey-fan/claude-opus-5-5`) не путаются.
+#[test]
+fn apikey_fan_is_its_own_route() {
+    assert_eq!(route_of("apikey-fan/claude-opus-5-5"), Some("apikey-fan"));
+    assert_eq!(route_of("apikey-fan/claude-sonnet-5-5"), Some("apikey-fan"));
+    assert_eq!(route_of("claude-opus-5-5"), None);
+    assert_eq!(family_of("apikey-fan/claude-opus-5-5"), "claude");
+    assert!(!is_claude_subscription(Some("apikey-fan/claude-opus-5-5")));
+    // Подпись для шапки: семейство и маршрут, как у BotHub и Cursor.
+    assert_eq!(agent_label(Some("apikey-fan/claude-opus-5-5")), "Claude · APIKey Fan");
 }
 
 #[test]

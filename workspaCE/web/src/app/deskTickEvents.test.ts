@@ -25,7 +25,6 @@ const unrelated: DeskEvent[] = [
   { type: 'model-failover' },
   { type: 'models-changed' },
   { type: 'provider-health' },
-  { type: 'companion-changed' },
   { type: 'sessions-changed' },
   { type: 'mcp-changed', project: open },
 ];

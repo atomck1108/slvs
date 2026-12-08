@@ -37,13 +37,13 @@ pub async fn ensure_curator(desk: &Arc<Desk>, pid: &str, model: Option<String>) 
     std::fs::create_dir_all(&files).ok();
     setup.additional_directories.push(files.to_string_lossy().into_owned());
     let (style, _) = super::super::style::get(desk, pid);
-    // С компаньоном стиль владельца — голос аватара (`[say: …]`), а чат куратора деловой.
-    let chat_style = if crate::companion::enabled(&desk.paths.data_dir) { "" } else { style.as_str() };
+    // Сборка может забрать стиль владельца из чата в свой блок промпта.
+    let (chat_style, extra) = crate::ext::curator_style(desk, &style);
     setup.append = format!(
         "{}\n{}{}{}",
         setup.append,
-        prompts::curator_prompt(&ctx, &desk.board.instructions(pid), chat_style),
-        crate::companion::prompt_block(&desk.paths.data_dir, &style),
+        prompts::curator_prompt(&ctx, &desk.board.instructions(pid), &chat_style),
+        extra,
         super::super::brief::block(desk, &ctx, false, &super::super::brief::curator_query(desk, pid)).await
     );
     // «Взять в работу» задачу Redmine — куратору тот же процесс, что чату (агентам задач — нет).

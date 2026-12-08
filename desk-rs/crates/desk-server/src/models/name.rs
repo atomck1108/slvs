@@ -13,7 +13,7 @@ const NOT_CHAT: [&str; 41] = [
     "speech", "sora", "veo", "flux", "midjourney", "sdxl", "diffusion", "kandinsky", "recraft", "ideogram", "suno", "music", "video", "ocr", "minilm",
     "mpnet", "bge", "e5", "gte", "eleven", "hailuo", "seedance", "seedream", "wan", "kling", "lyria", "runway",
 ];
-/// Слова серий открытых весов (дешёвый разговор — мини-чат компаньона): `qwen3`, `meta-llama-4`, `gpt-oss-120b`.
+/// Слова серий открытых весов (дешёвый разговор, быстрый выбор): `qwen3`, `meta-llama-4`, `gpt-oss-120b`.
 const OPEN_SERIES: [&str; 14] = ["qwen", "qwq", "deepseek", "glm", "kimi", "llama", "oss", "mistral", "mixtral", "ministral", "gemma", "minimax", "phi", "nemotron"];
 /// Части id после `/`, которые не имя модели: `qwen3-235b/latest`, `yandexgpt/rc`.
 const PATH_TAGS: [&str; 6] = ["latest", "rc", "beta", "alpha", "preview", "stable"];

@@ -5,7 +5,7 @@
 # Сборка для передачи — без данных владельца: конфиг workspaCE/desk.config.json заменяется
 # нейтральным (clean.config.json), стендовые скрипты desk-rs/bench не кладутся, а перед упаковкой
 # private_check.py ищет в дереве признаки этой машины (логин, проекты, Redmine, пути) и файлы
-# моделей аватаров (.vrm/.vrma/.glb/.fbx/.pmx) — нашлось, значит архива нет.
+# 3D-моделей (.glb/.fbx/.pmx и расширения сборки владельца) — нашлось, значит архива нет.
 #
 #   desk-rs/scripts/pack-linux.sh [папка]   → <папка>/slvs-linux-<коммит>.tar.gz (по умолчанию /tmp)
 #
@@ -30,12 +30,20 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 tree="$tmp/slvs"
 mkdir -p "$tree"
-git -C "$root" archive --format=tar "$ref" desk-rs workspaCE | tar -x -C "$tree"
-# Стенды, исходники tap Homebrew/Scoop и документация разработчика (адрес tap — аккаунт автора) в архив
-# не кладутся — как в pack.sh.
-rm -rf "$tree/desk-rs/bench" "$tree/desk-rs/packaging" "$tree/desk-rs/README.md" "$tree/workspaCE/README.md"
-git -C "$root" show "$ref:desk-rs/crates/desk-server/clean.config.json" > "$tree/workspaCE/desk.config.json"
-rm -f "$tree/workspaCE/desk.config.local.json"
+# В клоне со скриптами выпуска (tree.sh) — то же «голое» дерево и те же проверки, что у архивов pack.sh
+# и публичного снимка: без частей сборки владельца.
+tree_sh="$root/desk-rs/scripts/tree.sh"
+if [ -f "$tree_sh" ]; then
+  . "$tree_sh"
+  slvs_tree_build "$root" "$ref" "$tree"
+else
+  git -C "$root" archive --format=tar "$ref" desk-rs workspaCE | tar -x -C "$tree"
+  # Стенды, исходники tap Homebrew/Scoop и документация разработчика (адрес tap — аккаунт автора) в архив
+  # не кладутся — как в pack.sh.
+  rm -rf "$tree/desk-rs/bench" "$tree/desk-rs/packaging" "$tree/desk-rs/README.md" "$tree/workspaCE/README.md"
+  git -C "$root" show "$ref:desk-rs/crates/desk-server/clean.config.json" > "$tree/workspaCE/desk.config.json"
+  rm -f "$tree/workspaCE/desk.config.local.json"
+fi
 # Версия из тегов (в архиве нет .git): desk-rs/VERSION и номер в tauri.conf.json (version.sh --stamp).
 bash "$root/desk-rs/scripts/version.sh" --stamp "$tree" "$ref"
 
@@ -58,7 +66,11 @@ EOF
 printf '#!/usr/bin/env bash\nexec "$(dirname "$(readlink -f "$0")")/desk-rs/scripts/install-linux.sh" "$@"\n' > "$tree/install.sh"
 chmod +x "$tree/install.sh"
 
-python3 -I "$root/desk-rs/scripts/private_check.py" "$tree" "$root" || { echo "Архив не собран: уберите личные данные и файлы моделей" >&2; exit 1; }
+if [ -f "$tree_sh" ]; then
+  slvs_tree_check "$root" "$ref" "$tree" || { echo "Архив не собран: проверки дерева (tree.sh)" >&2; exit 1; }
+else
+  python3 -I "$root/desk-rs/scripts/private_check.py" "$tree" "$root" || { echo "Архив не собран: уберите личные данные и файлы моделей" >&2; exit 1; }
+fi
 
 tar -C "$tmp" -czf "$out" slvs
 echo "$out ($(du -h "$out" | cut -f1))"

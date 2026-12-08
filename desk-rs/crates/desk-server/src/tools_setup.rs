@@ -27,8 +27,6 @@ use desk_claude::command::{tokio_command, which};
 
 /// Аргумент установщика: поставить недостающее и выйти.
 pub const SETUP_ARG: &str = "--setup";
-/// Необязательный шаг установщиков: скачать локальный голос компаньона (Piper, `companion/voice.rs`).
-pub const VOICE_ARG: &str = "--install-voice";
 /// Node.js: та же ветка, что ставит install-macos.sh.
 const NODE_DIST: &str = "https://nodejs.org/dist/latest-v24.x";
 const CLAUDE_INSTALL_PS1: &str = "https://claude.ai/install.ps1";
@@ -400,10 +398,11 @@ pub fn routes() -> Router<AppState> {
 
 // ---------- без окна ----------
 
-/// Режимы без окна: [`SETUP_ARG`], [`VOICE_ARG`] и [`service::AUTOSTART_ARG`]. `Some(код)` — режим отработал,
+/// Режимы без окна: [`SETUP_ARG`], [`service::AUTOSTART_ARG`] и шаги сборки ([`crate::ext::SETUP_MODES`]). `Some(код)` — режим отработал,
 /// процесс надо завершить с этим кодом; `None` — обычный запуск.
 pub fn cli(args: &[String]) -> Option<i32> {
-    let mode = args.iter().skip(1).find(|a| *a == SETUP_ARG || *a == VOICE_ARG || *a == service::AUTOSTART_ARG)?.clone();
+    let ext_mode = |a: &str| crate::ext::SETUP_MODES.iter().find(|(arg, _)| *arg == a).map(|(_, log)| *log);
+    let mode = args.iter().skip(1).find(|a| *a == SETUP_ARG || *a == service::AUTOSTART_ARG || ext_mode(a).is_some())?.clone();
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
@@ -415,8 +414,8 @@ pub fn cli(args: &[String]) -> Option<i32> {
     let ctx = Ctx::from_process();
     let log_file = ctx.data_dir.join("logs").join(match mode.as_str() {
         SETUP_ARG => "setup.log",
-        VOICE_ARG => "voice-install.log",
-        _ => "cliproxy-autostart.log",
+        service::AUTOSTART_ARG => "cliproxy-autostart.log",
+        m => ext_mode(m).unwrap_or("setup.log"),
     });
     if let Some(d) = log_file.parent() {
         let _ = std::fs::create_dir_all(d);
@@ -429,8 +428,8 @@ pub fn cli(args: &[String]) -> Option<i32> {
         }
     };
     let res = rt.block_on(async {
-        if mode == VOICE_ARG {
-            crate::companion::voice::install(&crate::config::ProcessEnv, &ctx.data_dir, &ctx.http, &log).await.map(|_| ())
+        if ext_mode(&mode).is_some() {
+            crate::ext::setup_mode(&mode, &ctx, &log).await
         } else if mode == SETUP_ARG {
             install_missing(&ctx, &log).await
         } else {

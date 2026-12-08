@@ -202,11 +202,20 @@ pub(in super::super) async fn back_to(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &s
 }
 
 pub(in super::super) fn stop_auto(desk: &Desk, pid: &str, id: &str, why: &str) {
-    let _ = desk.board.update_task(pid, id, |t| {
+    // Запоздалый автопереход по старому снимку задачи (сессия уже закрыта слиянием) не трогает
+    // задачу, которая тем временем ушла в Done: иначе влитая висит в «Ждут тебя» с blocked.
+    let stopped = desk.board.update_task(pid, id, |t| {
+        if t.status == "done" {
+            return false;
+        }
         t.phase_status = Some("blocked".into());
         t.phase_at = Some(store::now());
         t.blocked_reason = Some(why.into());
+        true
     });
+    if !matches!(stopped, Ok(true)) {
+        return;
+    }
     desk.board.log(pid, id, "auto", why);
     desk.board.metrics.outcome(pid, id, "failed");
     changed(desk, pid);

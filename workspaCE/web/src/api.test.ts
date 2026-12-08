@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { getShared } from './api.ts';
+import { deskEventSeen, getShared } from './api.ts';
 
 let calls = 0;
 let release: (r: Response) => void = () => {};
@@ -37,5 +37,16 @@ await assert.rejects(e2, /нет/);
 void getShared('/api/x');
 assert.equal(calls, 5);
 void c;
+
+// Событие сервера пришло, пока запрос в пути: новый запрос не ждёт старого ответа (он мог уйти до
+// изменения), а подписчики того же события снова делят один.
+const f1 = getShared('/api/settings');
+deskEventSeen();
+const f2 = getShared('/api/settings');
+const f3 = getShared('/api/settings');
+assert.equal(calls, 7);
+assert.notEqual(f1, f2);
+assert.equal(f2, f3);
+void f1;
 
 console.log('api: ok');

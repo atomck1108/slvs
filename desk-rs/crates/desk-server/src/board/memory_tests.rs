@@ -519,7 +519,11 @@ async fn compaction_over_budget_and_after_awaited_task_done() {
     let t = engine::create_task(d, "mega", new_task("Сборка")).await.unwrap();
     let me = Caller { project: "mega".into(), role: Role::Task(t.id.clone()), chat: None };
     mcp::call(d, &me, "update_state", &json!({ "section": "facts", "content": "- worktree is clean" })).await.unwrap();
-    tool(d, "update_state", json!({ "section": "owner", "content": "- Любит короткие ответы" })).await.unwrap();
+    // Раздел сборки (`ext::NOTES`, о хозяине) — если он есть.
+    let notes = crate::ext::NOTES.map(|(key, _)| key);
+    if let Some(key) = notes {
+        tool(d, "update_state", json!({ "section": key, "content": "- Любит короткие ответы" })).await.unwrap();
+    }
     tool(d, "update_state", json!({ "section": "goal", "content": "- Ship 1.0" })).await.unwrap();
     tool(d, "update_state", json!({ "section": "waiting", "content": format!("- #{} build to finish", t.number) })).await.unwrap();
     // Порог: раздел ровно в бюджет — сжатия нет, на строку больше — есть.
@@ -540,7 +544,7 @@ async fn compaction_over_budget_and_after_awaited_task_done() {
     assert!(req.contains("fact 01:") && req.contains(&format!("#{} «Сборка»", t.number)), "{req}");
     assert!(!req.contains("Любит короткие") && !req.contains("Board journal"), "{req}");
     let state = d.board.memory.state("mega", &Agent::Curator);
-    assert!(state.contains("- Любит короткие ответы"), "раздел о хозяине на месте: {state}");
+    assert!(notes.is_none() || state.contains("- Любит короткие ответы"), "раздел о хозяине на месте: {state}");
     assert!(state.contains("fact 40") && !state.contains("fact 03:"), "{state}");
     assert!(!memory::over_budget(&state));
     let arch = tool(d, "get_state", json!({ "section": "archive" })).await.unwrap()["archive"].as_str().unwrap().to_string();
@@ -569,4 +573,22 @@ async fn compaction_without_model_clips_tail_by_lines() {
     assert!(state.contains("- Любит короткие ответы"));
     let arch = d.board.memory.archive("mega", &Agent::Curator);
     assert!(arch.contains("сжатие без модели") && arch.contains("- fact 01: the build cache lives in target/cache-01"), "{arch}");
+}
+
+/// Владелец убрал последнее сообщение (правка, удаление): куратор перезапущен на обрезанном разговоре,
+/// но убранного нет в «последних сообщениях владельца», а передачи дел за этот перезапуск нет.
+#[tokio::test]
+async fn rewind_restart_drops_owner_message_and_handoff() {
+    let e = env_with("merge", 3);
+    let d = &e.desk;
+    let s0 = session::ensure_curator(d, "mega", None).await.unwrap();
+    owner(&e, &s0.id, "первое").await;
+    owner(&e, &s0.id, "лишнее  сообщение").await;
+    let st = session::restart_curator(d, "mega", "владелец убрал своё последнее сообщение").await.unwrap();
+    memory::after_rewind(d, &st, "лишнее сообщение");
+    let m = d.board.memory.get("mega", &Agent::Curator);
+    assert_eq!(m.owner.iter().map(|o| o.text.as_str()).collect::<Vec<_>>(), ["первое"]);
+    owner(&e, &st.id, "исправленное").await;
+    let sent = last_sent(&e, &st.id);
+    assert!(!sent.contains(HANDOFF_OPEN) && !sent.contains("лишнее"), "{sent}");
 }

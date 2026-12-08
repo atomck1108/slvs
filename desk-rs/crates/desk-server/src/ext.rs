@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::app::AppState;
+use crate::cliproxy_admin::core::Ctx;
 use crate::board::actions::Who;
 use crate::board::memory::{Agent, Plan};
 use crate::board::store::Task;
@@ -141,4 +142,66 @@ pub enum DraftExt {}
 
 pub async fn decide_draft(_desk: &Arc<Desk>, _pid: &str, d: DraftExt) -> anyhow::Result<Value> {
     match d {}
+}
+
+/// Модули сборки на верхнем уровне крейта (`lib.rs`: `pub use ext::parts::*`).
+pub mod parts {}
+
+/// События панели сборки (`DeskEvent::Ext`): JSON со своим полем `type`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ExtEvent {}
+
+/// Режимы установщика без окна сверх `--setup` (`tools_setup::cli`): (аргумент, файл журнала).
+pub const SETUP_MODES: &[(&str, &str)] = &[];
+
+/// Режим из [`SETUP_MODES`].
+pub async fn setup_mode(mode: &str, _ctx: &Ctx, _log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+    anyhow::bail!("Нет режима {mode}")
+}
+
+/// Владелец написал куратору.
+pub fn owner_spoke(_desk: &Desk) {}
+
+/// Раздел записок куратора, который ведёт сборка: (ключ, заголовок). Его владелец читает в панели,
+/// агентам задач и в передаче дел он не идёт.
+pub const NOTES: Option<(&str, &str)> = None;
+
+/// Пояснение к разделу [`NOTES`] в описании `update_state` (пусто или с пробелом в начале).
+pub const NOTES_HINT: &str = "";
+
+/// Имя раздела `update_state` — раздел [`NOTES`].
+pub fn is_notes(_name: &str) -> bool {
+    false
+}
+
+/// Новый текст раздела [`NOTES`] из прежнего и записи (`append` — дописать).
+pub fn notes_merged(_old: &str, content: &str, _append: bool) -> Result<String, String> {
+    Ok(content.trim().to_string())
+}
+
+/// Раздел [`NOTES`] записан.
+pub fn notes_changed(_desk: &Desk) {}
+
+/// Блок в сообщение куратору после плана.
+pub fn curator_turn_block(_desk: &Desk, _pid: &str) -> Option<String> {
+    None
+}
+
+/// Стиль общения владельца в промпте куратора: (стиль для чата, добавка к промпту).
+pub fn curator_style(_desk: &Desk, style: &str) -> (String, String) {
+    (style.to_string(), String::new())
+}
+
+/// Ход куратора: готовые ответы (каждый один раз) и конец хода.
+#[derive(Default)]
+pub struct CuratorTurn {}
+
+impl CuratorTurn {
+    pub fn reply(&mut self, _desk: &Desk, _text: &str) {}
+    pub fn end(&mut self, _desk: &Desk) {}
+}
+
+/// Ответ куратора для Telegram: без разметки сборки.
+pub fn clean_reply(text: &str) -> String {
+    text.to_string()
 }

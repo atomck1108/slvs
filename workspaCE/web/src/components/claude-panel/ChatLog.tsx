@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatItem, PermissionAnswer } from '../../../../shared/types.ts';
-import { ChatItemView, DaySeparator, SubagentCard, ToolGroup, TypingDots, type QueueAction } from '../ChatItems.tsx';
+import { ChatItemView, DaySeparator, SubagentCard, ToolGroup, TypingDots, type QueueAction, type UserAction } from '../ChatItems.tsx';
 import { withDaySeparators } from '../../chatTime.ts';
 import { groupChat } from '../../toolBrief.ts';
 import { windowWithSubagents } from '../../subagents.ts';
@@ -28,6 +28,15 @@ const FLING_GAP_MS = 200;
 const TRIM_IDLE_MS = 400;
 export const NO_ITEMS: ChatItem[] = [];
 
+/** Последнее отправленное модели сообщение владельца (не из очереди). */
+export function lastOwnMessage(items: ChatItem[]): Extract<ChatItem, { kind: 'user' }> | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.kind === 'user' && !it.queued) return it;
+  }
+  return undefined;
+}
+
 /** Лента под memo: перерисовывается со своими элементами, а не с каждым рендером панели. */
 export const ChatLog = memo(function ChatLog({
   items,
@@ -39,8 +48,14 @@ export const ChatLog = memo(function ChatLog({
   queueAction,
   ended,
   verboseTools,
+  userAction,
+  userBlock = null,
 }: {
   queueAction: QueueAction;
+  /** «Изменить» и «Удалить» у последнего сообщения владельца. */
+  userAction?: UserAction;
+  /** Почему они сейчас недоступны (идёт ход, чат закрыт); null — доступны. */
+  userBlock?: string | null;
   ended: boolean;
   /** Прежний вид: каждый вызов инструмента отдельной строкой. */
   verboseTools: boolean;
@@ -72,6 +87,8 @@ export const ChatLog = memo(function ChatLog({
   // может пересоздаться при дорисовке (группа инструментов или разделитель дня сливаются с дорисованными
   // над ними).
   const anchor = useRef<{ nodes: { node: Element; top: number }[]; scrollTop: number; scrollHeight: number } | null>(null);
+  // Править и удалять можно только последнее отправленное сообщение владельца (очередь — своими кнопками).
+  const lastUserId = useMemo(() => lastOwnMessage(items)?.id ?? null, [items]);
   const tail = Math.max(0, items.length - CHAT_WINDOW);
   const fromAt = fromId ? items.findIndex((i) => i.id === fromId) : -1;
   const hidden = fromAt >= 0 ? Math.min(fromAt, tail) : tail;
@@ -340,6 +357,8 @@ export const ChatLog = memo(function ChatLog({
           spend={item.kind === 'result' ? spend.get(item.id) : undefined}
           queueAction={item.kind === 'user' && item.queued ? queueAction : undefined}
           ended={ended}
+          userAction={item.id === lastUserId ? userAction : undefined}
+          userBlock={item.id === lastUserId ? userBlock : undefined}
         />
         );
       })}

@@ -8,7 +8,8 @@ import type { WorkTask } from '../../shared/types.ts';
  */
 export function workCounts(tasks: WorkTask[]) {
   const notNote = tasks.filter((t) => t.source !== 'note');
-  const blocked = notNote.filter((t) => (t.board?.phase ?? t.agtx?.phaseStatus) === 'blocked');
+  // Done не ждёт решения, даже если на задаче остался старый blocked (запоздалый автопереход).
+  const blocked = notNote.filter((t) => t.stage !== 'done' && (t.board?.phase ?? t.agtx?.phaseStatus) === 'blocked');
   const active = notNote.filter(
     (t) => t.stage !== 'done' && t.stage !== 'new' && !blocked.includes(t) && !t.board?.frozen && (t.board ? true : Boolean(t.readiness.next)),
   );

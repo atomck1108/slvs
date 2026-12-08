@@ -77,7 +77,7 @@ struct LocalImageQuery {
 }
 
 /// `GET /api/claude/local-image?path=` — миниатюра картинки, которую модель прочитала (`Read`):
-/// только png, jpg, webp, gif до 25 МБ из папок проектов, вложений и `/tmp` (`shared_files::all_roots`).
+/// только png, jpg, webp, gif до `MAX_SHARE` (50 МБ) из папок проектов, вложений и `/tmp` (`shared_files::all_roots`).
 async fn claude_local_image(State(desk): State<AppState>, Query(q): Query<LocalImageQuery>) -> ApiResult {
     let d = desk.clone();
     let found = tokio::task::spawn_blocking(move || crate::shared_files::local_image(&d, &q.path)).await.map_err(|e| ApiError::new(500, e.to_string()))?;

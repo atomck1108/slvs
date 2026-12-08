@@ -31,14 +31,14 @@
 //!   проверки безопасности (`permission_denied`, `decision_reason_type: "safetyCheck"`, без can_use_tool),
 //!   в остальных — can_use_tool с её причиной и после «разрешить» настоящее удаление; служебная записка
 //!   панели о проверке безопасности — повтор последнего такого вызова;
-//! - `say <текст>` — ответ ровно этим текстом (`\n` — перевод строки): теги компаньона `[happy]` на стенде;
+//! - `say <текст>` — ответ ровно этим текстом (`\n` — перевод строки): разметка ответа на стенде;
 //! - любой другой текст — ответ «echo: <текст>» стримом.
 //!
 //! `FAKE_CLAUDE_REPLAY=<файл>` — вместо сценария проиграть записанный вывод настоящего CLI
 //! (control_request из записи отправляются хосту, и проигрывание ждёт ответа).
 //!
-//! `FAKE_CLAUDE_SAY=<реплика>` — ответ «echo» кончается тегами `[happy] [say: <реплика>]` (стенд разговора
-//! голосом: фраза хозяина обычным текстом, ответ звучит голосом компаньона).
+//! `FAKE_CLAUDE_TAIL=<текст>` — ответ «echo» кончается абзацем с этим текстом (`\n` — перевод строки):
+//! стенд, где на обычную фразу хозяина нужен ответ с разметкой.
 //!
 //! `FAKE_CLAUDE_LOG=<файл>` — сюда пишутся argv, нужные переменные окружения и все строки stdin.
 //!
@@ -373,10 +373,10 @@ fn main() {
             let msg = shared.next_id("msg");
             let reply = format!("slow done: {text_lines} lines, images: {images}", text_lines = text.lines().count());
             stream_text_start(&shared, &msg, &reply);
-            shared.send(shared.base(json!({
-                "type": "assistant", "parent_tool_use_id": null,
-                "message": { "id": msg, "role": "assistant", "content": [{ "type": "text", "text": reply }] }
-            })));
+            let message = json!({ "id": msg, "role": "assistant", "content": [{ "type": "text", "text": reply }] });
+            record(&shared, None, "user", json!({ "role": "user", "content": text }));
+            record(&shared, None, "assistant", message.clone());
+            shared.send(shared.base(json!({ "type": "assistant", "parent_tool_use_id": null, "message": message })));
         } else if let Some(path) = first.strip_prefix("rm ") {
             run_rm(&shared, path.trim());
         } else if text.contains("Отказ выше дала встроенная проверка безопасности") && shared.last_rm.lock().unwrap().is_some() {
@@ -454,9 +454,9 @@ fn main() {
                 say.replace("\\n", "\n")
             } else {
                 let echo = format!("echo: {first} (images: {images})");
-                // Стенд разговора голосом: ответ на обычную фразу хозяина с репликой аватара.
-                match std::env::var("FAKE_CLAUDE_SAY") {
-                    Ok(say) if !say.is_empty() => format!("{echo}\n\n[happy] [say: {say}]"),
+                // Стенд: ответ на обычную фразу хозяина с заданным хвостом.
+                match std::env::var("FAKE_CLAUDE_TAIL") {
+                    Ok(tail) if !tail.is_empty() => format!("{echo}\n\n{}", tail.replace("\\n", "\n")),
                     _ => echo,
                 }
             };
@@ -498,7 +498,15 @@ fn record(shared: &Shared, agent: Option<&str>, kind: &str, message: Value) {
     let key = path.to_string_lossy().to_string();
     let uuid = shared.uuid();
     let mut last = LAST.lock().unwrap();
-    let parent = last.get_or_insert_with(HashMap::new).insert(key, uuid.clone());
+    let last = last.get_or_insert_with(HashMap::new);
+    // После `--resume` — как CLI: продолжение от последней записи файла, а не новый корень.
+    if !last.contains_key(&key) {
+        let tail = std::fs::read_to_string(&path).ok().and_then(|t| t.lines().rev().find_map(|l| serde_json::from_str::<Value>(l).ok()?["uuid"].as_str().map(str::to_string)));
+        if let Some(t) = tail {
+            last.insert(key.clone(), t);
+        }
+    }
+    let parent = last.insert(key, uuid.clone());
     let line = json!({
         "parentUuid": parent, "isSidechain": agent.is_some(), "agentId": agent, "type": kind, "message": message, "uuid": uuid,
         "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), "sessionId": session, "cwd": cwd

@@ -6,9 +6,6 @@
 #   desk-rs/scripts/install-linux.sh            собрать фронт и AppImage, поставить
 #   desk-rs/scripts/install-linux.sh --no-build поставить уже собранный AppImage
 #   desk-rs/scripts/install-linux.sh --remove-electron  то же + удалить остатки Electron-сборки
-#   desk-rs/scripts/install-linux.sh --voice    то же + скачать локальный голос компаньона (Piper и
-#                                               русский женский голос, ≈90 МБ; необязательно — можно и
-#                                               позже кнопкой «Скачать голос» в Настройки → Вид)
 #
 # В конце пишет DATA_DIR/install.json (клон, ветка, коммит) — по нему приложение само находит новые
 # коммиты и обновляется кнопкой (README, «Обновление из программы»). Строки «##SLVS-STAGE i/n этап
@@ -23,13 +20,16 @@ desk="$root/workspaCE"
 rs="$root/desk-rs"
 build=1
 remove_electron=0
-voice=0
+# Ключи сборки владельца (`scripts/private/install-linux.sh`, функция slvs_install_extra).
+extra=()
 for arg in "$@"; do
   case "$arg" in
     --no-build) build=0 ;;
     --remove-electron) remove_electron=1 ;;
-    --voice) voice=1 ;;
-    *) echo "Неизвестный ключ: $arg" >&2; exit 2 ;;
+    *)
+      if [ -f "$rs/scripts/private/install-linux.sh" ]; then extra+=("$arg"); else
+        echo "Неизвестный ключ: $arg" >&2; exit 2
+      fi ;;
   esac
 done
 
@@ -93,7 +93,7 @@ icon_src="$rs/crates/desk-app/icons"
 # этот скрипт, запущенный из приложения, и процессы сборки с путями вроде …/target/release/slvs в
 # аргументах.
 running='^([^ ]*/)?(SLVS\.AppImage|slvs)( |$)'
-# Сборка владельца: прежнее имя приложения (`scripts/private`, в публичный архив не входит).
+# Сборка владельца: прежнее имя приложения и свои шаги (`scripts/private`, в публичный архив не входит).
 if [ -f "$rs/scripts/private/install-linux.sh" ]; then . "$rs/scripts/private/install-linux.sh"; fi
 stage 6 restart
 if pgrep -f "$running" >/dev/null; then
@@ -160,10 +160,11 @@ if [ "$remove_electron" = 1 ]; then
   rm -rf "$desk/release" "$desk/dist-electron" "$HOME/.cache/electron" "$HOME/.cache/electron-builder"
 fi
 
-# Необязательный шаг: голос компаньона (Piper). Не встал — установка не прерывается.
-if [ "$voice" = 1 ]; then
-  echo "== Голос компаньона (Piper, ≈90 МБ)"
-  "$target" --install-voice || echo "Внимание: голос не скачался (подробности — $slvs_data/logs/voice-install.log); можно позже: Настройки → Вид → «Скачать голос»"
+# Необязательные шаги сборки владельца (её ключи — в extra). Не встали — установка не прерывается.
+if declare -F slvs_install_extra >/dev/null; then
+  slvs_install_extra ${extra[@]+"${extra[@]}"}
+elif [ "${#extra[@]}" -gt 0 ]; then
+  echo "Неизвестный ключ: ${extra[0]}" >&2; exit 2
 fi
 
 echo "Установлено: $target ($(du -h "$target" | cut -f1))"

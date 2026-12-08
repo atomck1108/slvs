@@ -22,8 +22,8 @@ use serde_json::{json, Value};
 use crate::util::encode_uri_component;
 use crate::Desk;
 
-/// Предел файла, который модель показывает или отдаёт владельцу.
-pub const MAX_SHARE: u64 = 25 * 1024 * 1024;
+/// Предел файла, который модель показывает или отдаёт владельцу (как у вложений).
+pub const MAX_SHARE: u64 = crate::uploads::MAX_FILE as u64;
 /// Длинная сторона превью.
 pub const PREVIEW_SIDE: u32 = 1600;
 /// Превью делается, если картинка больше этого или длиннее [`PREVIEW_SIDE`].
@@ -39,15 +39,16 @@ pub fn tools() -> Vec<Value> {
         "path": { "type": "string", "description": "absolute file path (project folder, worktree, attachments, /tmp)" },
         "caption": { "type": "string", "description": "caption for the owner (optional)" }
     });
+    let mb = crate::uploads::MAX_FILE / 1024 / 1024;
     vec![
         json!({
             "name": "show_image",
-            "description": "Show the owner an image in the panel chat (screenshot, chart): png, jpg, webp, gif up to 25 MB. The owner sees it at once with the caption; the model does not receive it again.",
+            "description": format!("Show the owner an image in the panel chat (screenshot, chart): png, jpg, webp, gif up to {mb} MB. The owner sees it at once with the caption; the model does not receive it again."),
             "inputSchema": { "type": "object", "properties": props, "required": ["path"] }
         }),
         json!({
             "name": "share_file",
-            "description": "Hand the owner a file in the panel chat (a download link): log, archive, SVG, report — up to 25 MB.",
+            "description": format!("Hand the owner a file in the panel chat (a download link): log, archive, SVG, report — up to {mb} MB."),
             "inputSchema": { "type": "object", "properties": props, "required": ["path"] }
         }),
     ]

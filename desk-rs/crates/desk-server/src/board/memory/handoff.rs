@@ -96,9 +96,10 @@ pub(super) fn board_snapshot(desk: &Desk, pid: &str) -> String {
     s
 }
 
-/// Записки без раздела «О хозяине» (личные данные владельца — только куратору).
+/// Записки без раздела сборки [`crate::ext::NOTES`] (личные данные владельца — только куратору).
 pub(super) fn without_owner(text: &str) -> String {
-    render(&parse(text).into_iter().filter(|(h, _)| !h.eq_ignore_ascii_case(crate::companion::owner::TITLE)).collect::<Vec<_>>())
+    let Some((_, title)) = crate::ext::NOTES else { return text.to_string() };
+    render(&parse(text).into_iter().filter(|(h, _)| !h.eq_ignore_ascii_case(title)).collect::<Vec<_>>())
 }
 
 /// Записки для передачи дел и входа снимка: от раздела — самые свежие строки (записи дописываются
@@ -211,10 +212,10 @@ pub fn prepare(desk: &Desk, s: &SessionState, msg: OutgoingMessage) -> OutgoingM
 pub fn prepare_for(desk: &Desk, pid: &str, agent: &Agent, msg: OutgoingMessage) -> OutgoingMessage {
     // Подсказка об экономии вызовов (`efficiency/`) — строкой в конец сообщения, не в системный промпт.
     let mut msg = super::super::efficiency::nudge(desk, pid, agent, msg);
-    // Компаньон куратора включён — его состояние (симпатия, открытые движения, наряды) после плана.
-    let companion = if *agent == Agent::Curator { crate::companion::turn_block(&desk.paths.data_dir, &crate::companion::owner::facts(desk, pid)) } else { None };
+    // Блок сборки для куратора — после плана.
+    let extra = if *agent == Agent::Curator { crate::ext::curator_turn_block(desk, pid) } else { None };
     if !desk.config().board.memory.enabled {
-        if let Some(c) = companion {
+        if let Some(c) = extra {
             msg.prompt = format!("{c}\n\n{}", desk_claude::injected::strip(&msg.prompt));
         }
         return msg;
@@ -236,7 +237,7 @@ pub fn prepare_for(desk: &Desk, pid: &str, agent: &Agent, msg: OutgoingMessage) 
     }
     let plan = desk.board.memory.get(pid, agent).plan;
     head.push_str(&plan.block(agent));
-    if let Some(c) = companion {
+    if let Some(c) = extra {
         head.push_str("\n\n");
         head.push_str(&c);
     }
@@ -258,6 +259,21 @@ pub fn note_owner(desk: &Desk, s: &SessionState, text: &str) {
         if n > OWNER_KEEP {
             m.owner.drain(..n - OWNER_KEEP);
         }
+    });
+}
+
+/// Владелец убрал своё последнее сообщение (правка, удаление; сессия `s` уже перезапущена с `--resume`
+/// на обрезанном разговоре): его нет и в «последних сообщениях владельца» передачи дел, а сам перезапуск
+/// разрывом не считается — разговор тот же, только без убранного.
+pub fn after_rewind(desk: &Desk, s: &SessionState, removed: &str) {
+    let Some(a) = Agent::of(desk, s) else { return };
+    let removed = store::clip(removed.trim(), 1500);
+    let same = |t: &str| t.split_whitespace().eq(removed.split_whitespace());
+    desk.board.memory.update(&s.project_id, &a, |m| {
+        if let Some(i) = m.owner.iter().rposition(|o| same(&o.text)) {
+            m.owner.remove(i);
+        }
+        m.handoff.retain(|r| !r.contains("разговор продолжен с --resume"));
     });
 }
 

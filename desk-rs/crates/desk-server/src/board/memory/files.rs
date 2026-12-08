@@ -222,8 +222,8 @@ fn write_atomic(path: &Path, text: &str) -> anyhow::Result<()> {
 // ---------- состояние: разделы ----------
 
 /// (ключ, заголовок) разделов состояния по порядку. Записки читают только модели (и перечитывают
-/// на каждой передаче дел), поэтому заголовки и текст — по-английски; раздел «О хозяине»
-/// (`companion::owner`) владелец читает и правит в панели — он русский и сюда не входит.
+/// на каждой передаче дел), поэтому заголовки и текст — по-английски; раздел сборки
+/// ([`crate::ext::NOTES`]) владелец читает и правит в панели — он русский и сюда не входит.
 pub const SECTIONS: [(&str, &str); 6] = [
     ("goal", "Owner's goal and tasks"),
     ("decisions", "Decisions and agreements"),
@@ -288,8 +288,8 @@ pub fn render(secs: &[(String, String)]) -> String {
 /// Заголовок раздела по ключу (`goal`), заголовку или его началу («goal», «decis»); прежние русские
 /// заголовки и их начала («цель», «решения») тоже подходят.
 pub fn section_title(name: &str) -> Option<&'static str> {
-    // «owner» — раздел о хозяине (`companion::owner`), а не начало «Owner's goal…».
-    if crate::companion::owner::is_section(name) {
+    // Раздел сборки (`ext::NOTES`, «owner»), а не начало «Owner's goal…».
+    if crate::ext::is_notes(name) {
         return None;
     }
     let n = name.trim().to_lowercase();

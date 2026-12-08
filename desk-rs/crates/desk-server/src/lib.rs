@@ -10,6 +10,9 @@ pub const VERSION: &str = env!("SLVS_VERSION");
 pub mod ext;
 #[cfg(not(slvs_private))]
 pub mod ext;
+/// Модули сборки на верхнем уровне крейта (`crate::<модуль>`).
+#[allow(unused_imports)]
+pub use ext::parts::*;
 pub mod last_model;
 pub mod resume;
 pub mod task_models;
@@ -31,7 +34,6 @@ pub mod claude_stop_desk;
 pub mod cliproxy;
 pub mod cliproxy_admin;
 pub mod clipboard;
-pub mod companion;
 pub mod config;
 pub mod cursor_usage;
 pub mod daylog;

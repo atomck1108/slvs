@@ -507,6 +507,21 @@ impl SessionManager {
             .unwrap_or_default()
     }
 
+    /// Убрать последнее сообщение владельца (и ответ на него) из транскрипта разговора
+    /// (`crate::history::rewind_last_owner_message`). Процесс CLI держит разговор в памяти: сессию
+    /// после этого перезапускают с `--resume`.
+    pub async fn rewind_last_message(&self, sdk_session_id: &str, cwd: Option<&str>, expect: Option<&str>) -> anyhow::Result<ChatItem> {
+        let dir = self.claude_config_dir.clone();
+        let (id, cwd, expect) = (sdk_session_id.to_string(), cwd.map(str::to_string), expect.map(str::to_string));
+        let uploads = self.shared.uploads.clone();
+        tokio::task::spawn_blocking(move || {
+            let path = crate::history::find_transcript(&dir, &id, cwd.as_deref()).context("нет транскрипта разговора")?;
+            crate::history::rewind_last_owner_message(&path, Some(&uploads), expect.as_deref())
+        })
+        .await
+        .context("откат сообщения")?
+    }
+
     pub fn stored(&self, project: &str, task: Option<&str>) -> Vec<StoredSession> {
         self.shared.store.list(project, task)
     }

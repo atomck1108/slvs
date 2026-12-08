@@ -12,3 +12,8 @@ pub fn upgrade_session(v: Value) -> Value {
 pub fn task_link(_project: &str, _task: Option<&str>) -> Option<String> {
     None
 }
+
+/// Служебные блоки сообщения сверх плана и передачи дел (`injected.rs`): (начало, конец).
+pub mod injected {
+    pub const BLOCKS: &[(&str, &str)] = &[];
+}

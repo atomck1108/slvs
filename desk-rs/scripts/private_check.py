@@ -6,13 +6,12 @@
 Признаки не хранятся в репозитории (иначе они сами попали бы в архив). Они собираются на ходу из
 этой машины: логин и домашняя папка, имя и почта в git, владелец репозитория на GitHub/GitLab,
 а из живых конфигов панели — проекты (id и имена), адрес Redmine и необщие части путей.
-Ещё в сборке не должно быть файлов моделей и движений аватаров (`MODEL_EXT`): компаньон работает
-только с моделью, которую владелец загрузил сам, а лицензии моделей обычно запрещают распространение.
-Факты о владельце, которые помнит компаньон (раздел «О хозяине» записок куратора в папке данных,
-`companion/owner.rs`), тоже признаки: ни один не должен попасть в сборку, как и сами файлы записок
-(`DATA_FILES`).
+Ещё в сборке не должно быть файлов 3D-моделей (`MODEL_EXT`): их лицензии обычно запрещают
+распространение, — и файлов записок агентов (`DATA_FILES`). Сборка владельца дополняет расширения и
+признаки (факты о владельце из папки данных) файлом `scripts/private/check_extra.py`, если он есть.
 Код возврата 1 и список находок — если что-то нашлось.
 """
+import importlib.util
 import json
 import os
 import re
@@ -29,12 +28,10 @@ COMMON = {
     # а «runner» ещё и обычное слово в коде.
     'runner', 'runneradmin',
 }
-# Модели и движения аватаров: в сборки не кладём ни одной (то же — в pack-macos.sh).
-MODEL_EXT = ('.vrm', '.vrma', '.glb', '.fbx', '.pmx')
+# 3D-модели: в сборки не кладём ни одной (то же — в pack-macos.sh); ещё расширения — `extra().MODEL_EXT`.
+MODEL_EXT = ('.glb', '.fbx', '.pmx')
 # Файлы папки данных панели (записки и память агентов): в сборку не попадают никогда.
 DATA_FILES = ('curator-state.md', 'curator-memory.json')
-# Раздел записок куратора с фактами о владельце (`companion/owner.rs`, TITLE).
-OWNER_TITLE = 'О хозяине'
 PATH_KEYS = {'reposRoot', 'vaultPath', 'harnessPath', 'cwd', 'path', 'bugsFile', 'repos', 'additionalDirectories', 'notesDir'}
 
 
@@ -69,24 +66,20 @@ def data_dirs():
     return out
 
 
-def owner_facts(dirs):
-    """Факты о владельце из записок кураторов (`projects/*/curator-state.md`, раздел «О хозяине»)."""
-    facts = []
-    for d in dirs:
-        for f in sorted((d / 'projects').glob('*/curator-state.md')) if (d / 'projects').is_dir() else []:
-            try:
-                text = f.read_text(encoding='utf-8')
-            except Exception:
-                continue
-            inside = False
-            for line in text.splitlines():
-                if line.startswith('## '):
-                    inside = line[3:].strip().lower() == OWNER_TITLE.lower()
-                elif inside:
-                    fact = line.strip().lstrip('-*•–— ').strip()
-                    if fact:
-                        facts.append(' '.join(fact.split()))
-    return facts
+def extra():
+    """Дополнение сборки владельца (`scripts/private/check_extra.py`, в архивы не входит) или None."""
+    p = Path(__file__).resolve().parent / 'private' / 'check_extra.py'
+    if not p.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location('slvs_check_extra', p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+EXTRA = extra()
+if EXTRA is not None:
+    MODEL_EXT += tuple(getattr(EXTRA, 'MODEL_EXT', ()))
 
 
 def markers(root):
@@ -140,7 +133,7 @@ def markers(root):
                     add(part, f'путь в {f.name}')
     # Факт целиком (короткие — слишком общие слова); текст факта в отчёт не выводится (`scan`).
     date = re.compile(r'\d{4}-\d{2}-\d{2}|\b\d{1,2}\.\d{1,2}(?:\.\d{2,4})?\.?')
-    for fact in owner_facts(data_dirs()):
+    for fact in EXTRA.owner_facts(data_dirs()) if EXTRA is not None else []:
         topic = date.sub(' ', fact).strip(' —–-:,.')
         for w in {fact, ' '.join(topic.split())}:
             if len(w) >= 8:
@@ -176,7 +169,7 @@ def data_files(tree):
 
 
 def model_files(tree):
-    """Файлы моделей аватаров в дереве сборки (все папки, и node_modules, и dist)."""
+    """Файлы 3D-моделей в дереве сборки (все папки, и node_modules, и dist)."""
     out = []
     for dirpath, _dirs, names in os.walk(tree):
         out += [str((Path(dirpath) / n).relative_to(tree)) for n in names if n.lower().endswith(MODEL_EXT)]
@@ -191,7 +184,7 @@ def main():
     root = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else Path(__file__).resolve().parents[2]
     models = model_files(tree)
     if models:
-        print(f'В сборке файлы моделей аватаров ({len(models)}) — в сборки они не входят:', file=sys.stderr)
+        print(f'В сборке файлы 3D-моделей ({len(models)}) — в сборки они не входят:', file=sys.stderr)
         for m in models[:80]:
             print('  ' + m, file=sys.stderr)
         return 1

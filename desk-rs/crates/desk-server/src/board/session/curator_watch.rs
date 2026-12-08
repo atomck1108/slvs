@@ -19,9 +19,9 @@ pub(super) fn watch_curator(desk: &Arc<Desk>, pid: &str, sid: &str) {
         let mut auto_turn = false;
         // Ход начат сообщением владельца из Telegram: итог — реплаем на него.
         let mut telegram: Option<i64> = None;
-        // Компаньон: готовые ответы (один раз на пункт) и оценки симпатии за ход.
+        // Готовые ответы хода (один раз на пункт) — сборке (`ext::CuratorTurn`).
         let mut replied: std::collections::HashSet<String> = Default::default();
-        let mut affection: Vec<i32> = Vec::new();
+        let mut turn = crate::ext::CuratorTurn::default();
         while let Some(ev) = rx.recv().await {
             if let SessionEvent::Item { item } = &ev {
                 match item {
@@ -29,7 +29,7 @@ pub(super) fn watch_curator(desk: &Arc<Desk>, pid: &str, sid: &str) {
                     ChatItem::Assistant { id, text, streaming, parent_id: None, .. } if !text.trim().is_empty() => {
                         last_text = text.clone();
                         if !*streaming && replied.insert(id.clone()) {
-                            affection.extend(crate::companion::on_reply(&desk, text));
+                            turn.reply(&desk, text);
                         }
                     }
                     ChatItem::User { text, queued, .. } => {
@@ -42,7 +42,7 @@ pub(super) fn watch_curator(desk: &Arc<Desk>, pid: &str, sid: &str) {
                         }
                     }
                     ChatItem::Result { is_error, .. } => {
-                        crate::companion::on_turn_end(&desk, &std::mem::take(&mut affection));
+                        turn.end(&desk);
                         if replied.len() > 500 {
                             replied.clear();
                         }

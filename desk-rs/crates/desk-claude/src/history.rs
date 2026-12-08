@@ -683,6 +683,60 @@ pub fn load_history_cached(
     }
 }
 
+/// Последнее сообщение владельца в основной ветке транскрипта: байт, с которого начинается его
+/// строка, и пузырь ленты (как в истории). Отметка CLI о прерывании хода — не сообщение владельца.
+fn last_owner_message(text: &str, uploads: Option<&Uploads>) -> Option<(usize, ChatItem)> {
+    let mut starts = Vec::new();
+    let mut entries = Vec::new();
+    let mut pos = 0;
+    for line in text.split_inclusive('\n') {
+        if let Some(e) = parse_entry(line) {
+            starts.push(pos);
+            entries.push(e);
+        }
+        pos += line.len();
+    }
+    relink_compaction(&mut entries);
+    let mut transcript = Transcript::new();
+    let mut last = None;
+    for i in main_chain(&entries) {
+        let e = &entries[i];
+        if e.kind != "user" || e.tool_result {
+            continue;
+        }
+        let content: Value = serde_json::from_str(&e.content).unwrap_or(Value::Null);
+        let user = transcript.apply_user(&content, &e.uuid, true, uploads, None).into_iter().find(|i| {
+            matches!(i, ChatItem::User { text, .. } if !text.starts_with("[Request interrupted by user"))
+        });
+        if let Some(item) = user {
+            last = Some((starts[i], item));
+        }
+    }
+    last
+}
+
+fn same_text(a: &str, b: &str) -> bool {
+    a.split_whitespace().eq(b.split_whitespace())
+}
+
+/// Убрать из транскрипта `path` последнее сообщение владельца вместе со всем, что после него (ответ
+/// модели): файл обрезается по началу его строки, и `--resume` его больше не увидит. `expect` —
+/// текст этого сообщения в ленте панели: другой — ничего не трогать (сообщение ещё не записано или
+/// последним в транскрипте оказалось иное). Возвращает убранный пузырь.
+pub fn rewind_last_owner_message(path: &Path, uploads: Option<&Uploads>, expect: Option<&str>) -> anyhow::Result<ChatItem> {
+    let text = std::fs::read_to_string(path)?;
+    let Some((cut, item)) = last_owner_message(&text, uploads) else {
+        anyhow::bail!("в транскрипте нет сообщений владельца");
+    };
+    if let (Some(want), ChatItem::User { text: have, .. }) = (expect, &item) {
+        if !same_text(want, have) {
+            anyhow::bail!("последнее сообщение в транскрипте другое: «{}»", crate::util::clip(have, 80));
+        }
+    }
+    std::fs::OpenOptions::new().write(true).open(path)?.set_len(cut as u64)?;
+    Ok(item)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -850,6 +904,44 @@ mod tests {
         let b = serde_json::json!({"type":"assistant","uuid":"a1","parentUuid":"u1","message":{"id":"m","content":[{"type":"text","text":"ответ"}]}});
         let items = history_from_jsonl(&format!("{a}\n{b}\n"), None);
         assert_eq!(items.iter().map(ts_of).collect::<Vec<_>>(), ["2026-03-01T10:00:00.000Z", "2026-03-01T10:00:00.000Z"]);
+    }
+
+    /// Удаление последнего сообщения: обрезка транскрипта по его строке, ответ уходит вместе с ним;
+    /// чужой текст в `expect` — файл не трогается.
+    #[test]
+    fn rewind_cuts_last_owner_message_and_its_answer() {
+        let line = |v: serde_json::Value| format!("{v}\n");
+        let u1 = line(serde_json::json!({"type":"user","uuid":"u1","parentUuid":null,"message":{"content":"первое"}}));
+        let a1 = line(serde_json::json!({"type":"assistant","uuid":"a1","parentUuid":"u1","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}));
+        let r1 = line(serde_json::json!({"type":"user","uuid":"r1","parentUuid":"a1","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}));
+        let a2 = line(serde_json::json!({"type":"assistant","uuid":"a2","parentUuid":"r1","message":{"id":"m2","content":[{"type":"text","text":"готово"}]}}));
+        let u2 = line(serde_json::json!({"type":"user","uuid":"u2","parentUuid":"a2","message":{"content":[{"type":"text","text":"лишнее  сообщение"}]}}));
+        let stop = line(serde_json::json!({"type":"user","uuid":"i1","parentUuid":"u2","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}));
+        let a3 = line(serde_json::json!({"type":"assistant","uuid":"a3","parentUuid":"i1","message":{"id":"m3","content":[{"type":"text","text":"ответ на лишнее"}]}}));
+        let snap = "{\"type\":\"file-history-snapshot\",\"messageId\":\"x\"}\n";
+        let keep = format!("{u1}{a1}{r1}{a2}");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        std::fs::write(&path, format!("{keep}{u2}{stop}{snap}{a3}")).unwrap();
+
+        assert!(rewind_last_owner_message(&path, None, Some("другое")).is_err());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("ответ на лишнее"), "чужой текст — файл на месте");
+
+        let item = rewind_last_owner_message(&path, None, Some("лишнее сообщение")).unwrap();
+        assert!(matches!(&item, ChatItem::User { text, .. } if text == "лишнее  сообщение"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), keep);
+        let texts: Vec<String> = history_from_jsonl(&keep, None)
+            .iter()
+            .filter_map(|i| match i {
+                ChatItem::User { text, .. } | ChatItem::Assistant { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, ["первое", "готово"]);
+        // Дальше — первое сообщение; результат инструмента сообщением владельца не считается.
+        rewind_last_owner_message(&path, None, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+        assert!(rewind_last_owner_message(&path, None, None).is_err());
     }
 
     #[test]

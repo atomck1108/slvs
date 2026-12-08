@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { Icon } from './Icon.tsx';
-import { classifyDrop, classifyPaste, fetchSystemClipboard, formatSize, isFileDrag, MAX_INLINE, MAX_MESSAGE_FILES, shrinkNote, shrinkPlan, tauriInvoke, uploadBatches } from '../attach.ts';
+import { classifyDrop, classifyPaste, fetchSystemClipboard, formatSize, isFileDrag, MAX_ATTACHMENT, MAX_ATTACHMENT_MB, MAX_INLINE, MAX_MESSAGE_FILES, shrinkNote, shrinkPlan, tauriInvoke, tooBig, uploadBatches } from '../attach.ts';
 import { api } from '../api.ts';
 
-export { formatSize };
-
 /** Предел одного файла — как на сервере. */
-export const MAX_ATTACHMENT = 25 * 1024 * 1024;
+export { formatSize, MAX_ATTACHMENT };
 
 export interface PendingFile {
   id: string;
@@ -25,7 +23,8 @@ export interface AttachmentPayload {
 /**
  * Вложения сообщения чата. До 10 файлов (и одной пачкой по размеру) — как раньше, в теле
  * сообщения. Больше — пачками заранее в `POST /api/claude/uploads/:pid`, а сообщение одно: со
- * ссылками (`uploaded`). Модель получает всё одним ходом; картинок блоками — до 20 (`uploads.rs`).
+ * ссылками (`uploaded`). Модель получает всё одним ходом; картинки блоками — до 20 и 8 МБ
+ * вместе (`MAX_INLINE_TOTAL`), остальные путями: модель прочитает их сама, у пузыря — пометка.
  */
 export async function messageFiles(projectId: string, list: AttachmentPayload[]): Promise<{ attachments?: AttachmentPayload[]; uploaded?: string[] }> {
   if (list.length > MAX_MESSAGE_FILES) throw new Error(`Не больше ${MAX_MESSAGE_FILES} файлов в сообщении (выбрано ${list.length})`);
@@ -196,41 +195,30 @@ export function handleDrop(dt: DataTransfer, add: (files: File[]) => void | Prom
   return true;
 }
 
-/** Куда класть файлы, брошенные на панель чата мимо поля ввода (поле ввода панели регистрирует себя). */
-let panelDrop: ((files: File[]) => void) | null = null;
-export function setPanelDropTarget(fn: ((files: File[]) => void) | null): void {
-  panelDrop = fn;
-}
-
 let guardInstalled = false;
 /**
  * Страница никогда не открывает брошенный файл вместо себя (WebKitGTK уводит окно на file://, Tauri
- * открывает его в системе): dragover и drop с файлами отменяются на всём документе. Бросок на
- * панель чата мимо поля ввода прикладывает файлы к сообщению. Перетаскивание карточек доски — на
- * событиях указателя, его это не задевает.
+ * открывает его в системе): dragover и drop с файлами отменяются на всём документе. Панель чата и
+ * формы с вложениями берут файлы сами (их обработчики срабатывают раньше и отменяют событие), здесь —
+ * только запрет мимо них. Перетаскивание карточек доски — на событиях указателя, его это не задевает.
  */
-export function installDropGuard(onError: (text: string) => void = () => {}): void {
+export function installDropGuard(): void {
   if (guardInstalled || typeof document === 'undefined') return;
   guardInstalled = true;
   document.addEventListener('dragover', (e) => {
-    if (!e.dataTransfer || !isFileDrag(e.dataTransfer.types)) return;
+    if (!e.dataTransfer || !isFileDrag(e.dataTransfer.types) || e.defaultPrevented) return;
     e.preventDefault();
-    const onPanel = (e.target as Element | null)?.closest?.('.claude') && panelDrop;
-    e.dataTransfer.dropEffect = onPanel ? 'copy' : 'none';
+    e.dataTransfer.dropEffect = 'none';
   });
   document.addEventListener('drop', (e) => {
-    if (!e.dataTransfer || !isFileDrag(e.dataTransfer.types)) return;
-    // Поле ввода (или форма с вложениями) уже взяло файлы.
-    if (e.defaultPrevented) return;
+    if (!e.dataTransfer || !isFileDrag(e.dataTransfer.types) || e.defaultPrevented) return;
     e.preventDefault();
-    const target = panelDrop;
-    if (target && (e.target as Element | null)?.closest?.('.claude')) handleDrop(e.dataTransfer, target, onError);
   });
 }
 
 /** Файл → { name, mime, data(base64) } для запросов с вложениями. */
 export function fileToAttachment(file: File): Promise<AttachmentPayload> {
-  if (file.size > MAX_ATTACHMENT) return Promise.reject(new Error(`Файл больше 25 МБ: ${file.name}`));
+  if (file.size > MAX_ATTACHMENT) return Promise.reject(new Error(tooBig(file.name)));
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -381,7 +369,7 @@ export function AttachButton({ onFiles, disabled }: { onFiles: (files: FileList 
         className="btn attach-btn"
         onClick={() => picker.current?.click()}
         disabled={disabled}
-        title="Приложить файлы (до 25 МБ; можно вставить Ctrl+V или перетащить)"
+        title={`Приложить файлы (до ${MAX_ATTACHMENT_MB} МБ; можно вставить Ctrl+V или перетащить)`}
       >
         <Icon name="clip" /> Приложить
       </button>

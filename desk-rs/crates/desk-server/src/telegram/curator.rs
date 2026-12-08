@@ -9,8 +9,8 @@
 //! Входящее (только от привязанного владельца — проверка в `on_message`): реплай на сообщение
 //! куратора или просто сообщение (куратору, который писал последним) уходит в его чат тем же путём,
 //! что сообщение из панели ([`crate::board::session::owner_to_curator`]), с пометкой [`MARK`]; фото и
-//! документы — во вложения проекта. Ответ хода, начатого этим сообщением, уходит реплаем без тегов
-//! аватара ([`Telegram::reply_turn`], вызывает `watch_curator`).
+//! документы — во вложения проекта. Ответ хода, начатого этим сообщением, уходит реплаем без служебных
+//! тегов ([`Telegram::reply_turn`], вызывает `watch_curator`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -279,9 +279,9 @@ impl Telegram {
         Some(a.remove(i).message_id)
     }
 
-    /// Итог хода куратора, начатого из Telegram, — реплаем на сообщение владельца, без тегов аватара.
+    /// Итог хода куратора, начатого из Telegram, — реплаем на сообщение владельца, без разметки сборки.
     pub async fn reply_turn(&self, desk: &Arc<Desk>, pid: &str, reply_to: i64, text: &str, failed: bool) {
-        let clean = crate::companion::reply::strip(text);
+        let clean = crate::ext::clean_reply(text);
         let body = match clean.trim() {
             "" if failed => "Ход куратора закончился ошибкой — подробности в панели.".to_string(),
             "" => "Куратор закончил ход без текстового ответа.".to_string(),

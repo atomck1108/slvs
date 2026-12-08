@@ -73,6 +73,12 @@ pub trait ClaudeBackend: Send + Sync {
         Err(ClaudeError::NotImplemented)
     }
 
+    /// Убрать последнее сообщение владельца и ответ на него из транскрипта разговора `sdk_session_id`
+    /// (`expect` — его текст в ленте; другой — ничего не трогать). Возвращает убранный пузырь.
+    async fn rewind_last_message(&self, _sdk_session_id: &str, _cwd: &str, _expect: Option<&str>) -> ClaudeResult<ChatItem> {
+        Err(ClaudeError::NotImplemented)
+    }
+
     /// Отправить сообщение из очереди сразу, посреди хода (Claude Code вставит его между шагами).
     async fn queue_send_now(&self, _id: &str, _item_id: &str) -> ClaudeResult<()> {
         Err(ClaudeError::NotImplemented)

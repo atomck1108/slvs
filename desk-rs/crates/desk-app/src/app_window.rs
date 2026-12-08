@@ -65,6 +65,29 @@ fn guard_navigation(app: &AppHandle, origin: url::Origin) -> impl Fn(&url::Url) 
     }
 }
 
+/// Ссылка «скачать» (файл из `share_file`, вложение): без обработчика WebKitGTK молча отменяет
+/// загрузку. Путь предлагает wry — папка «Загрузки» и имя без перезаписи («имя (1).md»); по
+/// окончании файл показывается в файловом менеджере (на macOS путь не приходит — папка загрузок).
+fn on_download(app: &AppHandle) -> impl Fn(tauri::Webview, DownloadEvent<'_>) -> bool + Send + Sync + 'static {
+    let app = app.clone();
+    move |_webview, event| {
+        match event {
+            DownloadEvent::Requested { url, destination } => tracing::info!("скачивание {url} → {}", destination.display()),
+            DownloadEvent::Finished { url, path, success } => {
+                if !success {
+                    tracing::warn!("скачивание {url} не удалось");
+                } else if let Some(p) = path.filter(|p| p.is_file()) {
+                    let _ = app.opener().reveal_item_in_dir(p);
+                } else if let Some(dir) = dirs::download_dir() {
+                    let _ = app.opener().open_path(dir.to_string_lossy(), None::<&str>);
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+}
+
 fn open_own_window(app: &AppHandle, url: url::Url) {
     let n = app.state::<Arc<AppState>>().windows.fetch_add(1, Ordering::SeqCst);
     let origin = url.origin();
@@ -73,7 +96,7 @@ fn open_own_window(app: &AppHandle, url: url::Url) {
         .inner_size(1100.0, 800.0)
         .disable_drag_drop_handler()
         .icon(icon())
-        .map(|b| b.on_navigation(guard_navigation(app, origin)))
+        .map(|b| b.on_navigation(guard_navigation(app, origin)).on_download(on_download(app)))
         .and_then(|b| b.build());
     if let Ok(w) = built {
         install_keys(&w, app.clone());
@@ -98,6 +121,7 @@ pub(super) fn create_main_window(app: &AppHandle, url: url::Url, hidden: bool) -
         .icon(icon())?
         // obsidian://, vscode:// и чужие ссылки уводили бы само окно — открываем в системе.
         .on_navigation(nav)
+        .on_download(on_download(app))
         // Вложения Redmine и прочие свои страницы — в отдельном окне, всё внешнее — в системе.
         .on_new_window(move |u, _features| {
             if u.origin() == new_origin {

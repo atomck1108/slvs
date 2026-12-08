@@ -22,6 +22,11 @@ type ApiResult = Result<Response, ApiError>;
 
 /// Предел файла, который панель читает с диска или из буфера обмена (как у вложений).
 pub const MAX_LOCAL_FILE: u64 = crate::uploads::MAX_FILE as u64;
+
+/// «Картинка в буфере больше 50 МБ».
+pub fn clipboard_too_big() -> String {
+    format!("Картинка в буфере больше {} МБ", MAX_LOCAL_FILE / 1024 / 1024)
+}
 /// Хвост журнала по умолчанию и предел.
 const TAIL_DEFAULT: u64 = 64 * 1024;
 const TAIL_MAX: u64 = 2 * 1024 * 1024;
@@ -327,7 +332,7 @@ pub fn read_local_file(path: &FsPath) -> Result<LocalFile, String> {
         return Err(format!("Это не файл: {}", path.display()));
     }
     if meta.len() > MAX_LOCAL_FILE {
-        return Err(format!("Файл больше 25 МБ: {}", path.display()));
+        return Err(crate::uploads::too_big(&path.display().to_string()));
     }
     let buf = std::fs::read(path).map_err(|e| format!("Не прочитать {}: {e}", path.display()))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
@@ -510,7 +515,7 @@ async fn read_clipboard_with(tool: ClipTool, types: &[String]) -> Result<Vec<Loc
         ClipChoice::Image(t) => {
             let buf = read(t.clone()).await?;
             if buf.len() as u64 > MAX_LOCAL_FILE {
-                return Err("Картинка в буфере больше 25 МБ".into());
+                return Err(clipboard_too_big());
             }
             let ext = t.rsplit('/').next().unwrap_or("png");
             Ok(vec![LocalFile {
@@ -592,7 +597,10 @@ mod tests {
         let big = dir.path().join("big.bin");
         let f = std::fs::File::create(&big).unwrap();
         f.set_len(MAX_LOCAL_FILE + 1).unwrap();
-        assert!(read_local_file(&big).unwrap_err().contains("25 МБ"));
+        assert!(read_local_file(&big).unwrap_err().contains("Файл больше 50 МБ: "));
+        // Ровно предел — ещё читается.
+        std::fs::File::create(&big).unwrap().set_len(MAX_LOCAL_FILE).unwrap();
+        assert_eq!(read_local_file(&big).unwrap().size, MAX_LOCAL_FILE);
     }
 
     #[test]
@@ -734,10 +742,21 @@ mod tests {
         assert_eq!(sent.images[0].data.len(), noise_png(3_600_000).len());
         assert_eq!(sent.attachments.len(), 2);
         assert_eq!(sent.attachments[0].note.as_deref(), Some("уменьшена с 7,4 до 3,4 МБ"));
-        assert!(sent.attachments[1].note.as_deref().unwrap().contains("только путь"), "{:?}", sent.attachments[1]);
+        assert!(sent.attachments[1].note.as_deref().unwrap().contains("модель прочитает файл сама"), "{:?}", sent.attachments[1]);
         assert_eq!(sent.prompt.matches("[Вложение:").count(), 2);
         let saved: Vec<_> = std::fs::read_dir(p.data.join("uploads").join("mega")).unwrap().flatten().collect();
         assert_eq!(saved.len(), 2);
+
+        // 55 МБ проходит предел тела и отклоняется понятным текстом, а не пустой ошибкой.
+        let big = "A".repeat((55 * 1024 * 1024usize).div_ceil(3) * 4);
+        let body = format!(r#"{{"text":"x","attachments":[{{"name":"big.bin","mime":"application/octet-stream","data":"{big}"}}]}}"#);
+        let post = |url: String, body: Vec<u8>| http.post(url).header("content-type", "application/json").body(body).send();
+        let res = post(format!("{}/api/claude/sessions/s1/message", p.base), body.into_bytes()).await.unwrap();
+        assert_eq!(res.status(), 400);
+        assert!(res.text().await.unwrap().contains("Файл больше 50 МБ: big.bin"));
+        // Тело больше `MAX_BODY` (~101 МБ, а не 10 × 50 МБ) сервер не принимает.
+        let res = post(format!("{}/api/claude/uploads/mega", p.base), vec![b' '; crate::uploads::MAX_BODY + 1]).await.unwrap();
+        assert_eq!(res.status(), 413);
     }
 
     #[tokio::test]

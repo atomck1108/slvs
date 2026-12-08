@@ -151,55 +151,6 @@ async fn logprobs_refused_falls_back_to_self_report() {
     assert!(e.to_string().contains("не номер варианта"), "{e:#}");
 }
 
-/// Живой замер задержки выбора и генерации фразы касания (запускает хозяин, ключ из переменных):
-/// `SLVS_LIVE_BASE_URL=http://127.0.0.1:8317 SLVS_LIVE_KEY=… SLVS_LIVE_MODEL=… cargo test -p desk-server
-/// decide::tests::live_latency -- --ignored --nocapture`.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore]
-async fn live_latency() {
-    let (Ok(base), Ok(key), Ok(model)) = (std::env::var("SLVS_LIVE_BASE_URL"), std::env::var("SLVS_LIVE_KEY"), std::env::var("SLVS_LIVE_MODEL")) else {
-        panic!("нужны SLVS_LIVE_BASE_URL, SLVS_LIVE_KEY, SLVS_LIVE_MODEL");
-    };
-    let runs: usize = std::env::var("SLVS_LIVE_RUNS").ok().and_then(|s| s.parse().ok()).unwrap_or(5);
-    let http = reqwest::Client::new();
-    let pool: Vec<String> = [
-        "[happy] Мур, ещё-ещё!",
-        "[shy] Ой, ну ты чего…",
-        "[relaxed] Как приятно, хозяин.",
-        "[happy] Гладь, не останавливайся!",
-        "[surprised] Ай! Предупреждать надо!",
-        "[relaxed] Мрр… так спокойно.",
-        "[shy] Хи-хи, щекотно!",
-        "[happy] Ты сегодня ласковый.",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    let touch = crate::companion::touch_line::touch_text("head", "stroke", "pleasant", 55, "relaxed");
-    let q = Question::new(touch.clone(), crate::companion::touch_line::PICK_TASK, pool).any_fits();
-    let llm = Llm::new(http.clone(), &base, &key, vec![model.clone()]);
-    let s = crate::companion::Settings::default();
-    let gen = json!({ "model": model, "max_tokens": 240, "temperature": 1.0, "messages": [
-        { "role": "system", "content": crate::companion::touch_line::system_prompt(&s, "") },
-        { "role": "user", "content": touch } ] });
-    let median = |mut v: Vec<u128>| {
-        v.sort();
-        v[v.len() / 2]
-    };
-    let (mut pick, mut make) = (Vec::new(), Vec::new());
-    for _ in 0..runs {
-        let t = Instant::now();
-        let p = llm.choose(&q, Duration::from_secs(20)).await;
-        pick.push(t.elapsed().as_millis());
-        println!("выбор: {:?} за {} мс", p, t.elapsed().as_millis());
-        let t = Instant::now();
-        let r = crate::model_router::ask_full(&http, &base, &key, &gen, Duration::from_secs(20)).await;
-        make.push(t.elapsed().as_millis());
-        println!("генерация: {:?} за {} мс", r.map(|x| x.0), t.elapsed().as_millis());
-    }
-    println!("МЕДИАНА: выбор из запаса {} мс, генерация фразы {} мс ({model}, {runs} прогонов)", median(pick), median(make));
-}
-
 /// Рассуждающая модель: в 16 токенов ответ не влез (пусто, `finish_reason: length`) — повтор с запасом,
 /// и дальше эта модель сразу спрашивается с запасом.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

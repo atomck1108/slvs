@@ -246,6 +246,29 @@ mod tests {
     }
 
     #[test]
+    fn marks_apikey_fan_without_touching_claude_subscription() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = ProviderHealth::load(tmp.path());
+        // Отметка маршрута APIKeyFan: подписка Claude остаётся доступной.
+        assert_eq!(route_key(Some("apikey-fan/claude-opus-5-5")), "apikey-fan");
+        assert_eq!(route_key(Some("claude-opus-5-5")), "claude");
+        let mut fan = info("apikey-fan");
+        fan.label = "APIKey Fan".into();
+        h.mark(fan, Source::Error);
+        let mut models = vec![entry("apikey-fan/claude-opus-5-5", "apikey-fan"), entry("claude-opus-5-5", "claude"), entry("apikey-fan/claude-sonnet-5-5", "apikey-fan")];
+        h.annotate(&mut models);
+        assert!(!models[0].available && !models[2].available);
+        assert!(models[1].available, "подписку Claude отметка ключа не гасит");
+        // Обратно: отметка подписки не гасит модели ключа.
+        assert!(h.clear("apikey-fan", None));
+        h.mark(info("claude"), Source::Error);
+        let mut models = vec![entry("apikey-fan/claude-opus-5-5", "apikey-fan"), entry("claude-opus-5-5", "claude")];
+        h.annotate(&mut models);
+        assert!(models[0].available, "модель ключа не зависит от отметки подписки");
+        assert!(!models[1].available);
+    }
+
+    #[test]
     fn min_balance_guard() {
         assert_eq!(balance_level(-5.0, None), BalanceLevel::Low);
         assert_eq!(balance_level(500.0, None), BalanceLevel::Ok);

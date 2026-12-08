@@ -183,10 +183,28 @@ pub fn chain(desk: &Desk, models: &[String]) -> Vec<Arc<dyn Decider>> {
     out
 }
 
-/// Быстрые модели для выбора — те же, что у мини-чата компаньона (открытые маленькие первыми, затем
-/// дешёвые доски).
+/// Быстрые модели для выбора: две дешёвые открытые из CLIProxy (доступные, маленькие первыми,
+/// `models::pick_open`), за ними две дешёвые доски (суммаризатор, роутер или запасные куратора).
 pub async fn fast_models(desk: &Arc<Desk>, pid: &str) -> Vec<String> {
-    crate::companion::chat::chat_models(desk, pid, "").await
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(info) = crate::models::model_list(desk, false).await {
+        let ids: Vec<String> = info.models.iter().filter(|m| m.available && m.exhausted.is_none()).map(|m| m.id.clone()).collect();
+        out.extend(crate::models::pick_open(&ids).into_iter().take(2));
+    }
+    let mut cheap = desk.config().board.memory.summarizer.clone();
+    if cheap.is_empty() {
+        cheap = desk.config().router.models.clone();
+    }
+    if cheap.is_empty() {
+        let env = crate::failover_desk::DeskFailoverEnv::shared(desk);
+        cheap = desk.failover.usable(&*env, pid, crate::failover::Role::Curator).await;
+    }
+    for m in cheap.into_iter().filter(|m| !m.trim().is_empty()).take(2) {
+        if !out.contains(&m) {
+            out.push(m);
+        }
+    }
+    out
 }
 
 /// Выбор LLM через CLIProxy (Chat Completions): ответ — номер варианта и уверенность одной строкой.

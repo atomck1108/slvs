@@ -704,7 +704,7 @@ async fn owner_reply_reaches_curator_even_after_restart() {
 }
 
 #[tokio::test]
-async fn curator_turn_from_telegram_replies_without_avatar_tags() {
+async fn curator_turn_from_telegram_replies() {
     use crate::claude_api::{ChatItem, SessionEvent};
     let t = start(true).await;
     let mid = send_telegram(&t, json!({ "text": "Вопрос: мержить?" })).await.unwrap()["message_id"].as_i64().unwrap();
@@ -720,15 +720,12 @@ async fn curator_turn_from_telegram_replies_without_avatar_tags() {
     // Сообщение из Telegram в очереди, потом дошло до модели: ответ этого хода — реплаем.
     t.e.fake.emit(&sid, user("[из Telegram] да, мержи", Some(true)));
     t.e.fake.emit(&sid, user("[из Telegram] да, мержи", None));
-    t.e.fake.finish_turn(&sid, "[happy] [motion:wave] Влила, задача #5 в Done. [affection:+1]\n[say: мур, готово]\n- [bg:night] ветка удалена [outfit:maid]");
+    t.e.fake.finish_turn(&sid, "Влила, задача #5 в Done.\n- ветка удалена");
     wait(|| t.fake.calls("sendMessage").iter().any(|b| b["reply_parameters"]["message_id"] == own), "ответ реплаем").await;
     let replies: Vec<Value> = t.fake.calls("sendMessage").into_iter().filter(|b| b["reply_parameters"]["message_id"] == own).collect();
     assert_eq!(replies.len(), 1);
     let text = replies[0]["text"].as_str().unwrap();
     assert!(text.contains("Куратор · Mega") && text.contains("Влила, задача #5 в Done.") && text.contains("ветка удалена"), "{text}");
-    for tag in ["[happy", "[say:", "[motion:", "[affection:", "[bg:", "[outfit:"] {
-        assert!(!text.contains(tag), "{tag} в {text}");
-    }
     assert!(!t.fake.calls("sendMessage").iter().any(|b| b["text"].as_str().unwrap_or("").contains("ответ в панель")));
     // На ответ куратора тоже можно ответить реплаем.
     let reply_id = t.e.desk.telegram.st.lock().unwrap().outbox.last().map(|o| o.message_id).unwrap();

@@ -1,5 +1,5 @@
-//! Эмбеддинги: смысловая близость текстов, чтобы отбирать уроки проекта и память компаньона по теме,
-//! а не всё подряд, и не копить почти одинаковые уроки и фразы касаний.
+//! Эмбеддинги: смысловая близость текстов, чтобы отбирать уроки проекта и памятки по теме,
+//! а не всё подряд, и не копить почти одинаковые уроки и фразы.
 //!
 //! Векторы считает BotHub (`bothub.rs`, решение владельца 04.12): `POST {base}/embeddings`, модель —
 //! `bothubUsage.embedModel` (по умолчанию `text-embedding-3-small`, 512 измерений). Ключ и адрес — те
@@ -221,7 +221,7 @@ pub async fn status(desk: &Desk) -> Value {
         "enabled": cfg.embeddings,
         "key": r.is_some(),
         "from": r.as_ref().map(|(_, f)| *f),
-        "host": r.as_ref().map(|(b, _)| crate::companion::voice::host_of(&b.base_url)),
+        "host": r.as_ref().map(|(b, _)| host_of(&b.base_url)),
         "paused": r.as_ref().is_some_and(|(b, _)| b.paused()),
         "model": cfg.embed_model,
         "dimensions": cfg.embed_dimensions,
@@ -377,6 +377,18 @@ pub async fn one(e: &dyn Embedder, kind: Kind, text: &str) -> Option<Vec<f32>> {
             tracing::warn!("эмбеддинги: {err:#}");
             None
         }
+    }
+}
+
+/// Адрес без пути и учётных данных: `https://user:key@api.x/v1` → `https://api.x`.
+fn host_of(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit('@').next().unwrap_or_default();
+    if scheme.is_empty() {
+        host.into()
+    } else {
+        format!("{scheme}://{host}")
     }
 }
 

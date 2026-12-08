@@ -68,7 +68,7 @@ pub fn rgba_to_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
 
 fn png_file(png: Vec<u8>) -> Result<LocalFile, String> {
     if png.len() as u64 > MAX_LOCAL_FILE {
-        return Err("Картинка в буфере больше 25 МБ".into());
+        return Err(crate::diag::clipboard_too_big());
     }
     Ok(LocalFile {
         name: format!("буфер-{}.png", chrono::Local::now().format("%H%M%S")),

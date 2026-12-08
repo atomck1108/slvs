@@ -55,7 +55,7 @@ async fn cache_embeds_only_new_texts_and_survives_rewording() {
     let bag = Bag::default();
     let texts: Vec<String> = vec![
         "сборка под Windows через pack-windows".into(),
-        "облачко компаньона живёт секунды".into(),
+        "облачко подсказки живёт секунды".into(),
     ];
     let v = vectors(&bag, &cache, Kind::Doc, &texts).await.unwrap();
     assert_eq!((v.len(), bag.texts()), (2, 2));
@@ -75,7 +75,7 @@ async fn cache_embeds_only_new_texts_and_survives_rewording() {
     // Текст переведён (#49) — один новый вектор, старый ключ выброшен.
     let changed = vec![
         texts[0].clone(),
-        "the companion bubble lives for seconds".into(),
+        "the hint bubble lives for seconds".into(),
     ];
     vectors(&bag, &cache, Kind::Doc, &changed).await.unwrap();
     assert_eq!(bag.texts(), 4, "пересчитан только изменённый");

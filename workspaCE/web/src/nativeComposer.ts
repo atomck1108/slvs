@@ -38,6 +38,8 @@ export interface NativeEvents {
   paste(): void;
   /** Брошенные на поле файлы: ссылки file:// через перевод строки. */
   drop(uris: string): void;
+  /** Escape и стрелка вверх в пустом поле; true — композер обработал сам (правка сообщения). */
+  key?(key: 'Escape' | 'ArrowUp'): boolean;
 }
 
 export interface Msg {
@@ -292,7 +294,8 @@ export class NativeField {
         break;
       }
       case 'key':
-        if (m.key === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        if (m.key === 'ArrowUp') this.ev.key?.('ArrowUp');
+        else if (m.key === 'Escape' && !this.ev.key?.('Escape')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
         break;
     }
   }

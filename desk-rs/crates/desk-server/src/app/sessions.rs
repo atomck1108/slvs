@@ -463,6 +463,41 @@ async fn session_model(State(desk): State<AppState>, Path(id): Path<String>, bod
     ok_json(json!({ "ok": true, "id": new_id, "restarted": restart }))
 }
 
+#[derive(Deserialize, Default)]
+struct RewindBody {
+    /// Текст последнего сообщения в ленте панели: в транскрипте другой — ничего не трогать.
+    text: Option<String>,
+}
+
+/// `POST /api/claude/sessions/:id/rewind {text}` — убрать последнее сообщение владельца и ответ на
+/// него («Удалить», и «Изменить» перед отправкой исправленного): транскрипт обрезается по этому
+/// сообщению, сессия перезапускается с `--resume` на обрезанном — его нет ни в ленте, ни у модели.
+/// Ответ — новая сессия (`id`) и убранный пузырь (`removed`).
+async fn session_rewind(State(desk): State<AppState>, Path(id): Path<String>, body: Bytes) -> ApiResult {
+    let state = open_session(&desk, &id)?;
+    if state.status != crate::claude_api::SessionStatus::Idle {
+        return Err(ApiError::new(409, "Идёт ход — изменить или удалить сообщение можно, когда модель ответит"));
+    }
+    let sdk = state.sdk_session_id.clone().ok_or_else(|| ApiError::new(409, "Разговор ещё не записан — убирать нечего"))?;
+    let body: RewindBody = if body.is_empty() { RewindBody::default() } else { body_json(&body)? };
+    let removed = desk
+        .claude()
+        .rewind_last_message(&sdk, &state.cwd, body.text.as_deref())
+        .await
+        .map_err(|e| ApiError::new(409, format!("Сообщение не убрать: {e}")))?;
+    // Состояние задачи, ушедшее с убранным сообщением, при следующем снова приложится.
+    CONTEXT_SENT.lock().unwrap_or_else(|e| e.into_inner()).remove(&sdk);
+    let st = crate::project_mcp::ops::restart_session_why(&desk, &id, "владелец убрал своё последнее сообщение")
+        .await
+        .map_err(|e| ApiError::new(500, format!("Сообщение убрано, но сессия не перезапустилась: {e:#}")))?;
+    // Куратор и агент доски: убранного нет и в передаче дел, перезапуск — не разрыв разговора.
+    if let crate::claude_api::ChatItem::User { text, .. } = &removed {
+        crate::board::memory::after_rewind(&desk, &st, text);
+    }
+    tracing::info!("сессия {id}: последнее сообщение владельца убрано, перезапуск → {}", st.id);
+    ok_json(json!({ "ok": true, "id": st.id, "removed": removed }))
+}
+
 /// `GET /api/claude/sessions/:id/model-lock` — «модель закреплена» (автоматических возвратов нет).
 async fn session_model_lock(State(desk): State<AppState>, Path(id): Path<String>) -> ApiResult {
     let state = open_session(&desk, &id)?;
@@ -483,7 +518,7 @@ async fn session_model_lock_set(State(desk): State<AppState>, Path(id): Path<Str
 /// Модели для выбора: что отдаёт CLIProxy + `claude.models`; `default` — по проекту.
 async fn claude_models(State(desk): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     let project_id = q.get("project").cloned().unwrap_or_else(|| desk.config().default_project_id().into());
-    // `all=1` — без отбора Cursor: выбор модели компаньона, где нужны и мелкие быстрые (`-none`, `mini`).
+    // `all=1` — без отбора Cursor: выбор быстрой модели, где нужны и мелкие быстрые (`-none`, `mini`).
     let mut info = if q.get("all").is_some_and(|v| v == "1") {
         desk.models.get(desk.env.clone(), desk.config().claude.models.clone(), is_fresh(&q)).await?
     } else {
@@ -517,6 +552,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/claude/sessions/{id}/mode", post(session_mode))
         .route("/api/claude/sessions/{id}/model", post(session_model))
         .route("/api/claude/sessions/{id}/model-lock", get(session_model_lock).post(session_model_lock_set))
+        .route("/api/claude/sessions/{id}/rewind", post(session_rewind))
         .route("/api/claude/sessions/{id}/restart", post(crate::project_mcp::ops::route_restart))
         .route("/api/claude/models", get(claude_models))
         .route("/api/claude/busy", get(crate::busy::route))

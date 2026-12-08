@@ -37,13 +37,15 @@ impl ProviderExhausted {
     }
 }
 
-/// Маршрут модели: `bothub`, `cursor`, `claude` (подписка: без префикса, алиасы и по умолчанию) или `other`.
+/// Маршрут модели: `bothub`, `cursor`, `apikey-fan`, `claude` (подписка: без префикса, алиасы и по
+/// умолчанию) или `other`.
 pub fn route_of(model: Option<&str>) -> &'static str {
     let m = model.map(str::trim).unwrap_or("").to_ascii_lowercase();
     if let Some((route, _)) = m.split_once('/') {
         return match route {
             "bothub" => "bothub",
             "cursor" => "cursor",
+            "apikey-fan" => "apikey-fan",
             _ => "other",
         };
     }
@@ -59,6 +61,7 @@ pub fn route_label(route: &str) -> &'static str {
     match route {
         "bothub" => "BotHub",
         "cursor" => "Cursor",
+        "apikey-fan" => "APIKey Fan",
         "claude" => "Claude",
         _ => "модели",
     }
@@ -75,6 +78,7 @@ fn provider_in(text: &str) -> Option<&'static str> {
         match route_of(Some(&model)) {
             "bothub" => return Some("bothub"),
             "cursor" => return Some("cursor"),
+            "apikey-fan" => return Some("apikey-fan"),
             _ => {}
         }
     }
@@ -137,7 +141,13 @@ pub fn detect(text: &str, status: Option<i64>, model: Option<&str>) -> Option<Pr
     if !(balance || quota || no_auth) {
         return None;
     }
-    let provider = provider_in(text).unwrap_or_else(|| route_of(model));
+    // Ключ APIKeyFan — учётка внутри провайдера `claude` шлюза: ошибка называет `providers=claude`,
+    // но кончились деньги ключа, а не подписки. Маршрут — по модели сессии.
+    let provider = match provider_in(text) {
+        Some("claude") if route_of(model) == "apikey-fan" => "apikey-fan",
+        Some(p) => p,
+        None => route_of(model),
+    };
     // BotHub — агрегатор: пустая НАША учётка — только `NOT_ENOUGH_TOKENS`. Всё остальное («403
     // Insufficient account balance», 402, квота, нет учётки) приходит от провайдера за моделью — это
     // отказ одной модели `bothub/…` (`crate::failover`, `model_limit`: «модель недоступна у
@@ -206,6 +216,18 @@ mod tests {
         }
         // У других маршрутов «Insufficient account balance» одного вызова — тоже не учётка.
         assert!(detect("403 Insufficient account balance", Some(403), Some("cursor/gpt-5")).is_none());
+    }
+
+    /// Пустой ключ APIKeyFan (учётка внутри провайдера `claude`) — отметка его маршрута, не подписки.
+    #[test]
+    fn apikey_fan_balance_is_not_claude_subscription() {
+        const FAN_503: &str = "API Error: 503 auth_unavailable: no auth available (providers=claude; last upstream error: INSUFFICIENT_BALANCE)";
+        let e = detect(FAN_503, Some(503), Some("apikey-fan/claude-opus-5-5")).unwrap();
+        assert_eq!((e.provider.as_str(), e.label.as_str()), ("apikey-fan", "APIKey Fan"));
+        let with_model = "503 auth_unavailable: no auth available (providers=claude, model=apikey-fan/claude-opus-5-5)";
+        assert_eq!(detect(with_model, None, None).unwrap().provider, "apikey-fan");
+        // Та же ошибка в сессии подписки — по-прежнему Claude.
+        assert_eq!(detect(FAN_503, Some(503), Some("claude-opus-5-5")).unwrap().provider, "claude");
     }
 
     #[test]

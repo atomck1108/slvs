@@ -23,6 +23,27 @@
   pointer-events: none;
 }
 
+/* Файл над панелью чата (Composer): рамка и подсказка на всю панель — бросать можно куда угодно. */
+.chat-panel {
+  position: relative;
+}
+
+.chat-panel.file-drop::after {
+  content: 'Отпустите, чтобы приложить';
+  position: absolute;
+  inset: 6px;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
 .send-btn.attach {
   background: transparent;
   color: var(--muted);
@@ -34,7 +55,7 @@
   color: var(--text);
 }
 
-/* Разговор голосом (companion/TalkButton.tsx): кнопка микрофона и строка «что сейчас» над ней. */
+/* Разговор голосом (кнопка сборки у поля ввода): кнопка микрофона и строка «что сейчас» над ней. */
 .talk {
   position: relative;
   display: inline-flex;

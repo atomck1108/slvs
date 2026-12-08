@@ -9,6 +9,8 @@ import { Icon } from './Icon.tsx';
 
 export const PROVIDERS: Record<string, string> = {
   claude: 'Claude',
+  // Ключ APIKeyFan: модели `apikey-fan/…` — свой маршрут, не подписка Claude.
+  'apikey-fan': 'APIKey Fan',
   openai: 'OpenAI',
   gemini: 'Gemini',
   bothub: 'Bothub',
@@ -26,7 +28,7 @@ export function providerLabel(provider: string): string {
 }
 
 /** Модели CLIProxy для проекта (список кэшируется сервером на минуту). */
-/** `all` — весь список CLIProxy без отбора Cursor (компаньону нужны и мелкие быстрые модели). */
+/** `all` — весь список CLIProxy без отбора Cursor (для выбора быстрой модели нужны и мелкие). */
 export function useModels(projectId: string, all = false) {
   // Провайдер исчерпан или ожил, CLIProxy перезапущен или подключён провайдер — список
   // обновляется сразу, без перезагрузки страницы.

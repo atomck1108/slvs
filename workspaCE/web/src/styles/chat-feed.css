@@ -184,6 +184,13 @@
   color: var(--muted);
 }
 
+/* Ответ без текста для ленты: пометка вместо пустого хода (`ReplyTextContext`). */
+.msg-note-only {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+
 .msg-assistant {
   padding: 2px 2px;
 }
@@ -832,3 +839,110 @@
   margin-top: 4px;
 }
 
+
+/* Последнее сообщение владельца: «Изменить» и «Удалить» при наведении (на сенсорном экране — всегда),
+   контекстное меню (правая кнопка, долгое нажатие). */
+.msg-user-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.msg-actions {
+  display: inline-flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.msg-user.last-own:hover .msg-actions,
+.msg-actions:focus-within {
+  opacity: 1;
+}
+
+.msg-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.msg-action:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.msg-action svg {
+  width: 14px;
+  height: 14px;
+}
+
+.msg-actions.blocked .msg-action {
+  opacity: 0.45;
+  cursor: help;
+}
+
+@media (hover: none) {
+  .msg-actions {
+    opacity: 0.8;
+  }
+
+  .msg-action {
+    width: 32px;
+    height: 28px;
+  }
+}
+
+.msg-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 180px;
+  max-width: 260px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.msg-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.msg-menu-item:hover {
+  background: var(--surface-2);
+}
+
+.msg-menu-item[aria-disabled='true'] {
+  opacity: 0.45;
+}
+
+.msg-menu-item svg {
+  width: 14px;
+  height: 14px;
+}
+
+.msg-menu-hint {
+  padding: 4px 8px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}

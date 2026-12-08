@@ -7,10 +7,6 @@
 #   bash install-macos.sh               поставить всё, собрать, установить, запустить
 #   bash install-macos.sh --no-build    поставить уже собранный .app
 #   bash install-macos.sh --ci          только собрать .app и .dmg (GitHub Actions), без установки
-#   bash install-macos.sh --voice       то же + скачать локальный голос компаньона (Piper: piper-tts
-#                                       в venv на python3 из Command Line Tools и русский женский
-#                                       голос, ≈90 МБ; необязательно — можно и позже кнопкой
-#                                       «Скачать голос» в Настройки → Вид)
 #
 # Из git-клона в конце пишет install.json (клон, ветка, коммит) — по нему приложение само находит
 # новые коммиты и обновляется кнопкой. Строки «##SLVS-STAGE i/n этап время» — метки этапов для
@@ -34,13 +30,16 @@ rs="$root/desk-rs"
 
 build=1
 ci=0
-voice=0
+# Ключи сборки владельца (`scripts/private/install-macos.sh`, функция slvs_install_extra).
+extra=()
 for arg in "$@"; do
   case "$arg" in
     --no-build) build=0 ;;
     --ci) ci=1 ;;
-    --voice) voice=1 ;;
-    *) echo "Неизвестный ключ: $arg" >&2; exit 2 ;;
+    *)
+      if [ -f "$rs/scripts/private/install-macos.sh" ]; then extra+=("$arg"); else
+        echo "Неизвестный ключ: $arg" >&2; exit 2
+      fi ;;
   esac
 done
 
@@ -191,10 +190,13 @@ if commit="$(git -C "$root" rev-parse HEAD 2>/dev/null)"; then
     > "$data/install.json"
 fi
 
-# Необязательный шаг: голос компаньона (Piper). Не встал — установка не прерывается.
-if [ "$voice" = 1 ]; then
-  say "Голос компаньона (Piper, ≈90 МБ)"
-  "$dest/Contents/MacOS/slvs" --install-voice || echo "Внимание: голос не скачался (подробности — $data/logs/voice-install.log); можно позже: Настройки → Вид → «Скачать голос»"
+# Необязательные шаги сборки владельца (`scripts/private`, в публичный архив не входит; её ключи — в
+# extra). Не встали — установка не прерывается.
+if [ -f "$rs/scripts/private/install-macos.sh" ]; then . "$rs/scripts/private/install-macos.sh"; fi
+if declare -F slvs_install_extra >/dev/null; then
+  slvs_install_extra ${extra[@]+"${extra[@]}"}
+elif [ "${#extra[@]}" -gt 0 ]; then
+  echo "Неизвестный ключ: ${extra[0]}" >&2; exit 2
 fi
 
 echo

@@ -303,6 +303,9 @@ export type PermissionAnswer =
   | { behavior: 'allow'; remember?: boolean; answers?: Record<string, string>; mode?: PermissionModeName }
   | { behavior: 'deny'; message?: string };
 
+/** События сборки (`ext::ExtEvent` на сервере): их типы дописывает `web/src/private/types.ts`. */
+export interface ExtEvents {}
+
 export type DeskEvent =
   | { type: 'tasks-changed'; source: 'vault' | 'git' | 'claude' | 'redmine' | 'board'; project?: string }
   | { type: 'sessions-changed' }
@@ -331,8 +334,7 @@ export type DeskEvent =
   | { type: 'mcp-changed'; project: string }
   /** Задача доски: агент взялся (working), закончил ход (idle), упал/встал (failed), в Done (только Rust-сервер). */
   | { type: 'board-pulse'; project: string; task: string; number: number; title: string; kind: 'working' | 'idle' | 'failed' | 'done' }
-  /** Настройки компаньона куратора изменились (только Rust-сервер). */
-  | { type: 'companion-changed' };
+  | ExtEvents[keyof ExtEvents];
 
 /** Файл или картинка, приложенные к сообщению Claude. url — отдача с ПК через /api/claude/uploads. */
 export interface ChatAttachment {

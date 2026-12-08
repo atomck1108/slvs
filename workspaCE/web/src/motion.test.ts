@@ -1,4 +1,4 @@
-// Плавный режим анимаций (motion.ts) и частота кадров аватара (companion/stage.ts).
+// Плавный режим анимаций (motion.ts).
 import assert from 'node:assert/strict';
 import { smoothFrom } from './motion.ts';
 

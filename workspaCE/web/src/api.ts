@@ -42,17 +42,29 @@ async function request<T>(url: string, init: { method?: string; json?: unknown }
 
 /**
  * GET в пути по url: одинаковые запросы, пришедшие пока первый не ответил (две карточки на одном тике,
- * значок и баннер), ждут его ответа, а не идут на сервер (и в Redmine) ещё раз.
+ * значок и баннер), ждут его ответа, а не идут на сервер (и в Redmine) ещё раз. Запрос, начатый до
+ * последнего события сервера (`/api/events`), не подхватывается: его ответ мог уйти до изменения, о
+ * котором событие (два тега куратора подряд — второй не терялся).
  */
-const inflight = new Map<string, Promise<Reply<unknown>>>();
+const inflight = new Map<string, { p: Promise<Reply<unknown>>; epoch: number }>();
+let epoch = 0;
+
+/** Пришло событие сервера: запросы в пути считаются устаревшими для новых подписчиков. */
+export function deskEventSeen() {
+  epoch++;
+}
 
 export function getShared<T>(url: string): Promise<Reply<T>> {
-  let p = inflight.get(url) as Promise<Reply<T>> | undefined;
-  if (!p) {
-    p = request<T>(url).finally(() => inflight.delete(url));
-    inflight.set(url, p);
-  }
-  return p;
+  const cur = inflight.get(url);
+  if (cur && cur.epoch === epoch) return cur.p as Promise<Reply<T>>;
+  const entry = {
+    p: request<T>(url).finally(() => {
+      if (inflight.get(url) === entry) inflight.delete(url);
+    }) as Promise<Reply<unknown>>,
+    epoch,
+  };
+  inflight.set(url, entry);
+  return entry.p as Promise<Reply<T>>;
 }
 
 export function errorText(error: unknown): string {
@@ -142,6 +154,7 @@ function openDesk(lost: boolean) {
   source.onopen = () => {
     if (!lost) return;
     lost = false;
+    deskEventSeen();
     for (const l of [...deskListeners]) l({ type: 'sessions-changed' });
   };
   source.onmessage = (e) => {
@@ -151,6 +164,7 @@ function openDesk(lost: boolean) {
     } catch {
       return; // пинги и мусор пропускаем
     }
+    deskEventSeen();
     for (const l of [...deskListeners]) l(event);
   };
 }

@@ -170,8 +170,7 @@ pub fn on_turn_end(desk: &Arc<Desk>, pid: &str, last_text: &str, tools: usize, t
 /// Владелец написал куратору: ожидающее пробуждение отменяется, стоп и счёт в час снимаются.
 pub fn owner_wrote(desk: &Desk, pid: &str) {
     bump(desk, pid);
-    // Компаньон: владелец заговорил — симпатия перестаёт падать от молчания.
-    crate::companion::on_owner(desk);
+    crate::ext::owner_spoke(desk);
     desk.board.memory.update(pid, &Agent::Curator, |m| {
         m.auto.wakes.clear();
         m.auto.no_progress = 0;

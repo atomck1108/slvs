@@ -408,6 +408,10 @@ impl ClaudeBackend for DeskClaudeBackend {
         self.manager.queue_remove(id, item_id).map_err(failed)
     }
 
+    async fn rewind_last_message(&self, sdk_session_id: &str, cwd: &str, expect: Option<&str>) -> ClaudeResult<ChatItem> {
+        self.manager.rewind_last_message(sdk_session_id, Some(cwd), expect).await.map(Into::into).map_err(failed)
+    }
+
     async fn queue_send_now(&self, id: &str, item_id: &str) -> ClaudeResult<()> {
         self.manager.queue_send_now(id, item_id).map_err(failed)
     }

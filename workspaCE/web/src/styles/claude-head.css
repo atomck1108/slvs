@@ -181,6 +181,7 @@
 .mp-p-gemini { --mp-fg: var(--teal); --mp-bg: var(--teal-soft); }
 .mp-p-cursor { --mp-fg: var(--violet); --mp-bg: var(--violet-soft); }
 .mp-p-bothub { --mp-fg: var(--pink-text); --mp-bg: var(--pink-soft); }
+.mp-p-apikey-fan { --mp-fg: var(--accent-text); --mp-bg: var(--accent-soft); }
 .mp-p-qwen,
 .mp-p-grok,
 .mp-p-kimi,

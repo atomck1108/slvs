@@ -383,10 +383,11 @@ pub enum DeskEvent {
         previous: Option<String>,
     },
     /// Задача доски сменила состояние, заметное владельцу (`board::pulse_kind`): агент взялся за
-    /// работу, закончил ход, упал или встал, задача в Done. Компаньон куратора реагирует на них.
+    /// работу, закончил ход, упал или встал, задача в Done.
     BoardPulse { project: String, task: String, number: u64, title: String, kind: crate::board::PulseKind },
-    /// Настройки компаньона куратора изменились (`companion.rs`): вкладки перечитывают их.
-    CompanionChanged,
+    /// События сборки (`ext::ExtEvent`, со своим `type`).
+    #[serde(untagged)]
+    Ext(crate::ext::ExtEvent),
 }
 
 /// Файл или картинка, приложенные к сообщению Claude (тот же тип, что у сессий `desk_claude`).

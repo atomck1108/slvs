@@ -22,7 +22,6 @@ mod app_window;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod approvals_notify;
 mod autostart;
-mod companion_window;
 mod keys;
 mod links;
 #[cfg(target_os = "macos")]
@@ -42,11 +41,11 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
-use app_window::{create_main_window, icon, open_external, quit, show_main, tray_icon, watch_terminate};
+use app_window::{create_main_window, quit, show_main, tray_icon, watch_terminate};
 use autostart::{autostart_enabled, self_command, set_autostart, sync_autostart};
 #[cfg(target_os = "linux")]
 use keys::global_key;
@@ -58,7 +57,7 @@ use startup::{apply_render_mode, ensure_server, fatal};
 #[cfg(target_os = "macos")]
 use tray::check_update;
 use tray::{create_tray, refresh_tray};
-use window_state::{load_window_state, on_screen, save_window_state, Bounds};
+use window_state::{load_window_state, on_screen, save_window_state};
 
 struct AppState {
     data_dir: PathBuf,
@@ -69,6 +68,11 @@ struct AppState {
     windows: AtomicU32,
     /// Адрес панели (свой сервер или уже запущенный) — для «Проверить обновления» из трея.
     url: Mutex<Option<url::Url>>,
+}
+
+/// Команды страницы (сверх них — команды сборки, `ext::handler`).
+fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![native_clipboard::read_clipboard, links::open_external, native_composer::composer]
 }
 
 fn main() {
@@ -112,17 +116,12 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         // Разговор голосом: микрофон своей панели (`media.rs`).
         .on_permission_request(|webview, kind| media::decide(kind, webview.url().ok().as_ref()))
-        .invoke_handler(tauri::generate_handler![
-            native_clipboard::read_clipboard,
-            links::open_external,
-            native_composer::composer,
-            companion_window::companion_window,
-            companion_window::companion_drag,
-            companion_window::companion_resize,
-            companion_window::companion_hit
-        ])
-        .manage(state)
-        .manage(companion_window::Hit::default())
+        .invoke_handler({
+            let (common, extra) = (handler(), ext::handler());
+            move |invoke| if ext::has_command(invoke.message.command()) { extra(invoke) } else { common(invoke) }
+        })
+        .manage(state);
+    let app = ext::manage(app)
         .setup(move |app| {
             let handle = app.handle().clone();
             let st = handle.state::<Arc<AppState>>().inner().clone();
@@ -146,16 +145,14 @@ fn main() {
             tracing::info!("S.L.V.S.: {url}");
             *st.url.lock().unwrap() = Some(url.clone());
             create_main_window(&handle, url.clone(), hidden)?;
-            // Компаньон на рабочем столе, если был открыт при выходе.
-            companion_window::restore(&handle);
+            ext::restore(&handle);
             refresh_tray(&handle);
             approvals_notify::start(&handle, &url);
             watch_terminate(&handle);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == companion_window::LABEL {
-                companion_window::on_event(window, event);
+            if ext::on_window_event(window, event) {
                 return;
             }
             if window.label() != "main" {
@@ -193,7 +190,7 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") {
                 save_window_state(&st.data_dir, &w);
             }
-            companion_window::on_exit(app);
+            ext::on_exit(app);
             // Закрываем процессы claude и сервер вместе с окном.
             let server = st.server.lock().unwrap().take();
             if let Some(server) = server {

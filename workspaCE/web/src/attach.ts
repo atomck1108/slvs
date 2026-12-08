@@ -6,6 +6,14 @@ export const SHRINK_OVER = 1.5 * 1024 * 1024;
 export const MAX_SIDE = 2560;
 /** Больше этого модель картинку блоком не получит (только путь к файлу). */
 export const MAX_INLINE = 5 * 1024 * 1024;
+/** Предел одного вложения в МБ — как `MAX_FILE_MB` на сервере (`desk-claude/src/uploads.rs`). */
+export const MAX_ATTACHMENT_MB = 50;
+export const MAX_ATTACHMENT = MAX_ATTACHMENT_MB * 1024 * 1024;
+
+/** «Файл больше 50 МБ: имя» — тот же текст, что у сервера. */
+export function tooBig(name: string): string {
+  return `Файл больше ${MAX_ATTACHMENT_MB} МБ: ${name}`;
+}
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;
@@ -174,8 +182,12 @@ export async function fetchSystemClipboard(invoke: Invoke | null, fetchFn: typeo
 export const UPLOAD_BATCH = 10;
 /** Файлов в одном сообщении чата (`MAX_MESSAGE_FILES` на сервере). */
 export const MAX_MESSAGE_FILES = 100;
-/** Пачка в base64 — не больше ~200 МБ (тело запроса сервер принимает до ~330 МБ). */
-const BATCH_CHARS = 200 * 1024 * 1024;
+/**
+ * Пачка в base64 — не больше 96 МБ символов: тело запроса сервер принимает до ~101 МБ
+ * (`MAX_BODY` в `desk-server/src/uploads.rs`), остаток — на текст сообщения. Файл в 50 МБ
+ * (~67 МБ в base64) идёт пачкой один или с мелкими.
+ */
+export const BATCH_CHARS = 96 * 1024 * 1024;
 
 /** Разбить вложения на пачки: не больше `max` файлов и `maxChars` символов base64 в пачке. */
 export function uploadBatches<T extends { data: string }>(list: T[], max = UPLOAD_BATCH, maxChars = BATCH_CHARS): T[][] {

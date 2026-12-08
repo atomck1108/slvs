@@ -17,7 +17,9 @@ fn legacy_russian_headings_read_as_english() {
     assert_eq!(memory::section_title("цель"), Some("Owner's goal and tasks"));
     assert_eq!(memory::section_title("Решения"), Some("Decisions and agreements"));
     assert_eq!(memory::section_title("waiting"), Some("Waiting for"));
-    // «owner» — раздел о хозяине, не начало «Owner's goal and tasks».
-    assert_eq!(memory::section_title("owner"), None);
+    // Раздел сборки («owner» — о хозяине) — не начало «Owner's goal and tasks».
+    if let Some((key, _)) = crate::ext::NOTES {
+        assert_eq!(memory::section_title(key), None);
+    }
     assert_eq!(memory::section_title("Owner's goal"), Some("Owner's goal and tasks"));
 }

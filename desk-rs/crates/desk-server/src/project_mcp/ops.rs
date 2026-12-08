@@ -514,6 +514,11 @@ pub async fn curator_call(desk: &Arc<Desk>, pid: &str, name: &str, a: &Value) ->
 
 /// «Перезапустить сессию»: тот же разговор (`--resume`) с новыми MCP. Куратор и агент задачи — как доска.
 pub async fn restart_session(desk: &Arc<Desk>, sid: &str) -> anyhow::Result<SessionState> {
+    restart_session_why(desk, sid, "MCP проекта изменились").await
+}
+
+/// Перезапуск с тем же разговором (`--resume`); `why` — в заметку куратору о перезапуске.
+pub async fn restart_session_why(desk: &Arc<Desk>, sid: &str, why: &str) -> anyhow::Result<SessionState> {
     let backend = desk.claude();
     let s = backend.session(sid).ok_or_else(|| anyhow!("Сессии {sid} нет"))?;
     if matches!(s.status, SessionStatus::Running | SessionStatus::Waiting | SessionStatus::Starting) {
@@ -523,7 +528,7 @@ pub async fn restart_session(desk: &Arc<Desk>, sid: &str) -> anyhow::Result<Sess
     if crate::board::native(&desk.config(), &pid) {
         let b = desk.board.get(&pid);
         if b.curator.session_id.as_deref() == Some(sid) {
-            return crate::board::session::restart_curator(desk, &pid, "MCP проекта изменились").await;
+            return crate::board::session::restart_curator(desk, &pid, why).await;
         }
         if let Some(t) = b.tasks.iter().find(|t| t.session_id.as_deref() == Some(sid)) {
             let tid = t.id.clone();

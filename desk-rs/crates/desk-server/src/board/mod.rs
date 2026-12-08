@@ -374,7 +374,7 @@ pub struct Board {
     held_seq: std::sync::atomic::AtomicU64,
     /// `http://127.0.0.1:<порт>` сервера: адрес MCP для сессий.
     base_url: OnceLock<String>,
-    /// Шина событий панели: пульс задач для компаньона (`pulse.rs`). Нет — пульс не шлётся.
+    /// Шина событий панели: пульс задач (`pulse.rs`). Нет — пульс не шлётся.
     bus: OnceLock<crate::util::Bus>,
     /// План, записи и передача дел куратора и агентов (`memory.rs`).
     pub memory: memory::MemoryStore,

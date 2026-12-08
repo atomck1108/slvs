@@ -2,7 +2,7 @@
 # выпуска (release.yml публичного зеркала, job windows: до публикации). Ждёт:
 #   - установщик в $CARGO_TARGET_DIR\release\bundle\nsis\*-setup.exe;
 #   - дерево исходников в $RUNNER_TEMP\x\slvs (распакованный архив или копия; из него собирается desk-server).
-# Проверяет: в установщике и в установленной папке нет моделей аватаров; тихая установка (/S) сама ставит
+# Проверяет: в установщике и в установленной папке нет 3D-моделей; тихая установка (/S) сама ставит
 # недостающее (slvs.exe --setup); claude --version, CLIProxyAPI на месте, автозапуск; desk-server
 # отвечает на /api/status и /api/setup. В конце удаляет установленное (uninstall.exe /S), чтобы следом
 # (в выпуске — проверка Scoop) ставилось с чистого листа.
@@ -12,7 +12,7 @@ description: Тихая установка собранного установщ
 runs:
   using: composite
   steps:
-    - name: Файлы установщика — без моделей аватаров
+    - name: Файлы установщика — без 3D-моделей
       shell: pwsh
       run: |
         $setup = Get-ChildItem "$env:CARGO_TARGET_DIR\release\bundle\nsis\*-setup.exe" | Select-Object -First 1
@@ -21,8 +21,8 @@ runs:
         $list = & 7z l $setup.FullName
         if ($LASTEXITCODE -ne 0) { throw "7z l: код $LASTEXITCODE" }
         $list | Select-String -Pattern '\s(\S+\.(exe|dll|ico|nsh|json|md))$' | ForEach-Object { $_.Line }
-        $models = $list | Select-String -Pattern '\.(vrm|vrma|glb|fbx|pmx)\s*$'
-        if ($models) { $models; throw 'В установщике файлы моделей аватаров' }
+        $models = $list | Select-String -Pattern '\.(glb|fbx|pmx)\s*$'
+        if ($models) { $models; throw 'В установщике файлы 3D-моделей' }
 
     - name: Тихая установка (/S → slvs.exe --setup)
       shell: pwsh
@@ -39,8 +39,8 @@ runs:
         if (-not $exe) { throw 'slvs.exe не установлен' }
         "Установлено: $($exe.DirectoryName)"
         Get-ChildItem $exe.DirectoryName -Recurse | ForEach-Object { $_.FullName.Substring($exe.DirectoryName.Length) }
-        $models = Get-ChildItem $exe.DirectoryName -Recurse -Include *.vrm, *.vrma, *.glb, *.fbx, *.pmx
-        if ($models) { $models.FullName; throw 'В установленной папке файлы моделей аватаров' }
+        $models = Get-ChildItem $exe.DirectoryName -Recurse -Include *.glb, *.fbx, *.pmx
+        if ($models) { $models.FullName; throw 'В установленной папке файлы 3D-моделей' }
         "SLVS_DIR=$($exe.DirectoryName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
     - name: Смоук — claude, CLIProxyAPI, автозапуск

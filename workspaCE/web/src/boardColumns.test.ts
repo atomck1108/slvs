@@ -71,6 +71,7 @@ assert.equal(taskLinks('#5', undefined), '#5');
     w('x', 'dev', { board: { number: 4, frozen: false, percent: 40, approximate: false, phase: 'blocked' } }),
     w('n', 'dev', { source: 'note' }),
     w('d', 'done'),
+    w('z', 'done', { board: { number: 5, frozen: false, percent: 100, approximate: false, phase: 'blocked' } }),
   ]);
   assert.deepEqual([c.active.map((t) => t.key), c.fresh.map((t) => t.key), c.notes], [['a'], ['c'], 1]);
   assert.deepEqual(c.blocked.map((t) => t.key), ['x'], 'ждёт тебя — по фазе своей доски, без agtx');

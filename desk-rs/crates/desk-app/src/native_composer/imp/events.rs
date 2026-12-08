@@ -149,6 +149,18 @@ fn on_key(f: &Field, v: &gtk::TextView, ev: &gdk::EventKey) -> glib::Propagation
         emit(&id, "key", json!({ "key": "Escape" }));
         return stop;
     }
+    // Стрелка вверх в пустом поле — правка последнего сообщения (решает страница); в непустом —
+    // обычное движение курсора.
+    if (k == key::Up || k == key::KP_Up) && !ctrl && !shift && !alt {
+        let (empty, preedit) = {
+            let st = f.st.borrow();
+            (st.empty, st.preedit)
+        };
+        if empty && !preedit && text_of(v).is_empty() {
+            emit(&id, "key", json!({ "key": "ArrowUp" }));
+            return stop;
+        }
+    }
     if ctrl && !alt {
         let l = latin(v, ev);
         if l == key::w {

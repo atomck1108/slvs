@@ -13,13 +13,14 @@ use crate::claude_api::InlineImage;
 use crate::types::ChatAttachment;
 use crate::util::encode_uri_component;
 
-pub const MAX_FILE: usize = 25 * 1024 * 1024;
-pub const MAX_FILES: usize = 10;
-/// Предел тела запроса: все вложения в base64 плюс текст. Без него axum режет тело на 2 МБ.
-pub const MAX_BODY: usize = MAX_FILES * MAX_FILE / 3 * 4 + 1024 * 1024;
-/// Модель принимает картинку блоком до ~5 МБ; больше — только файлом.
-const MAX_INLINE_IMAGE: usize = 5 * 1024 * 1024;
-const INLINE_IMAGE: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+pub use desk_claude::uploads::{inline_mime, too_big, InlineBudget, MAX_FILE, MAX_FILES, MAX_INLINE_IMAGE, MAX_INLINE_PER_MESSAGE, MAX_INLINE_TOTAL};
+
+/// Байт вложений (до base64) в одном запросе: файл предельного размера и ещё половина сверху.
+/// Больше — панель шлёт пачками (`uploadBatches` в `attach.ts`, пачка меньше `MAX_BODY`).
+pub const MAX_BATCH: usize = MAX_FILE + MAX_FILE / 2;
+/// Предел тела запроса: пачка вложений в base64 плюс текст (~101 МБ). Без него axum режет тело
+/// на 2 МБ; считать его от `MAX_FILES * MAX_FILE` нельзя — при 50 МБ это ~670 МБ за раз.
+pub const MAX_BODY: usize = MAX_BATCH / 3 * 4 + 1024 * 1024;
 
 /// Вложение из запроса (`data` — base64 без префикса `data:`).
 #[derive(Debug, Clone, Deserialize)]
@@ -87,7 +88,7 @@ fn decode(a: &IncomingAttachment) -> anyhow::Result<(String, Vec<u8>)> {
         bail!("Пустой файл: {name}");
     }
     if buf.len() > MAX_FILE {
-        bail!("Файл больше 25 МБ: {name}");
+        bail!(too_big(name));
     }
     let base = name.trim_end_matches('/').rsplit('/').next().unwrap_or("").replace(['\\', '\0'], "_");
     Ok((if base.is_empty() { "file".to_string() } else { base }, buf))
@@ -112,14 +113,10 @@ pub fn save_attachments(data_dir: &Path, project_id: &str, list: &[IncomingAttac
         write_private(&full, &buf)?;
         let mime = a.mime.clone().unwrap_or_default().to_lowercase();
         let image = mime.starts_with("image/");
-        let inline = INLINE_IMAGE.contains(&mime.as_str()) && buf.len() <= MAX_INLINE_IMAGE;
+        let inline = inline_mime(&mime) && buf.len() <= MAX_INLINE_IMAGE;
         let mut notes: Vec<String> = a.note.iter().filter(|n| !n.trim().is_empty()).cloned().collect();
         if image && !inline {
-            notes.push(if INLINE_IMAGE.contains(&mime.as_str()) {
-                format!("{} — больше 5 МБ: модель получит только путь к файлу", human_size(buf.len()))
-            } else {
-                format!("формат {mime} модель не видит как картинку, только путь к файлу")
-            });
+            notes.push(path_only_note(&mime, buf.len()));
         }
         out.push(SavedAttachment {
             attachment: ChatAttachment {
@@ -139,19 +136,29 @@ pub fn save_attachments(data_dir: &Path, project_id: &str, list: &[IncomingAttac
     Ok(out)
 }
 
-/// Файлы с диска для сообщения модели: картинки до 5 МБ (png, jpg, gif, webp) — блоками `image`,
-/// и вложения для пузыря в ленте (файлы из `uploads/` — со ссылкой). Остальное — только путями в тексте.
+/// Пометка у пузыря: картинку блоком модель не получит вовсе (формат или больше 5 МБ).
+fn path_only_note(mime: &str, size: usize) -> String {
+    if inline_mime(mime) {
+        format!("{} — больше 5 МБ: модель прочитает файл сама по пути", human_size(size))
+    } else {
+        format!("формат {mime} модель не видит как картинку: модель прочитает файл сама по пути")
+    }
+}
+
+/// Файлы с диска для сообщения модели: картинки до 5 МБ (png, jpg, gif, webp) в пределах бюджета
+/// сообщения ([`InlineBudget`]) — блоками `image`, и вложения для пузыря в ленте (файлы из
+/// `uploads/` — со ссылкой). Остальное — только путями в тексте, модель читает его сама.
 pub fn files_for_message(data_dir: &Path, paths: &[String]) -> (Vec<InlineImage>, Vec<ChatAttachment>) {
     let mut images = Vec::new();
     let mut shown = Vec::new();
+    let mut budget = InlineBudget::default();
     for p in paths {
         let path = Path::new(p);
         let mime = crate::shared_files::mime_of(path);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
         let size = std::fs::metadata(path).map(|m| m.len() as usize).unwrap_or(usize::MAX);
-        let fits = INLINE_IMAGE.contains(&mime.as_str()) && size <= MAX_INLINE_IMAGE;
-        // Блоками — первые `MAX_INLINE_PER_MESSAGE` картинок, остальные модель читает по пути.
-        let inline = fits && images.len() < MAX_INLINE_PER_MESSAGE;
+        let fits = inline_mime(&mime) && size <= MAX_INLINE_IMAGE;
+        let inline = fits && budget.take(size);
         if inline {
             if let Ok(buf) = std::fs::read(path) {
                 images.push(InlineImage { mime: mime.clone(), data: base64::engine::general_purpose::STANDARD.encode(buf) });
@@ -159,7 +166,7 @@ pub fn files_for_message(data_dir: &Path, paths: &[String]) -> (Vec<InlineImage>
         }
         if let Some(url) = std::fs::canonicalize(path).ok().and_then(|c| crate::shared_files::upload_url(data_dir, &c)) {
             let image = mime.starts_with("image/") && mime != "image/svg+xml";
-            let note = (image && !inline).then(|| if fits { format!("больше {MAX_INLINE_PER_MESSAGE} картинок: модель получила путь и прочитает файл сама") } else { "модель получила только путь к файлу".to_string() });
+            let note = (image && !inline).then(|| if fits { InlineBudget::note() } else { path_only_note(&mime, size) });
             shown.push(ChatAttachment { name, image, url, note });
         }
     }
@@ -169,9 +176,6 @@ pub fn files_for_message(data_dir: &Path, paths: &[String]) -> (Vec<InlineImage>
 /// Файлов в одном сообщении чата: остальные (сверх `MAX_FILES` за запрос) панель догружает
 /// пачками заранее (`POST /api/claude/uploads/:pid`) и называет в сообщении ссылками.
 pub const MAX_MESSAGE_FILES: usize = 100;
-/// Картинок блоком `image` в одном сообщении: у API больше 20 картинок в запросе — жёстче предел
-/// размера, а всего их в запросе (со всей историей разговора) не больше 100. Остальные — путями.
-pub const MAX_INLINE_PER_MESSAGE: usize = 20;
 
 /// Заранее загруженные вложения этого проекта по их ссылкам `/api/claude/uploads/<pid>/<файл>`.
 pub fn load_uploaded(data_dir: &Path, project_id: &str, urls: &[String]) -> anyhow::Result<Vec<SavedAttachment>> {
@@ -185,21 +189,29 @@ pub fn load_uploaded(data_dir: &Path, project_id: &str, urls: &[String]) -> anyh
             let meta = std::fs::metadata(&full).ok().filter(|m| m.is_file()).ok_or_else(|| anyhow::anyhow!("Вложения уже нет: {file}"))?;
             let mime = crate::shared_files::mime_of(&full);
             let image = mime.starts_with("image/") && mime != "image/svg+xml";
-            let fits = INLINE_IMAGE.contains(&mime.as_str()) && (meta.len() as usize) <= MAX_INLINE_IMAGE;
+            let size = meta.len() as usize;
+            let fits = inline_mime(&mime) && size <= MAX_INLINE_IMAGE;
             let inline = if fits { std::fs::read(&full).ok().map(|b| InlineImage { mime: mime.clone(), data: base64::engine::general_purpose::STANDARD.encode(b) }) } else { None };
             // Имя на диске — «<время>-<случайное>-<имя>».
             let name = file.splitn(3, '-').nth(2).unwrap_or(file).to_string();
-            let note = (image && inline.is_none()).then(|| "модель получит только путь к файлу".to_string());
+            let note = (image && inline.is_none()).then(|| path_only_note(&mime, size));
             Ok(SavedAttachment { attachment: ChatAttachment { name, image, url: url.clone(), note }, path: full.to_string_lossy().into_owned(), inline })
         })
         .collect()
 }
 
-/// Не больше `MAX_INLINE_PER_MESSAGE` картинок блоками: лишние уходят модели путём (Read).
+/// Картинки блоками — только в пределах бюджета сообщения ([`InlineBudget`], как у
+/// [`files_for_message`]): лишние уходят модели путём, она прочитает их сама (Read).
 pub fn cap_inline(saved: &mut [SavedAttachment]) {
-    for a in saved.iter_mut().filter(|a| a.inline.is_some()).skip(MAX_INLINE_PER_MESSAGE) {
+    let mut budget = InlineBudget::default();
+    for a in saved.iter_mut() {
+        // Размер до base64: 4 символа — 3 байта.
+        let Some(size) = a.inline.as_ref().map(|i| i.data.trim_end_matches('=').len() * 3 / 4) else { continue };
+        if budget.take(size) {
+            continue;
+        }
         a.inline = None;
-        let note = format!("больше {MAX_INLINE_PER_MESSAGE} картинок в сообщении: модель получит путь и прочитает файл сама");
+        let note = InlineBudget::note();
         a.attachment.note = Some(match a.attachment.note.take() {
             Some(n) => format!("{n}; {note}"),
             None => note,
@@ -345,7 +357,7 @@ mod tests {
         assert!(saved.iter().all(|a| a.inline.is_some()));
         cap_inline(&mut saved);
         assert_eq!(saved.iter().filter(|a| a.inline.is_some()).count(), MAX_INLINE_PER_MESSAGE);
-        assert!(saved[24].attachment.note.as_deref().unwrap().contains("путь"));
+        assert!(saved[24].attachment.note.as_deref().unwrap().contains("модель прочитает файл сама по пути"));
         // Чужой проект и выход из папки не грузятся.
         assert!(load_uploaded(tmp.path(), "other", &urls[..1]).is_err());
         assert!(load_uploaded(tmp.path(), "mega", &["/api/claude/uploads/mega/..%2Fx".into()]).is_err());
@@ -357,6 +369,57 @@ mod tests {
         assert_eq!(shown.len(), 25);
         assert!(shown[24].note.as_deref().unwrap().contains("прочитает"));
         assert!(shown[0].note.is_none());
+    }
+
+    #[test]
+    fn file_limit_and_request_body() {
+        let b64 = |n: usize| base64::engine::general_purpose::STANDARD.encode(vec![7u8; n]);
+        let att = |name: &str, data: String| IncomingAttachment { name: Some(name.into()), mime: Some("application/octet-stream".into()), data: Some(data), note: None };
+        assert_eq!(decode(&att("ok.bin", b64(MAX_FILE))).unwrap().1.len(), 50 * 1024 * 1024);
+        let err = decode(&att("big.bin", b64(MAX_FILE + 1024 * 1024))).unwrap_err().to_string();
+        assert_eq!(err, "Файл больше 50 МБ: big.bin");
+        // Файл предельного размера в base64 с текстом влезает в одно тело, а десять таких — нет.
+        assert!(MAX_BODY >= MAX_FILE.div_ceil(3) * 4 + 512 * 1024);
+        const { assert!(MAX_BODY < 128 * 1024 * 1024 && MAX_BODY < MAX_FILES * MAX_FILE) };
+    }
+
+    #[test]
+    fn inline_budget_sends_extra_images_by_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mb = 1024 * 1024;
+        let img = |name: &str, n: usize| IncomingAttachment {
+            name: Some(name.into()),
+            mime: Some("image/png".into()),
+            data: Some(base64::engine::general_purpose::STANDARD.encode(vec![1u8; n])),
+            note: None,
+        };
+        let text = IncomingAttachment { name: Some("log.txt".into()), mime: Some("text/plain".into()), data: Some("aGk=".into()), note: None };
+        // 3 + 3 МБ — блоками; третья (9 МБ вместе) и 6-мегабайтная — путями; 1 МБ ещё влезает.
+        let list = [img("a.png", 3 * mb), img("b.png", 3 * mb), img("c.png", 3 * mb), img("huge.png", 6 * mb), img("d.png", mb), text];
+        let mut saved = save_attachments(tmp.path(), "mega", &list).unwrap();
+        let urls: Vec<String> = saved.iter().map(|a| a.attachment.url.clone()).collect();
+        cap_inline(&mut saved);
+        let blocks = |s: &[SavedAttachment]| s.iter().map(|a| a.inline.is_some()).collect::<Vec<_>>();
+        let expected = vec![true, true, false, false, true, false];
+        assert_eq!(blocks(&saved), expected);
+        let total: usize = saved.iter().filter_map(|a| a.inline.as_ref()).map(|i| i.data.len() / 4 * 3).sum();
+        assert!(total <= MAX_INLINE_TOTAL);
+        assert!(saved[2].attachment.note.as_deref().unwrap().contains("модель прочитает файл сама"));
+        assert!(saved[3].attachment.note.as_deref().unwrap().contains("модель прочитает файл сама"));
+        assert!(saved[0].attachment.note.is_none());
+        // Неизображение — только путём, без пометки.
+        assert!(saved[5].attachment.note.is_none() && !saved[5].attachment.image);
+        assert!(attachment_lines(&saved).contains(&format!("[Вложение: log.txt — {}]", saved[5].path)));
+        // Те же файлы заранее загруженными и первым сообщением агенту доски — тот же выбор.
+        let mut loaded = load_uploaded(tmp.path(), "mega", &urls).unwrap();
+        cap_inline(&mut loaded);
+        assert_eq!(blocks(&loaded), expected);
+        let paths: Vec<String> = loaded.iter().map(|a| a.path.clone()).collect();
+        let (images, shown) = files_for_message(tmp.path(), &paths);
+        assert_eq!(images.len(), 3);
+        let notes = |v: Vec<Option<String>>| v.into_iter().map(|n| n.is_some()).collect::<Vec<_>>();
+        assert_eq!(notes(shown.iter().map(|a| a.note.clone()).collect()), notes(loaded.iter().map(|a| a.attachment.note.clone()).collect()));
+        assert_eq!(shown[2].note, loaded[2].attachment.note);
     }
 
     #[test]

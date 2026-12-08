@@ -1,14 +1,24 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ChatAttachment } from '../../../../shared/types.ts';
 import { formatCost } from '../../format.ts';
 import type { QuickAction } from '../../prompts.ts';
-import { filesFromPaths, formatSize, handleDrop, handlePaste, readSystemClipboard, setPanelDropTarget, snapshotFiles, toPending, type PendingFile } from '../Attachments.tsx';
+import { filesFromPaths, formatSize, handleDrop, handlePaste, readSystemClipboard, snapshotFiles, toPending, type PendingFile } from '../Attachments.tsx';
 import { isFileDrag, parseUriList } from '../../attach.ts';
 import { NativeField } from '../../nativeComposer.ts';
 import { noteTyping } from '../../typing.ts';
 import { Icon } from '../Icon.tsx';
-import { ownerInput } from '../../companion/useInitiative.ts';
+import { ownerTyping } from '../../ownerTyping.ts';
 import { useAgentName } from '../../agent.ts';
 import { TOUCH } from './layout.ts';
+import type { SendOptions } from './useSessionCommands.ts';
+
+/** Текст в поле ввода снаружи: правка последнего сообщения (`replace`) или возврат неотправленного. */
+export interface ComposerDraft {
+  text: string;
+  attachments: ChatAttachment[];
+  /** Отправка заменит последнее сообщение с этим текстом (правка); нет — обычное новое сообщение. */
+  replace?: string;
+}
 
 /** Стёрли часть текста — поле ужимается по тексту после такой паузы в стирании, мс. */
 const SHRINK_MS = 400;
@@ -26,8 +36,16 @@ export const Composer = memo(function Composer({
   cost,
   spend,
   talk,
+  draft,
+  onDraftTaken,
+  onEditLast,
 }: {
-  /** Кнопка разговора голосом (компаньон включён и разговор включён на устройстве). */
+  /** Положить в поле (правка последнего сообщения или возврат неотправленного); взяли — `onDraftTaken`. */
+  draft?: ComposerDraft | null;
+  onDraftTaken?: () => void;
+  /** Стрелка вверх в пустом поле: открыть правку последнего сообщения; false — править нечего. */
+  onEditLast?: () => boolean;
+  /** Кнопка сборки у поля ввода (разговор голосом). */
   talk?: ReactNode;
   /** Текущая модель отказывалась от картинок: спросить перед отправкой. */
   imageWarning: string | null;
@@ -35,7 +53,7 @@ export const Composer = memo(function Composer({
   actions: QuickAction[];
   running: boolean;
   disabled: boolean;
-  onSend: (text: string, withContext: boolean, files?: File[]) => Promise<boolean>;
+  onSend: (text: string, withContext: boolean, files?: File[], opts?: SendOptions) => Promise<boolean>;
   onInterrupt: () => void;
   onError: (text: string) => void;
   cost: number;
@@ -46,8 +64,8 @@ export const Composer = memo(function Composer({
   // Поле ввода неуправляемое: текст живёт в DOM, React перерисовывает композер, только когда поле стало
   // пустым или непустым (кнопка «Отправить»). Нажатие не рендерит React и не раскладывает окно лишний раз.
   const [hasText, setHasText] = useState(false);
-  // Черновик есть — владелец печатает: инициатива компаньона молчит (нативное поле нажатий странице не шлёт).
-  useEffect(() => ownerInput.draft(hasText), [hasText]);
+  // Черновик есть — владелец печатает (`ownerTyping.ts`; нативное поле нажатий странице не шлёт).
+  useEffect(() => ownerTyping.draft(hasText), [hasText]);
   const [files, setFiles] = useState<PendingFile[]>([]);
   // Превью картинок (object URL) держат файл в памяти — отпускаем их, когда композер уходит (смена сессии).
   const filesRef = useRef(files);
@@ -58,10 +76,16 @@ export const Composer = memo(function Composer({
     },
     [],
   );
+  // Вложения прежнего сообщения при правке (уже на сервере) и текст сообщения, которое отправка заменит.
+  const [kept, setKept] = useState<ChatAttachment[]>([]);
+  const keptRef = useRef(kept);
+  keptRef.current = kept;
+  const [editing, setEditing] = useState<string | null>(null);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
   const [dragging, setDragging] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const dragDepth = useRef(0);
 
   const addFiles = async (list: FileList | File[] | null | undefined) => {
     const incoming = await snapshotFiles(list, onError);
@@ -74,13 +98,56 @@ export const Composer = memo(function Composer({
       return prev.filter((x) => x.id !== id);
     });
 
-  // Файлы, брошенные на ленту или шапку панели мимо поля, — тоже сюда (`installDropGuard`).
+  // Файлы принимает вся панель чата (.chat-panel) — лента, шапка, поле, — а не только поле ввода: в
+  // своей панели, даже когда рядом открыт второй чат. Пока файл над панелью — рамка на всю панель.
+  const root = useRef<HTMLDivElement>(null);
   const addRef = useRef(addFiles);
   addRef.current = addFiles;
+  const errRef = useRef(onError);
+  errRef.current = onError;
   useEffect(() => {
-    const target = (files: File[]) => void addRef.current(files);
-    setPanelDropTarget(target);
-    return () => setPanelDropTarget(null);
+    const panel = root.current?.closest<HTMLElement>('.chat-panel') ?? root.current;
+    if (!panel) return;
+    let depth = 0;
+    const show = (on: boolean) => {
+      setDragging(on);
+      panel.classList.toggle('file-drop', on);
+    };
+    const enter = (e: DragEvent) => {
+      if (!e.dataTransfer || !isFileDrag(e.dataTransfer.types)) return;
+      e.preventDefault();
+      depth++;
+      show(true);
+    };
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer || !isFileDrag(e.dataTransfer.types)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    };
+    const leave = () => {
+      depth = Math.max(0, depth - 1);
+      if (!depth) show(false);
+    };
+    const drop = (e: DragEvent) => {
+      depth = 0;
+      show(false);
+      // Форма с вложениями внутри панели уже взяла файлы.
+      if (!e.dataTransfer || !isFileDrag(e.dataTransfer.types) || e.defaultPrevented) return;
+      // Файлы или ссылки file:// (Dolphin в WebKitGTK отдаёт и так) — к сообщению.
+      handleDrop(e.dataTransfer, (files) => addRef.current(files), (text) => errRef.current(text));
+      e.preventDefault();
+    };
+    panel.addEventListener('dragenter', enter);
+    panel.addEventListener('dragover', over);
+    panel.addEventListener('dragleave', leave);
+    panel.addEventListener('drop', drop);
+    return () => {
+      panel.removeEventListener('dragenter', enter);
+      panel.removeEventListener('dragover', over);
+      panel.removeEventListener('dragleave', leave);
+      panel.removeEventListener('drop', drop);
+      panel.classList.remove('file-drop');
+    };
   }, []);
 
   // Нативное поле окна S.L.V.S. (desk-app, `nativeComposer.ts`): текст набирается в виджете GTK поверх
@@ -131,7 +198,41 @@ export const Composer = memo(function Composer({
     scheduleFit();
   };
 
-  const canSend = (hasText || files.length > 0) && !disabled;
+  const focusField = () => {
+    if (native.current) native.current.focus();
+    else {
+      const el = area.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    }
+  };
+  // Правка последнего сообщения или возврат неотправленного: текст и вложения — в поле, фокус туда.
+  useEffect(() => {
+    if (!draft) return;
+    onDraftTaken?.();
+    setValue(draft.text);
+    setKept(draft.attachments);
+    setEditing(draft.replace ?? null);
+    focusField();
+  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Отменить правку: поле пустое, прежнее сообщение остаётся как было. */
+  const cancelEdit = () => {
+    setValue('');
+    setKept([]);
+    setEditing(null);
+  };
+  /** Стрелка вверх / Escape в поле; true — обработано здесь. */
+  const fieldKey = (key: 'Escape' | 'ArrowUp'): boolean => {
+    if (key === 'Escape') {
+      if (editingRef.current === null) return false;
+      cancelEdit();
+      return true;
+    }
+    if (editingRef.current !== null || filesRef.current.length || keptRef.current.length) return false;
+    return onEditLast?.() ?? false;
+  };
+
+  const canSend = (hasText || files.length > 0 || kept.length > 0) && !disabled;
   const [warnImages, setWarnImages] = useState(false);
   const hasImages = files.some((f) => f.file.type.startsWith('image/'));
   useEffect(() => {
@@ -139,13 +240,15 @@ export const Composer = memo(function Composer({
   }, [hasImages]);
   /** Отправка. `given` — текст, который нативное поле уже отдало по Enter (и само очистилось). */
   const submit = async (force = false, given?: string) => {
-    ownerInput.sent();
+    ownerTyping.sent();
     const field = native.current;
     const sending = filesRef.current;
+    const keep = keptRef.current;
+    const replace = editingRef.current ?? undefined;
     const back = (text: string) => {
       if (text && field) field.restore(text);
     };
-    if (given !== undefined ? disabled || (!given.trim() && !sending.length) : !canSend) {
+    if (given !== undefined ? disabled || (!given.trim() && !sending.length && !keep.length) : !canSend) {
       back(given ?? '');
       return;
     }
@@ -159,13 +262,17 @@ export const Composer = memo(function Composer({
     if (field) setHasText(false);
     else setValue('');
     setFiles([]);
+    setKept([]);
+    setEditing(null);
     // Состояние задачи сервер прикладывает сам — только когда оно изменилось с прошлого раза.
-    void onSend(value, hasTask, sending.map((f) => f.file)).then((ok) => {
+    void onSend(value, hasTask, sending.map((f) => f.file), { keep, replace }).then((ok) => {
       if (!ok) {
         // Не ушло — возвращаем текст и файлы, чтобы не потерять.
         if (field) field.restore(value);
         else if (!area.current?.value) setValue(value);
         setFiles((prev) => (prev.length ? prev : sending));
+        setKept((prev) => (prev.length ? prev : keep));
+        setEditing((prev) => prev ?? replace ?? null);
       } else {
         for (const f of sending) if (f.preview) URL.revokeObjectURL(f.preview);
       }
@@ -173,8 +280,8 @@ export const Composer = memo(function Composer({
   };
 
   // События нативного поля — через ref: обработчик видит текущие файлы, флаги и колбэки.
-  const nativeEvents = useRef({ submit, addFiles, onError });
-  nativeEvents.current = { submit, addFiles, onError };
+  const nativeEvents = useRef({ submit, addFiles, onError, fieldKey });
+  nativeEvents.current = { submit, addFiles, onError, fieldKey };
   useEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -198,6 +305,7 @@ export const Composer = memo(function Composer({
           .then((got) => add(got))
           .catch((e: unknown) => fail(`Не приложить: ${e instanceof Error ? e.message : String(e)}`));
       },
+      key: (key) => nativeEvents.current.fieldKey(key),
     }).then((f) => {
       if (!f) return;
       if (dead) {
@@ -205,6 +313,8 @@ export const Composer = memo(function Composer({
         return;
       }
       native.current = f;
+      // Текст, положенный до открытия нативного поля (правка, возврат неотправленного), — туда.
+      if (el.value) f.setText(el.value);
       el.value = '';
       el.style.height = '';
       setNativeOn(true);
@@ -221,28 +331,9 @@ export const Composer = memo(function Composer({
 
   return (
     <div
+      ref={root}
       className={`composer${dragging ? ' dragging' : ''}`}
-      onDragEnter={(e) => {
-        if (!isFileDrag(e.dataTransfer.types)) return;
-        e.preventDefault();
-        dragDepth.current++;
-        setDragging(true);
-      }}
-      onDragOver={(e) => {
-        if (isFileDrag(e.dataTransfer.types)) e.preventDefault();
-      }}
-      onDragLeave={() => {
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (!dragDepth.current) setDragging(false);
-      }}
-      onDrop={(e) => {
-        dragDepth.current = 0;
-        setDragging(false);
-        // Файлы или ссылки file:// (Dolphin в WebKitGTK отдаёт и так) — к сообщению.
-        if (handleDrop(e.dataTransfer, addFiles, onError)) e.preventDefault();
-      }}
     >
-      {dragging && <div className="composer-drop">Отпустите, чтобы приложить</div>}
       {actions.length > 0 && (
         <div className="qa-chips">
           {actions.map((a) => (
@@ -260,8 +351,47 @@ export const Composer = memo(function Composer({
           ))}
         </div>
       )}
-      {files.length > 0 && (
+      {editing !== null && (
+        <div className="composer-edit">
+          <Icon name="edit" />
+          <span>Правка последнего сообщения: отправка заменит его, ответ на него тоже уберётся</span>
+          <button
+            className="link-btn"
+            onClick={cancelEdit}
+            title="Отменить правку (Esc): сообщение останется как было"
+          >
+            отменить
+          </button>
+        </div>
+      )}
+      {files.length + kept.length > 0 && (
         <div className="attach-list">
+          {kept.map((a) => (
+            <div
+              key={a.url}
+              className={`attach-item${a.image ? ' image' : ''}`}
+              title={`${a.name} · из прежнего сообщения`}
+            >
+              {a.image ? (
+                <img
+                  src={a.url}
+                  alt={a.name}
+                />
+              ) : (
+                <span className="attach-name">
+                  <Icon name="clip" /> {a.name}
+                </span>
+              )}
+              <button
+                className="attach-remove"
+                onClick={() => setKept((prev) => prev.filter((x) => x.url !== a.url))}
+                title="Убрать"
+                aria-label={`Убрать ${a.name}`}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+          ))}
           {files.map((f) => (
             <div
               key={f.id}
@@ -364,6 +494,14 @@ export const Composer = memo(function Composer({
           onPaste={(e) => handlePaste(e, addFiles, onError)}
           onKeyDown={(e) => {
             noteTyping();
+            // Стрелка вверх в пустом поле — правка последнего сообщения (как история в терминале);
+            // Escape — отмена правки. В непустом поле стрелка двигает курсор, как обычно.
+            const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing;
+            if (plain && ((e.key === 'ArrowUp' && !e.currentTarget.value) || e.key === 'Escape') && fieldKey(e.key)) {
+              e.preventDefault();
+              e.stopPropagation();
+              return;
+            }
             // Enter — отправить, Shift+Enter — новая строка. На сенсорной клавиатуре Shift нет:
             // там Enter переносит строку, отправка — кнопкой.
             if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.nativeEvent.isComposing) return;

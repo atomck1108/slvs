@@ -13,6 +13,7 @@ export const GROUPS: GroupOption[] = [
   { value: 'claude/*', label: 'Подписка Claude — все модели', short: 'Claude (подписка)', sub: 'claude-* без префикса маршрута' },
   { value: 'bothub/*', label: 'BotHub — все модели', short: 'BotHub (все, платно)', sub: 'до 10 новейших; оплата по факту — эта позиция в цепочке и есть согласие' },
   { value: 'cursor/*', label: 'Cursor — все модели', short: 'Cursor (все)', sub: 'квота Cursor; 10 новейших, сначала того же семейства' },
+  { value: 'apikey-fan/*', label: 'APIKey Fan — все модели', short: 'APIKey Fan (ключ)', sub: 'apikey-fan/… — ключ API, не подписка; баланс ключа' },
   { value: '*', label: 'Другие провайдеры с ключами', short: 'Другие провайдеры', sub: 'GPT, Gemini и т. п. из CLIProxy' },
 ];
 
@@ -54,6 +55,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   claude: 'Claude (подписка)',
   cursor: 'Cursor',
   bothub: 'BotHub',
+  'apikey-fan': 'APIKey Fan',
   other: 'Другие',
 };
 

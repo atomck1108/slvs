@@ -201,7 +201,12 @@ pub fn parse_key_list(kind: &str, list: &'static str, v: &Value) -> Vec<KeyEntry
         .into_iter()
         .flatten()
         .enumerate()
-        .map(|(i, e)| key_entry(format!("key:{kind}:{i}"), kind, e, s(e, "base-url"), false, KeyAt::List { list, index: i }))
+        .map(|(i, e)| {
+            // Ключ с `prefix` (APIKeyFan внутри `claude-api-key`) — свой маршрут `<prefix>/…`, не
+            // учётка подписки: показываем под префиксом. Имя `key:<kind>:<i>` — адрес для правки.
+            let prefix = s(e, "prefix").map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+            key_entry(format!("key:{kind}:{i}"), prefix.as_deref().unwrap_or(kind), e, s(e, "base-url"), false, KeyAt::List { list, index: i })
+        })
         .collect()
 }
 
@@ -515,7 +520,9 @@ pub fn group_models(v: &Value) -> ModelGroups {
     let mut out = ModelGroups::default();
     for m in v.get("data").and_then(Value::as_array).into_iter().flatten() {
         let Some(id) = s(m, "id") else { continue };
-        let owner = s(m, "owned_by").unwrap_or_else(|| "другие".into());
+        // Модели маршрута с префиксом (`apikey-fan/claude-opus-5-5` отдаётся с `owned_by: claude`) —
+        // своя группа, а не строка внутри провайдера, у которого заведена учётка.
+        let owner = crate::models::route_of(&id).map(String::from).or_else(|| s(m, "owned_by")).unwrap_or_else(|| "другие".into());
         out.groups.entry(owner).or_default().push(id);
         out.total += 1;
     }
@@ -597,6 +604,16 @@ mod tests {
         let g = group_models(&json!({"data": [{"id": "b", "owned_by": "anthropic"}, {"id": "a", "owned_by": "anthropic"}, {"id": "c"}]}));
         assert_eq!(g.groups["anthropic"], vec!["a", "b"]);
         assert_eq!(g.total, 3);
+    }
+
+    /// Ключ с `prefix` внутри `claude-api-key` (APIKeyFan) — своя группа и в учётках, и в моделях.
+    #[test]
+    fn prefixed_key_is_its_own_group() {
+        let keys = parse_key_list("claude", "claude-api-key", &json!({"claude-api-key": [{"api-key": "sk-ant-1234567"}, {"api-key": "sk-fan-1234567", "prefix": "apikey-fan"}]}));
+        assert_eq!((keys[0].account.provider.as_str(), keys[1].account.provider.as_str()), ("claude", "apikey-fan"));
+        assert_eq!(keys[1].account.name, "key:claude:1");
+        let g = group_models(&json!({"data": [{"id": "claude-opus-5-5", "owned_by": "claude"}, {"id": "apikey-fan/claude-opus-5-5", "owned_by": "claude"}]}));
+        assert_eq!((g.groups["claude"].clone(), g.groups["apikey-fan"].clone()), (vec!["claude-opus-5-5".to_string()], vec!["apikey-fan/claude-opus-5-5".to_string()]));
     }
 
     #[test]

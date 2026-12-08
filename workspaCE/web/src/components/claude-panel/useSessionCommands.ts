@@ -2,7 +2,7 @@
 // очистка истории, починка куратора.
 import type { DeskContextValue } from '../../desk.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChatRemoval, PermissionAnswer, PermissionModeName, RouterDecision, SessionState } from '../../../../shared/types.ts';
+import type { ChatAttachment, ChatItem, ChatRemoval, PermissionAnswer, PermissionModeName, RouterDecision, SessionState } from '../../../../shared/types.ts';
 import { api, errorText } from '../../api.ts';
 import { openTaskChat } from '../../taskChat.ts';
 import { messageFiles, prepareAttachment } from '../Attachments.tsx';
@@ -12,6 +12,13 @@ import type { ChatDeleteRequest, useChatDelete } from '../ChatsManager.tsx';
 import type { ClearKind } from './chatRoles.ts';
 
 type Notify = DeskContextValue['notify'];
+
+/** Отправка из поля ввода: `keep` — вложения прежнего сообщения (уже на сервере), `replace` — правка:
+ *  текст сообщения, которое отправка заменяет. */
+export interface SendOptions {
+  keep?: ChatAttachment[];
+  replace?: string;
+}
 
 export function useSessionCommands(o: {
   projectId: string;
@@ -28,8 +35,12 @@ export function useSessionCommands(o: {
   sessionModel: string | null;
   reloadSessions: () => Promise<unknown>;
   notify: Notify;
+  /** Прежнее сообщение уже убрано, а исправленное не ушло: текст и вложения — обратно в поле. */
+  onDraft?: (text: string, attachments: ChatAttachment[]) => void;
 }) {
   const { projectId, taskKey, selected, setSelected, ended, curatorChat, mode, model, reloadSessions, notify } = o;
+  const onDraft = useRef(o.onDraft);
+  onDraft.current = o.onDraft;
   const [starting, setStarting] = useState(false);
   const openCurator = useCallback(async () => {
     const st = await api<SessionState>(`/api/p/${projectId}/board/curator`, { json: {} });
@@ -74,16 +85,57 @@ export function useSessionCommands(o: {
 
   // Сообщение ушло в закрытый чат куратора: сервер поднимает его — видно, что идёт.
   const [reviving, setReviving] = useState(false);
+  // Отправка или откат ещё в пути (ход на сервере начнётся чуть позже): править последнее сообщение рано.
+  const [inFlight, setInFlight] = useState(0);
+  const flight = (d: number) => setInFlight((n) => n + d);
+  // Убрать последнее сообщение владельца и ответ на него (`POST …/rewind`): сервер обрезает разговор и
+  // перезапускает сессию с `--resume` — чат переходит на новую. `expect` — текст сообщения в ленте.
+  const rewindTo = useCallback(
+    async (expect: string): Promise<string> => {
+      if (!selected) throw new Error('Чат не открыт');
+      const r = await api<{ id: string; removed: ChatItem }>(`/api/claude/sessions/${selected}/rewind`, { json: { text: expect } });
+      setSelected(r.id);
+      void reloadSessions();
+      return r.id;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selected, reloadSessions],
+  );
+  const rewind = useCallback(
+    async (expect: string): Promise<boolean> => {
+      flight(1);
+      try {
+        await rewindTo(expect);
+        notify('Сообщение удалено: модель его больше не увидит', 'ok');
+        return true;
+      } catch (e) {
+        notify(errorText(e), 'error');
+        return false;
+      } finally {
+        flight(-1);
+      }
+    },
+    [rewindTo, notify],
+  );
+
   const send = useCallback(
-    async (text: string, withContext: boolean, files: File[] = []): Promise<boolean> => {
+    async (text: string, withContext: boolean, files: File[] = [], opts: SendOptions = {}): Promise<boolean> => {
       // Чат куратора закрыт: сообщение уходит в его id, сервер поднимает куратора (`--resume` или
       // новый разговор с передачей дел) и отвечает, в какую сессию оно ушло.
       const toDeadCurator = curatorChat && ended && Boolean(selected);
+      const keep = opts.keep ?? [];
+      let replaced: string | null = null;
+      flight(1);
       try {
+        // Правка: прежнее сообщение (и ответ на него) убирается, исправленное уходит в перезапущенную сессию.
+        if (opts.replace !== undefined) replaced = await rewindTo(opts.replace);
         const attachments = await Promise.all(files.map(prepareAttachment));
         // Больше 10 файлов — пачками заранее, сообщение одно (`messageFiles`).
         const sentFiles = await messageFiles(projectId, attachments);
-        const id = selected && (!ended || toDeadCurator) ? selected : await start(undefined, text);
+        // Вложения прежнего сообщения уже на сервере — ссылками.
+        const uploaded = [...keep.map((a) => a.url), ...(sentFiles.uploaded ?? [])];
+        if (uploaded.length) sentFiles.uploaded = uploaded;
+        const id = replaced ?? (selected && (!ended || toDeadCurator) ? selected : await start(undefined, text));
         if (toDeadCurator) setReviving(true);
         let sent: Awaited<ReturnType<typeof sendClaudeMessage>>;
         try {
@@ -108,12 +160,20 @@ export function useSessionCommands(o: {
         if (sent.queued) notify(sent.text ?? 'Claude остановлен — сообщение в очереди', 'info');
         return true;
       } catch (e) {
+        if (replaced) {
+          // Чат уже на новой сессии (поле ввода — новое): текст и вложения возвращаем туда.
+          notify(`Прежнее сообщение убрано, а исправленное не ушло: ${errorText(e)}`, 'error');
+          onDraft.current?.(text, keep);
+          return true;
+        }
         notify(errorText(e), 'error');
         return false;
+      } finally {
+        flight(-1);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected, ended, start, notify, curatorChat, openCurator, reloadSessions],
+    [selected, ended, start, notify, curatorChat, openCurator, reloadSessions, rewindTo],
   );
 
   const answer = useCallback(
@@ -191,7 +251,7 @@ export function useSessionCommands(o: {
     }
   };
 
-  return { starting, openCurator, start, startRef, reviving, send, answer, closeSession, changeMode, changeModel, interrupt, notifyError, queueAction, openTask };
+  return { starting, openCurator, start, startRef, reviving, inFlight: inFlight > 0, send, rewind, answer, closeSession, changeMode, changeModel, interrupt, notifyError, queueAction, openTask };
 }
 
 /** «Очистить историю» и починка куратора: прежний разговор — в «Чаты проекта», на его месте новый. */

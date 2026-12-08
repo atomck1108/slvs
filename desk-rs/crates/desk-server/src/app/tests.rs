@@ -202,7 +202,7 @@ async fn models_route_lists_proxy_models_with_accounts() {
     assert_eq!(hits.load(Ordering::SeqCst), 1);
     get(format!("{base}/api/claude/models?fresh=1")).await;
     assert_eq!(hits.load(Ordering::SeqCst), 2);
-    // Мелкую быструю модель Cursor отбор прячет, `all=1` (выбор модели компаньона) — нет.
+    // Мелкую быструю модель Cursor отбор прячет, `all=1` (выбор быстрой модели) — нет.
     let all = get(format!("{base}/api/claude/models?project=mega&all=1")).await;
     let ids: Vec<&str> = all["models"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert!(ids.contains(&"cursor/gpt-5.4-mini-none"), "{ids:?}");

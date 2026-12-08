@@ -188,7 +188,6 @@ pub fn router(desk: AppState) -> Router {
         .merge(crate::board::permit_library::routes())
         .merge(crate::telegram::routes())
         .merge(crate::board::external::routes())
-        .merge(crate::companion::routes())
         .merge(crate::embed::routes())
         .fallback(frontend::frontend)
         .layer(axum::middleware::from_fn_with_state(desk.clone(), watch_request))

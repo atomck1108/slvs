@@ -1,3 +1,4 @@
+import { ext } from '../ext.ts';
 import { ChatsSettings } from './ChatsManager.tsx';
 import { useEffect, useState } from 'react';
 import type { SettingsInfo } from '../../../shared/types.ts';
@@ -6,8 +7,6 @@ import { useDesk } from '../desk.ts';
 import { CliproxySettings } from './CliproxySettings.tsx';
 import { ProjectForm } from './settings/ProjectForm.tsx';
 import { CostSettingsCard } from './CostSettings.tsx';
-import { CompanionMemory } from './CompanionMemory.tsx';
-import { CompanionCard } from './CompanionSettings.tsx';
 import { SelfProjectCard } from './SelfProject.tsx';
 import { TelegramSettings } from './TelegramSettings.tsx';
 import { ExternalAgentsCard } from './ExternalAgents.tsx';
@@ -53,6 +52,9 @@ export function SettingsView({
   const project = data?.projects.find((p) => p.id === projectId) ?? null;
   // Версия сборки из тегов vX.Y.Z (`/api/status` → `version`).
   const version = useDesk().status?.version;
+  // Разделы сборки (`ext.settingsSections`): читаются при рендере — см. `../ext.ts`.
+  const extSections = ext.settingsSections ?? [];
+  const extSection = extSections.find((s) => s.id === projectId);
 
   if (!data) {
     return <div className="page-loading">{info.error ?? 'Загружаю настройки…'}</div>;
@@ -144,6 +146,15 @@ export function SettingsView({
         >
           Вид
         </a>
+        {extSections.map((s) => (
+          <a
+            key={s.id}
+            href={`#/p/${s.id}/settings`}
+            className={projectId === s.id ? 'active' : ''}
+          >
+            {s.label}
+          </a>
+        ))}
         <a
           href="#/p/_chats/settings"
           className={projectId === '_chats' ? 'active' : ''}
@@ -151,17 +162,15 @@ export function SettingsView({
           Чаты
         </a>
       </nav>
-      {projectId === '_chats' ? (
+      {extSection ? (
+        <extSection.Page />
+      ) : projectId === '_chats' ? (
         <ChatsSettings projects={data.projects.map((p) => ({ id: p.id, name: p.name }))} />
       ) : projectId === '_look' ? (
-        <>
-          <ThemeCard
-            theme={theme}
-            onTheme={onTheme}
-          />
-          <CompanionCard />
-          <CompanionMemory />
-        </>
+        <ThemeCard
+          theme={theme}
+          onTheme={onTheme}
+        />
       ) : projectId === '_disk' ? (
         <DiskSettings eventTick={diskTick} />
       ) : projectId === '_telegram' ? (
@@ -198,7 +207,7 @@ export function SettingsView({
       ) : (
         <div className="banner">Нет проекта «{projectId}».</div>
       )}
-      {projectId !== '_cliproxy' && projectId !== '_setup' && projectId !== '_prices' && projectId !== '_telegram' && projectId !== '_agents' && projectId !== '_failover' && projectId !== '_disk' && projectId !== '_look' && (
+      {!extSection && projectId !== '_cliproxy' && projectId !== '_setup' && projectId !== '_prices' && projectId !== '_telegram' && projectId !== '_agents' && projectId !== '_failover' && projectId !== '_disk' && projectId !== '_look' && (
         <AppSettings
           app={data.app}
           onSaved={apply}

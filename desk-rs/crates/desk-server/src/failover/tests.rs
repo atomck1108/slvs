@@ -541,6 +541,18 @@ async fn owner_chain_with_bothub_needs_no_allow_paid() {
     }
 }
 
+/// Ключ APIKeyFan — свой маршрут: ни `*`, ни `claude/*` его не берут, явная `apikey-fan/*` —
+/// только его модели.
+#[test]
+fn apikey_fan_group_is_explicit_only() {
+    let models = vec![entry("claude-opus-5-5", true), entry("apikey-fan/claude-opus-5-5", true), entry("apikey-fan/claude-sonnet-5-5", true), entry("gpt-5", true)];
+    let fan = |e: &[String]| e.iter().filter(|m| m.starts_with("apikey-fan/")).count();
+    assert_eq!(fan(&expand(&["*".to_string()], None, &models)), 0);
+    assert_eq!(expand(&["claude/*".to_string()], None, &models), vec!["claude-opus-5-5"]);
+    let e = expand(&["apikey-fan/*".to_string()], None, &models);
+    assert_eq!((e.len(), fan(&e)), (2, 2), "{e:?}");
+}
+
 /// Хвост `*` после обоих провайдеров: без копий BotHub без префикса (`gpt-oss-120b` попадала
 /// первой — «120b» читалось как версия), модели без инструментов помечены и пропускаются.
 #[tokio::test]
@@ -550,7 +562,8 @@ async fn tail_skips_bothub_copies_and_models_without_tools() {
     models.push(entry("gpt-5", true));
     let e = expand(&["*".to_string()], None, &models);
     assert!(!e.iter().any(|m| m == "gpt-oss-120b" || m == "gpt-6.2-sol"), "{e:?}");
-    assert!(e.contains(&"apikey-fan/claude-sonnet-5-5".to_string()));
+    // Ключ APIKeyFan — свой маршрут: в хвост «другие провайдеры» он не попадает.
+    assert!(!e.iter().any(|m| m.starts_with("apikey-fan/")), "{e:?}");
     assert_eq!(generation("gpt-oss-120b"), Vec::<u32>::new());
     assert_eq!(generation("qwen3-235b-a22b-2507"), vec![3]);
     assert_eq!(generation("mixtral-8x7b-instruct"), Vec::<u32>::new());

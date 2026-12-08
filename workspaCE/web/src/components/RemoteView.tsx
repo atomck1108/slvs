@@ -425,7 +425,7 @@ function RenderModeCard({ remote }: { remote: boolean }) {
       </p>
       <p className="muted small">
         {r
-          ? `Сейчас: ${EFFECTIVE_TEXT[r.effective] ?? r.effective} (${r.reason})${r.set.length ? `, ${r.set.map(([k, x]) => `${k}=${x}`).join(' ')}` : ''}. Анимации: ${r.smooth ? 'плавные, на частоте экрана' : 'экономные (спиннеры шагами, аватар 30 кадров/с)'}.`
+          ? `Сейчас: ${EFFECTIVE_TEXT[r.effective] ?? r.effective} (${r.reason})${r.set.length ? `, ${r.set.map(([k, x]) => `${k}=${x}`).join(' ')}` : ''}. Анимации: ${r.smooth ? 'плавные, на частоте экрана' : 'экономные (спиннеры шагами)'}.`
           : remote
             ? 'Окно S.L.V.S. на ПК сейчас не запущено (или это не Linux).'
             : 'Действует только в окне S.L.V.S. на Linux; эта страница открыта не в нём.'}
