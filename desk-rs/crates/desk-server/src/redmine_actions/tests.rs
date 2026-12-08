@@ -22,8 +22,6 @@ struct St {
     modern: bool,
     status: i64,
     puts: Vec<Value>,
-    /// Тела `POST /issues.json`.
-    new_issues: Vec<Value>,
     /// Ключ пришёл неверный — 401.
     bad_key: bool,
     /// Приоритет задачи (id из PRIORITIES; 0 — «Нормальный»).
@@ -112,15 +110,6 @@ impl FakeRedmine {
                 }
                 StatusCode::NO_CONTENT.into_response()
             }
-            ("GET", "/projects.json") => axum::Json(json!({ "projects": [{ "id": 1, "name": "Acme", "identifier": "acme" }, { "id": 2, "name": "Мобайл", "identifier": "mobile" }] })).into_response(),
-            ("GET", "/trackers.json") => axum::Json(json!({ "trackers": [{ "id": 1, "name": "Баг" }, { "id": 2, "name": "Фича" }] })).into_response(),
-            ("POST", "/issues.json") => {
-                if body["issue"]["subject"].as_str().is_none_or(str::is_empty) {
-                    return (StatusCode::UNPROCESSABLE_ENTITY, axum::Json(json!({ "errors": ["Тема не может быть пустым"] }))).into_response();
-                }
-                s.new_issues.push(body.clone());
-                (StatusCode::CREATED, axum::Json(json!({ "issue": { "id": 5000 + s.new_issues.len() as i64 } }))).into_response()
-            }
             ("GET", "/enumerations/issue_priorities.json") => axum::Json(json!({ "issue_priorities": PRIORITIES.iter().map(|p| json!({ "id": p.0, "name": p.1, "is_default": p.0 == 3 })).collect::<Vec<_>>() })).into_response(),
             _ => StatusCode::NOT_FOUND.into_response(),
         }
@@ -175,11 +164,11 @@ async fn allowed_statuses_and_change_with_readable_errors() {
     assert_eq!(code, 400);
     assert!(v["error"].as_str().unwrap().contains("не разрешён") && v["error"].as_str().unwrap().contains("«На проверке»"), "{v}");
     assert!(f.0.lock().unwrap().puts.is_empty());
-    // Разрешённый — со комментарием.
-    let (code, v) = post(&web, &format!("/api/p/{PID}/redmine/issues/{ID}/status"), json!({ "statusId": 3, "notes": "Готово к проверке" })).await;
+    // Разрешённый.
+    let (code, v) = post(&web, &format!("/api/p/{PID}/redmine/issues/{ID}/status"), json!({ "statusId": 3 })).await;
     assert_eq!(code, 200, "{v}");
     assert_eq!(v["text"], format!("#{ID}: статус В работе → На проверке"));
-    assert_eq!(f.0.lock().unwrap().puts[0], json!({ "issue": { "status_id": 3, "notes": "Готово к проверке" } }));
+    assert_eq!(f.0.lock().unwrap().puts[0], json!({ "issue": { "status_id": 3 } }));
 
     // Старый Redmine: все статусы; недопустимый переход он молча не применяет — панель говорит прямо.
     let (f, base) = FakeRedmine::start(false).await;
@@ -232,7 +221,7 @@ async fn text_tools_make_cards_and_post_only_after_confirm() {
     assert_eq!(v["state"], "denied");
     assert!(f.0.lock().unwrap().puts.is_empty());
     // Ещё раз и «Подтвердить» — запись, карточка закрыта, журнал задачи и метрики.
-    tool(&e, Role::Curator, TOOL_STATUS, json!({ "issue": ID, "status": 3, "notes": "на ревью" })).await.unwrap();
+    tool(&e, Role::Curator, TOOL_STATUS, json!({ "issue": ID, "status": 3 })).await.unwrap();
     let card = d.approvals.pending().into_iter().find(|a| a.kind == ApprovalKind::Redmine).unwrap();
     let (code, v) = post(&web, &format!("/api/approvals/{}/decide", card.id), json!({ "decision": "allow" })).await;
     assert_eq!(code, 200, "{v}");
@@ -278,7 +267,7 @@ async fn key_never_in_responses_logs_or_files() {
     crate::board::engine::create_task(&d, PID, n).await.unwrap();
     let mut seen = String::new();
     seen.push_str(&get_json(&web, &format!("/api/p/{PID}/redmine/issues/{ID}/statuses")).await.1.to_string());
-    seen.push_str(&post(&web, &format!("/api/p/{PID}/redmine/issues/{ID}/status"), json!({ "statusId": 3, "notes": "c" })).await.1.to_string());
+    seen.push_str(&post(&web, &format!("/api/p/{PID}/redmine/issues/{ID}/status"), json!({ "statusId": 3 })).await.1.to_string());
     seen.push_str(&tool(&e, Role::Curator, TOOL_STATUS, json!({ "issue": ID, "status": "В работе" })).await.unwrap().to_string());
     seen.push_str(&get_json(&web, "/api/approvals").await.1.to_string());
     // Ключ отклонён: ошибка называет источник, но не значение.
@@ -318,7 +307,7 @@ async fn priority_change_from_dialog_and_text_card() {
     assert_eq!(v["text"], format!("#{ID}: статус В работе → На проверке, приоритет Высокий → Срочный"));
     assert_eq!(f.0.lock().unwrap().puts[1], json!({ "issue": { "status_id": 3, "priority_id": 5 } }));
     // Ничего не выбрано — 400; роль без права — ошибка словами, а не «готово».
-    let (code, _) = post(&web, &format!("/api/p/{PID}/redmine/issues/{ID}/status"), json!({ "notes": "x" })).await;
+    let (code, _) = post(&web, &format!("/api/p/{PID}/redmine/issues/{ID}/status"), json!({})).await;
     assert_eq!(code, 400);
     f.0.lock().unwrap().priority_locked = true;
     let (code, v) = post(&web, &format!("/api/p/{PID}/redmine/issues/{ID}/status"), json!({ "priorityId": 3 })).await;
@@ -335,58 +324,4 @@ async fn priority_change_from_dialog_and_text_card() {
     assert_eq!(f.0.lock().unwrap().priority, 4);
     let err = tool(&e, Role::Chat, TOOL_STATUS, json!({ "issue": ID, "priority": "Космический" })).await.unwrap_err().to_string();
     assert!(err.contains("Нет такого приоритета") && err.contains("«Срочный»"), "{err}");
-}
-
-/// Создание задачи: из текста — карточка, в Redmine ничего до «Подтвердить»; проект — по названию или по родителю.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn create_issue_card_then_confirm() {
-    let (f, base) = FakeRedmine::start(true).await;
-    let e = env(&base, json!({}));
-    let d = e.desk.clone();
-    let web = serve(&d).await;
-    assert!(crate::board::mcp::handle(&d, &Caller { project: PID.into(), role: Role::Curator, chat: None }, &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
-        .await
-        .unwrap()["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|t| t["name"] == TOOL_CREATE));
-    // Нужен проект или родитель; неизвестные проект, трекер и приоритет называют, что есть.
-    assert!(tool(&e, Role::Curator, TOOL_CREATE, json!({ "subject": "Кнопка" })).await.unwrap_err().to_string().contains("Нужен проект"));
-    assert!(tool(&e, Role::Curator, TOOL_CREATE, json!({ "subject": "Кнопка", "project": "Нет" })).await.unwrap_err().to_string().contains("«Мобайл»"));
-    assert!(tool(&e, Role::Curator, TOOL_CREATE, json!({ "subject": "Кнопка", "project": "acme", "tracker": "Эпик" })).await.unwrap_err().to_string().contains("«Фича»"));
-    assert!(tool(&e, Role::Curator, TOOL_CREATE, json!({ "subject": " ", "project": "acme" })).await.is_err());
-    let r = tool(&e, Role::Curator, TOOL_CREATE, json!({ "subject": "Кнопка оплаты", "description": "Сделать", "project": "мобайл", "tracker": "фича", "priority": "Высокий" })).await.unwrap();
-    assert_eq!(r["posted"], false);
-    assert!(f.0.lock().unwrap().new_issues.is_empty(), "текст сам не создаёт");
-    let card = d.approvals.pending().into_iter().find(|a| a.kind == ApprovalKind::Redmine).expect("карточка");
-    assert_eq!(card.summary, "Создать задачу в «Мобайл»: «Кнопка оплаты», трекер Фича, приоритет Высокий");
-    let (code, draft) = get_json(&web, &format!("/api/redmine/drafts/{}", card.id)).await;
-    assert_eq!((code, draft["action"]["kind"].as_str()), (200, Some("create")));
-    // «Подтвердить» — задача создана, второе нажатие ничего не делает.
-    let (code, v) = post(&web, &format!("/api/approvals/{}/decide", card.id), json!({ "decision": "allow" })).await;
-    assert_eq!((code, v["state"].as_str()), (200, Some("allowed")), "{v}");
-    {
-        let s = f.0.lock().unwrap();
-        assert_eq!(s.new_issues.len(), 1);
-        let i = &s.new_issues[0]["issue"];
-        assert_eq!((i["project_id"].as_i64(), i["tracker_id"].as_i64(), i["priority_id"].as_i64()), (Some(2), Some(2), Some(4)));
-        assert_eq!((i["subject"].as_str(), i["description"].as_str()), (Some("Кнопка оплаты"), Some("Сделать")));
-    }
-    post(&web, &format!("/api/approvals/{}/decide", card.id), json!({ "decision": "allow" })).await;
-    assert_eq!(f.0.lock().unwrap().new_issues.len(), 1);
-    // Подзадача: проект берётся у родителя; «Отмена» — ничего.
-    tool(&e, Role::Chat, TOOL_CREATE, json!({ "subject": "Подзадача", "parent": ID })).await.unwrap();
-    let card = d.approvals.pending().into_iter().find(|a| a.kind == ApprovalKind::Redmine).unwrap();
-    assert!(card.summary.contains("«Acme»") && card.summary.contains(&format!("подзадача #{ID}")), "{}", card.summary);
-    post(&web, &format!("/api/approvals/{}/decide", card.id), json!({ "decision": "deny" })).await;
-    assert_eq!(f.0.lock().unwrap().new_issues.len(), 1);
-    // «Изменить»: диалог создаёт сам с поправленной темой и закрывает карточку.
-    tool(&e, Role::Curator, TOOL_CREATE, json!({ "subject": "Черновик", "project": "acme" })).await.unwrap();
-    let card = d.approvals.pending().into_iter().find(|a| a.kind == ApprovalKind::Redmine).unwrap();
-    let (code, v) = post(&web, &format!("/api/p/{PID}/redmine/issues"), json!({ "projectId": 1, "subject": "Исправлено", "description": "", "draft": card.id })).await;
-    assert_eq!(code, 200, "{v}");
-    assert_eq!(v["id"], 5002);
-    assert!(d.approvals.pending().iter().all(|a| a.kind != ApprovalKind::Redmine));
-    assert_eq!(f.0.lock().unwrap().new_issues.last().unwrap()["issue"]["subject"], "Исправлено");
 }

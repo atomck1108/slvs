@@ -46,7 +46,7 @@ fn redmine_card_uses_push_buttons() {
         task_key: None,
         session_title: String::new(),
         tool_name: "Redmine".into(),
-        what: "Списать 2 ч на #123".into(),
+        what: "Сменить статус #123".into(),
         url: "#/tasks".into(),
         tag: "t".into(),
         model: None,
@@ -57,7 +57,7 @@ fn redmine_card_uses_push_buttons() {
     let mut a = Approval::from_request(&req, "Bothub".into());
     a.kind = ApprovalKind::Redmine;
     let r = render(&a, &[], &Picks::new(), false, DangerMode::Confirm, "", &[]);
-    assert!(r.text.contains("Списать 2 ч на #123"), "{}", r.text);
+    assert!(r.text.contains("Сменить статус #123"), "{}", r.text);
     let labels: Vec<&str> = r.rows[0].iter().map(|(l, _)| l.as_str()).collect();
     assert_eq!(labels, ["Подтвердить", "Отмена"]);
     assert_eq!(r.rows[0][0].1, Act::Decide("rm1".into(), "allow".into()));

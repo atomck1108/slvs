@@ -51,6 +51,8 @@ export interface Ext {
   redmineIssueMeta?: (issue: RedmineIssue) => ReactNode;
   /** Страница задачи Redmine: кнопки перед «Статус и приоритет». */
   RedmineActions?: ComponentType<{ project: string; issue: number; onDone?: () => void }>;
+  /** Диалог «Статус и приоритет»: свои поля; `onChange` — что добавить в тело запроса. */
+  RedmineStatusFields?: ComponentType<{ draft?: RedmineDraft | null; onChange: (fields: Record<string, unknown>) => void }>;
   /** Черновик карточки Redmine своего вида: диалог или null — не свой. */
   redmineDraftDialog?: (p: { draft: RedmineDraft; onClose: () => void; onDone?: () => void }) => ReactNode;
   /** Настройки проекта: карточки после бюджета. */

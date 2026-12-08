@@ -5,7 +5,7 @@ import { ext } from '../ext.ts';
 import { Icon } from './Icon.tsx';
 
 /**
- * «Сменить статус» и «Создать задачу» в Redmine (`desk-rs/.../redmine_actions.rs`). Пишет в Redmine
+ * «Сменить статус» (и приоритет) в Redmine (`desk-rs/.../redmine_actions.rs`). Пишет в Redmine
  * только кнопка владельца в диалоге. Куратор и чат готовят карточку «Подтвердить / Изменить / Отмена»;
  * «Изменить» открывает этот же диалог с подготовленным (`draft`), и запись закрывает карточку.
  */
@@ -37,14 +37,7 @@ export interface RedmineDraft {
   projectId: string;
   by: string;
   text: string;
-  action:
-    | { kind: 'status'; issue: number; statusId: number | null; priorityId?: number | null; from: string; to: string; notes: string | null }
-    | {
-        kind: 'create';
-        project: string;
-        tracker?: string | null;
-        issue: { projectId: number; subject: string; description: string; trackerId: number | null; priorityId: number | null; parentIssueId: number | null };
-      };
+  action: { kind: 'status'; issue: number; statusId: number | null; priorityId?: number | null; from: string; to: string };
 }
 
 function useModal(onClose: () => void) {
@@ -77,7 +70,8 @@ export function RedmineStatusDialog({
   const [status, setStatus] = useState<number | null>(pre?.statusId ?? null);
   // null — приоритет не менять.
   const [priority, setPriority] = useState<number | null>(pre?.priorityId ?? null);
-  const [notes, setNotes] = useState(pre?.notes ?? '');
+  // Поля сборки (ext.RedmineStatusFields) — в тело запроса.
+  const [extra, setExtra] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,7 +89,7 @@ export function RedmineStatusDialog({
     setError(null);
     try {
       const r = await api<{ text: string }>(`/api/p/${project}/redmine/issues/${issue}/status`, {
-        json: { statusId: status, priorityId: priorityChange, notes, draft: draft?.id ?? null },
+        json: { ...extra, statusId: status, priorityId: priorityChange, draft: draft?.id ?? null },
       });
       notify(`Redmine: ${r.text}`, 'ok');
       onDone?.();
@@ -171,14 +165,12 @@ export function RedmineStatusDialog({
         </label>
         {data?.prioritiesError && <p className="muted small">Список приоритетов не прочитался: {data.prioritiesError}</p>}
         {data && data.statuses.length === 0 && <p className="muted small">Из этого статуса переходов нет.</p>}
-        <label className="field">
-          <span>Комментарий (по желанию)</span>
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={3}
+        {ext.RedmineStatusFields && (
+          <ext.RedmineStatusFields
+            draft={draft}
+            onChange={setExtra}
           />
-        </label>
+        )}
         {error && <div className="banner error">{error}</div>}
         <div className="dialog-actions">
           <button
@@ -194,84 +186,6 @@ export function RedmineStatusDialog({
             disabled={busy || !canSave}
           >
             {busy ? 'Меняю…' : 'Сохранить'}
-          </button>
-        </div>
-      </form>
-    </dialog>
-  );
-}
-
-/** «Создать задачу»: тема и описание правятся, остальное (проект, трекер, приоритет, родитель) — как подготовил куратор или чат. */
-export function RedmineCreateDialog({ draft, onClose, onDone }: { draft: RedmineDraft; onClose: () => void; onDone?: () => void }) {
-  const { notify } = useDesk();
-  const { ref } = useModal(onClose);
-  const pre = draft.action.kind === 'create' ? draft.action : null;
-  const [subject, setSubject] = useState(pre?.issue.subject ?? '');
-  const [description, setDescription] = useState(pre?.issue.description ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!pre) return null;
-  const save = async () => {
-    if (!subject.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api<{ text: string }>(`/api/p/${draft.projectId}/redmine/issues`, { json: { ...pre.issue, subject, description, draft: draft.id } });
-      notify(`Redmine: ${r.text}`, 'ok');
-      onDone?.();
-      ref.current?.close();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <dialog
-      ref={ref}
-      className="dialog redmine-dialog"
-      onClose={onClose}
-    >
-      <form
-        method="dialog"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <h2>Создать задачу в Redmine</h2>
-        <p className="muted small">Подготовил {draft.by}: {draft.text}</p>
-        <label className="field">
-          <span>Тема</span>
-          <input
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            maxLength={255}
-          />
-        </label>
-        <label className="field">
-          <span>Описание</span>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={8}
-          />
-        </label>
-        {error && <div className="banner error">{error}</div>}
-        <div className="dialog-actions">
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => ref.current?.close()}
-          >
-            Отмена
-          </button>
-          <button
-            type="submit"
-            className="btn primary"
-            disabled={busy || !subject.trim()}
-          >
-            {busy ? 'Создаю…' : 'Создать'}
           </button>
         </div>
       </form>
@@ -295,7 +209,6 @@ export function RedmineDraftDialog({ draftId, onClose, onDone }: { draftId: stri
   if (!draft) return null;
   const own = ext.redmineDraftDialog?.({ draft, onClose, onDone });
   if (own) return own;
-  if (draft.action.kind === 'create') return <RedmineCreateDialog draft={draft} onClose={onClose} onDone={onDone} />;
   return (
     <RedmineStatusDialog
       project={draft.projectId}

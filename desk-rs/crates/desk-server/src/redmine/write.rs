@@ -1,4 +1,4 @@
-//! Запись в Redmine — только явные действия владельца: смена статуса задачи и создание задачи. Ничего автоматического: панель пишет сюда только по кнопке владельца или по
+//! Запись в Redmine — только явные действия владельца: смена статуса и приоритета задачи. Ничего автоматического: панель пишет сюда только по кнопке владельца или по
 //! его «Подтвердить» на карточке, которую подготовил куратор или чат (`redmine_actions.rs`).
 //!
 //! Ошибки Redmine (422) отдаются как есть, его же словами: они называют недостающие поля. Ключ
@@ -37,56 +37,6 @@ pub struct Priority {
     pub is_default: bool,
 }
 
-/// Проект Redmine (`/projects.json`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RedmineProject {
-    pub id: i64,
-    pub name: String,
-    #[serde(default)]
-    pub identifier: String,
-}
-
-/// Трекер задач (`/trackers.json`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Tracker {
-    pub id: i64,
-    pub name: String,
-}
-
-/// Новая задача (`POST /issues.json`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NewIssue {
-    pub project_id: i64,
-    pub subject: String,
-    #[serde(default)]
-    pub description: String,
-    pub tracker_id: Option<i64>,
-    pub priority_id: Option<i64>,
-    pub parent_issue_id: Option<i64>,
-    /// Поля задачи сборки владельца ([`crate::ext::NewIssueExt`]).
-    #[serde(flatten)]
-    pub ext: crate::ext::NewIssueExt,
-}
-
-impl NewIssue {
-    pub fn payload(&self) -> Value {
-        let mut i = json!({ "project_id": self.project_id, "subject": self.subject });
-        if !self.description.trim().is_empty() {
-            i["description"] = json!(self.description);
-        }
-        for (k, v) in [("tracker_id", self.tracker_id), ("priority_id", self.priority_id), ("parent_issue_id", self.parent_issue_id)] {
-            if let Some(v) = v {
-                i[k] = json!(v);
-            }
-        }
-        crate::ext::new_issue_payload(&self.ext, &mut i);
-        json!({ "issue": i })
-    }
-}
-
 #[derive(Deserialize)]
 struct RawStatus {
     id: i64,
@@ -101,7 +51,7 @@ impl From<RawStatus> for IssueStatus {
     }
 }
 
-/// Ошибки Redmine из тела 422: `{"errors": ["Комментарий не может быть пустым", …]}`.
+/// Ошибки Redmine из тела 422: `{"errors": ["Статус не может быть пустым", …]}`.
 pub fn redmine_errors(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
     let list: Vec<String> = match &v["errors"] {
@@ -182,7 +132,7 @@ impl Redmine {
         Ok(r.issue_priorities)
     }
 
-    /// Сменить статус и/или приоритет (и, по желанию, комментарий) одним PUT. Старый Redmine
+    /// Сменить статус и/или приоритет одним PUT. Старый Redmine
     /// молча оставляет статус при недопустимом переходе — поэтому задача перечитывается:
     /// не сменилось — ошибка словами. Возвращает (было, стало).
     pub async fn update_issue(&self, id: i64, status_id: Option<i64>, priority_id: Option<i64>, notes: Option<&str>) -> anyhow::Result<(AllowedStatuses, AllowedStatuses)> {
@@ -240,40 +190,6 @@ impl Redmine {
     pub async fn set_status(&self, id: i64, status_id: i64, notes: Option<&str>) -> anyhow::Result<(IssueStatus, IssueStatus)> {
         let (b, a) = self.update_issue(id, Some(status_id), None, notes).await?;
         Ok((b.current, a.current))
-    }
-
-    /// Проекты Redmine, видимые ключу.
-    pub async fn projects(&self) -> anyhow::Result<Vec<RedmineProject>> {
-        #[derive(Deserialize)]
-        struct R {
-            projects: Vec<RedmineProject>,
-        }
-        let r: R = self.req().await.get("/projects.json", &[("limit", "100".into())]).await?;
-        Ok(r.projects)
-    }
-
-    /// Трекеры задач.
-    pub async fn trackers(&self) -> anyhow::Result<Vec<Tracker>> {
-        #[derive(Deserialize)]
-        struct R {
-            trackers: Vec<Tracker>,
-        }
-        let r: R = self.req().await.get("/trackers.json", &[]).await?;
-        Ok(r.trackers)
-    }
-
-    /// Числовой id проекта, в котором лежит задача.
-    pub async fn issue_project(&self, id: i64) -> anyhow::Result<i64> {
-        let v: Value = self.req().await.get(&format!("/issues/{id}.json"), &[]).await?;
-        v["issue"]["project"]["id"].as_i64().ok_or_else(|| anyhow::anyhow!("Redmine не назвал проект задачи #{id}"))
-    }
-
-    /// Создать задачу; её номер. Ответ без номера — ошибка словами (не создавать повторно вслепую).
-    pub async fn create_issue(&self, n: &NewIssue) -> anyhow::Result<i64> {
-        let req = self.req().await;
-        let v = req.send(reqwest::Method::POST, "/issues.json", &n.payload()).await?;
-        self.clear_cache();
-        v["issue"]["id"].as_i64().ok_or_else(|| anyhow::anyhow!("Redmine ответил «принято», но номер новой задачи не вернул. Проверьте проект в Redmine, прежде чем создавать ещё раз, — иначе задача задвоится."))
     }
 }
 

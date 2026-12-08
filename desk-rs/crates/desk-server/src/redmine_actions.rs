@@ -1,8 +1,8 @@
-//! «Сменить статус» и «Создать задачу» в Redmine — только явным действием владельца.
+//! «Сменить статус» (и приоритет) в Redmine — только явным действием владельца.
 //!
 //! - Кнопки панели (страница задач Redmine, страница задачи доски) пишут сразу: нажал владелец.
-//! - Текст (куратор и чат проекта, инструменты `redmine_set_status` и `redmine_create_issue` через
-//!   `board/actions.rs`) сам ничего не пишет: готовит карточку владельцу в «Ждут решения»
+//! - Текст (куратор и чат проекта, инструмент `redmine_set_status` и инструменты сборки
+//!   [`crate::ext::TOOLS`] через `board/actions.rs`) сам ничего не пишет: готовит карточку владельцу в «Ждут решения»
 //!   («Сменить #12351: статус В работе → На проверке — Подтвердить / Отмена»). В Redmine уходит
 //!   только по «Подтвердить» или из диалога после «Изменить».
 //!
@@ -23,13 +23,11 @@ use serde_json::{json, Value};
 use crate::app::{ApiError, AppState};
 use crate::approvals::{Approval, ApprovalKind, ApprovalState, Claim, DecideReply};
 use crate::board::store::Task;
-use crate::redmine::Redmine;
 use crate::Desk;
 
 /// Инструменты текста (куратор и чат проекта).
 pub const TOOL_STATUS: &str = "redmine_set_status";
-pub const TOOL_CREATE: &str = "redmine_create_issue";
-pub const TOOLS: [&str; 2] = [TOOL_STATUS, TOOL_CREATE];
+pub const TOOLS: [&str; 1] = [TOOL_STATUS];
 
 pub(crate) fn issue_arg(v: Option<&Value>) -> anyhow::Result<i64> {
     match v {
@@ -95,7 +93,7 @@ pub fn linked_tasks(desk: &Desk, pid: &str, issue: i64) -> Vec<(String, Task)> {
 }
 
 /// Запись в Redmine — в журнал задач доски (`redmine`) и в метрики.
-fn record(desk: &Desk, pid: &str, issue: i64, action: &str, text: &str) {
+pub(crate) fn record(desk: &Desk, pid: &str, issue: i64, action: &str, text: &str) {
     tracing::info!("redmine {pid}: {text}");
     for (p, t) in linked_tasks(desk, pid, issue) {
         desk.board.log(&p, &t.id, "redmine", text);
@@ -125,8 +123,6 @@ pub enum DraftAction {
         priority_to: Option<String>,
         notes: Option<String>,
     },
-    #[serde(rename_all = "camelCase")]
-    Create { issue: crate::redmine::write::NewIssue, project: String, tracker: Option<String> },
     /// Действия сборки владельца ([`crate::ext::DraftExt`]).
     #[serde(untagged)]
     Ext(crate::ext::DraftExt),
@@ -199,7 +195,7 @@ pub(crate) fn add_card(desk: &Arc<Desk>, pid: &str, issue: i64, by: &str, action
 }
 
 /// Найти по id или названию (без учёта регистра).
-fn pick<'a, T>(list: &'a [T], want: &Value, id: impl Fn(&T) -> i64, name: impl Fn(&T) -> &str) -> Option<&'a T> {
+pub(crate) fn pick<'a, T>(list: &'a [T], want: &Value, id: impl Fn(&T) -> i64, name: impl Fn(&T) -> &str) -> Option<&'a T> {
     match want {
         Value::Number(n) => list.iter().find(|x| Some(id(x)) == n.as_i64()),
         Value::String(s) => {
@@ -233,7 +229,7 @@ pub async fn prepare_status(desk: &Arc<Desk>, pid: &str, a: &Value, by: &str) ->
         }
         None => None,
     };
-    let notes = a.get("notes").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let notes = crate::ext::status_notes(a);
     let cur_prio = allowed.priority.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| "—".into());
     let mut what = Vec::new();
     if let Some(t) = &target {
@@ -257,95 +253,6 @@ pub async fn prepare_status(desk: &Arc<Desk>, pid: &str, a: &Value, by: &str) ->
     Ok(json!({ "ok": true, "card": card, "posted": false, "text": format!("Владельцу ушла карточка «{text} — Подтвердить / Отмена». В Redmine ничего не меняется, пока он не подтвердит.") }))
 }
 
-/// Разобрать аргументы новой задачи: проект (имя, идентификатор, id или проект родителя), трекер, приоритет.
-async fn build_new(r: &Redmine, a: &Value) -> anyhow::Result<(crate::redmine::write::NewIssue, String, Option<String>, Option<String>)> {
-    use crate::redmine::write::NewIssue;
-    let subject = a.get("subject").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("Нужна тема задачи (subject)"))?;
-    if subject.chars().count() > 255 {
-        bail!("Тема длиннее 255 знаков — Redmine её не примет");
-    }
-    let nonempty = |k: &str| a.get(k).filter(|v| !v.is_null() && v.as_str().map(str::trim) != Some(""));
-    let parent = match nonempty("parent").or(nonempty("parentIssue")) {
-        Some(v) => Some(issue_arg(Some(v))?),
-        None => None,
-    };
-    let projects = r.projects().await?;
-    let (project_id, project_name) = match nonempty("project") {
-        Some(w) => {
-            let s = w.as_str().map(|s| s.trim().to_lowercase()).unwrap_or_else(|| w.to_string());
-            let p = projects.iter().find(|p| p.name.to_lowercase() == s || p.identifier.to_lowercase() == s || s.parse::<i64>().ok() == Some(p.id));
-            let p = p.ok_or_else(|| anyhow!("Нет такого проекта Redmine; есть: {}", projects.iter().take(20).map(|p| format!("«{}»", p.name)).collect::<Vec<_>>().join(", ")))?;
-            (p.id, p.name.clone())
-        }
-        None => match parent {
-            Some(pa) => {
-                let id = r.issue_project(pa).await?;
-                (id, projects.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_else(|| format!("проект {id}")))
-            }
-            None => bail!("Нужен проект Redmine (project: название или идентификатор) или родительская задача (parent); есть: {}", projects.iter().take(20).map(|p| format!("«{}»", p.name)).collect::<Vec<_>>().join(", ")),
-        },
-    };
-    let tracker = match nonempty("tracker") {
-        Some(w) => {
-            let list = r.trackers().await?;
-            Some(pick(&list, w, |t| t.id, |t| &t.name).cloned().ok_or_else(|| anyhow!("Нет такого трекера; есть: {}", list.iter().map(|t| format!("«{}»", t.name)).collect::<Vec<_>>().join(", ")))?)
-        }
-        None => None,
-    };
-    let prio = match nonempty("priority") {
-        Some(w) => {
-            let list = r.priorities().await?;
-            Some(pick(&list, w, |p| p.id, |p| &p.name).cloned().ok_or_else(|| anyhow!("Нет такого приоритета; есть: {}", list.iter().map(|p| format!("«{}»", p.name)).collect::<Vec<_>>().join(", ")))?)
-        }
-        None => None,
-    };
-    let n = NewIssue {
-        project_id,
-        subject: subject.to_string(),
-        description: a.get("description").and_then(Value::as_str).map(str::trim).unwrap_or("").to_string(),
-        tracker_id: tracker.as_ref().map(|t| t.id),
-        priority_id: prio.as_ref().map(|p| p.id),
-        parent_issue_id: parent,
-        ext: crate::ext::new_issue_ext(a)?,
-    };
-    Ok((n, project_name, tracker.map(|t| t.name), prio.map(|p| p.name)))
-}
-
-/// Создать задачу в Redmine (владелец нажал «Подтвердить» или создаёт сам); номер и ссылка в ответе.
-pub async fn create_issue(desk: &Desk, pid: &str, n: &crate::redmine::write::NewIssue, by: &str) -> anyhow::Result<Value> {
-    let r = redmine_of(desk, pid)?;
-    let id = r.create_issue(n).await?;
-    let url = format!("{}/issues/{id}", r.settings().await.url.trim_end_matches('/'));
-    let what = format!("создана задача #{id} «{}»", crate::board::store::clip(&n.subject, 120));
-    record(desk, pid, id, "create", &format!("{what} — {}", who_label(by)));
-    Ok(json!({ "ok": true, "id": id, "url": url, "text": format!("{what}: {url}") }))
-}
-
-/// Владелец создаёт сам (кнопка, его же запрос): без карточки.
-pub async fn create_now(desk: &Desk, pid: &str, a: &Value, by: &str) -> anyhow::Result<Value> {
-    let r = redmine_of(desk, pid)?;
-    let (n, ..) = build_new(&r, a).await?;
-    create_issue(desk, pid, &n, by).await
-}
-
-/// Текст: подготовить создание задачи (проверки — сразу, запись — после «Подтвердить»).
-pub async fn prepare_create(desk: &Arc<Desk>, pid: &str, a: &Value, by: &str) -> anyhow::Result<Value> {
-    let r = redmine_of(desk, pid)?;
-    let (n, project, tracker, prio) = build_new(&r, a).await?;
-    let mut text = format!("Создать задачу в «{project}»: «{}»", crate::board::store::clip(&n.subject, 200));
-    if let Some(t) = &tracker {
-        text.push_str(&format!(", трекер {t}"));
-    }
-    if let Some(p) = &prio {
-        text.push_str(&format!(", приоритет {p}"));
-    }
-    if let Some(pa) = n.parent_issue_id {
-        text.push_str(&format!(", подзадача #{pa}"));
-    }
-    let card = add_card(desk, pid, n.parent_issue_id.unwrap_or(0), by, DraftAction::Create { issue: n, project, tracker }, text.clone());
-    Ok(json!({ "ok": true, "card": card, "posted": false, "text": format!("Владельцу ушла карточка «{text} — Подтвердить / Отмена». В Redmine ничего не создано, пока он не подтвердит.") }))
-}
-
 /// Ответ на карточку: allow — записать как подготовлено, deny — отменить.
 pub async fn decide_card(desk: &Arc<Desk>, card: &str, allow: bool, by: &str) -> Option<DecideReply> {
     let a = desk.approvals.get(card)?;
@@ -364,7 +271,6 @@ pub async fn decide_card(desk: &Arc<Desk>, card: &str, allow: bool, by: &str) ->
     }
     let r = match d.action.clone() {
         DraftAction::Status { issue, status_id, priority_id, notes, .. } => set_status(desk, &d.project_id, issue, status_id, priority_id, notes.as_deref(), "card").await,
-        DraftAction::Create { issue, .. } => create_issue(desk, &d.project_id, &issue, "card").await,
         DraftAction::Ext(e) => crate::ext::decide_draft(desk, &d.project_id, e).await,
     };
     match r {
@@ -405,21 +311,8 @@ pub fn tools() -> Vec<Value> {
             "inputSchema": { "type": "object", "properties": {
                 "issue": { "type": "integer", "description": "Redmine issue number" },
                 "status": { "type": "string", "description": "new status: name («На проверке») or id" },
-                "priority": { "type": "string", "description": "new priority: name («Высокий») or id" },
-                "notes": { "type": "string", "description": "comment on the change (optional)" }
+                "priority": { "type": "string", "description": "new priority: name («Высокий») or id" }
             }, "required": ["issue"] }
-        }),
-        json!({
-            "name": TOOL_CREATE,
-            "description": "Prepare a new Redmine issue (does not create it): the owner gets a card «Создать задачу в «Проект»: «тема» — Подтвердить / Отмена». subject — issue title (required, in Russian); project — Redmine project name or identifier, or parent — parent issue number (then the issue goes to the parent's project and becomes its subtask); one of the two is required. description, tracker («Фича») and priority («Высокий») are optional.",
-            "inputSchema": { "type": "object", "properties": {
-                "subject": { "type": "string", "description": "issue title" },
-                "description": { "type": "string", "description": "issue description (optional)" },
-                "project": { "type": "string", "description": "Redmine project: name, identifier or id" },
-                "parent": { "type": "integer", "description": "parent issue number (makes a subtask in its project)" },
-                "tracker": { "type": "string", "description": "tracker: name or id (optional, the project default otherwise)" },
-                "priority": { "type": "string", "description": "priority: name or id (optional)" }
-            }, "required": ["subject"] }
         }),
     ];
     crate::ext::redmine_tools(&mut list);
@@ -432,7 +325,7 @@ pub fn is_tool(name: &str) -> bool {
 
 // ---------- HTTP ----------
 
-fn bad(e: anyhow::Error) -> ApiError {
+pub(crate) fn bad(e: anyhow::Error) -> ApiError {
     let text = format!("{e:#}");
     let code = if text.contains("Redmine выключен") { 404 } else if text.contains("не ответил") || text.contains("Нет связи") { 502 } else { 400 };
     ApiError::new(code, text)
@@ -460,7 +353,7 @@ async fn route_statuses(State(desk): State<AppState>, UrlPath((pid, id)): UrlPat
     Ok(Json(v).into_response())
 }
 
-/// `POST /api/p/:pid/redmine/issues/:id/status {statusId?, priorityId?, notes, draft?}` — кнопка владельца.
+/// `POST /api/p/:pid/redmine/issues/:id/status {statusId?, priorityId?, draft?}` — кнопка владельца.
 async fn route_status(State(desk): State<AppState>, UrlPath((pid, id)): UrlPath<(String, i64)>, bytes: Bytes) -> Result<Response, ApiError> {
     let v = body(&bytes)?;
     let status = v.get("statusId").and_then(Value::as_i64);
@@ -468,21 +361,8 @@ async fn route_status(State(desk): State<AppState>, UrlPath((pid, id)): UrlPath<
     if status.is_none() && priority.is_none() {
         return Err(ApiError::new(400, "Нужен statusId или priorityId"));
     }
-    let notes = v.get("notes").and_then(Value::as_str);
-    let r = set_status(&desk, &pid, id, status, priority, notes, "ui").await.map_err(bad)?;
-    close_card(&desk, v.get("draft").and_then(Value::as_str), "ui");
-    Ok(Json(r).into_response())
-}
-
-/// `POST /api/p/:pid/redmine/issues {projectId, subject, description, trackerId?, priorityId?, parentIssueId?, draft?}` — «Изменить» у карточки.
-async fn route_create(State(desk): State<AppState>, UrlPath(pid): UrlPath<String>, bytes: Bytes) -> Result<Response, ApiError> {
-    let v = body(&bytes)?;
-    let mut n: crate::redmine::write::NewIssue = serde_json::from_value(v.clone()).map_err(|e| ApiError::new(400, format!("Тело запроса: {e}")))?;
-    n.subject = n.subject.trim().to_string();
-    if n.subject.is_empty() {
-        return Err(ApiError::new(400, "Нужна тема задачи"));
-    }
-    let r = create_issue(&desk, &pid, &n, "ui").await.map_err(bad)?;
+    let notes = crate::ext::status_notes(&v);
+    let r = set_status(&desk, &pid, id, status, priority, notes.as_deref(), "ui").await.map_err(bad)?;
     close_card(&desk, v.get("draft").and_then(Value::as_str), "ui");
     Ok(Json(r).into_response())
 }
@@ -494,7 +374,6 @@ async fn route_draft(UrlPath(id): UrlPath<String>) -> Result<Response, ApiError>
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/p/{pid}/redmine/issues", post(route_create))
         .route("/api/p/{pid}/redmine/issues/{id}/statuses", get(route_statuses))
         .route("/api/p/{pid}/redmine/issues/{id}/status", post(route_status))
         .route("/api/redmine/drafts/{id}", get(route_draft))

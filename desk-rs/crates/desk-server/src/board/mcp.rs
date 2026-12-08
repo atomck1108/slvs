@@ -305,13 +305,12 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
     if name == crate::redmine_brief::TOOL_NAME && crate::redmine_brief::enabled(desk, pid) {
         return crate::redmine_brief::call(desk, pid, a).await;
     }
-    // Статус и новые задачи Redmine: из текста — только карточка владельцу (`actions.rs`).
+    // Статус задачи Redmine и инструменты сборки: из текста — только карточка владельцу (`actions.rs`).
     if crate::redmine_actions::is_tool(name) || crate::ext::TOOLS.contains(&name) {
         if !matches!(caller.role, Role::Curator | Role::Chat) || !crate::redmine_brief::enabled(desk, pid) {
             bail!("Инструмент {name} недоступен этой сессии");
         }
         return match name {
-            crate::redmine_actions::TOOL_CREATE => actions::redmine_create_issue(desk, pid, a, who(caller)).await,
             crate::redmine_actions::TOOL_STATUS => actions::redmine_set_status(desk, pid, a, who(caller)).await,
             _ => crate::ext::redmine_tool(desk, pid, name, a, who(caller)).await,
         };

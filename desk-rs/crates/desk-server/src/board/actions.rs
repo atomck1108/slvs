@@ -41,7 +41,7 @@ pub enum Who {
 }
 
 impl Who {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Who::Owner => "владелец",
             Who::Curator => "куратор",
@@ -198,17 +198,9 @@ pub async fn redmine_set_status(desk: &Arc<Desk>, pid: &str, a: &Value, who: Who
         if status.is_none() && priority.is_none() {
             anyhow::bail!("Нужен statusId или priorityId");
         }
-        return crate::redmine_actions::set_status(desk, pid, issue, status, priority, a.get("notes").and_then(Value::as_str), "ui").await;
+        return crate::redmine_actions::set_status(desk, pid, issue, status, priority, crate::ext::status_notes(a).as_deref(), "ui").await;
     }
     crate::redmine_actions::prepare_status(desk, pid, a, who.label()).await
-}
-
-/// Создать задачу в Redmine: владелец — сам, куратор и чат — карточкой владельцу.
-pub async fn redmine_create_issue(desk: &Arc<Desk>, pid: &str, a: &Value, who: Who) -> anyhow::Result<Value> {
-    if who == Who::Owner {
-        return crate::redmine_actions::create_now(desk, pid, a, "ui").await;
-    }
-    crate::redmine_actions::prepare_create(desk, pid, a, who.label()).await
 }
 
 /// PR задачи (push ветки и PR/MR). Публикация — решение владельца: куратору и чату — карточка ему.

@@ -511,117 +511,21 @@
   border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.2));
 }
 
-/* ---------- Redmine: «Сменить статус» и «Создать задачу» (RedmineDialogs.tsx) ---------- */
+/* ---------- Redmine: «Статус и приоритет» (RedmineDialogs.tsx) ---------- */
 .dialog.redmine-dialog {
   width: min(640px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   overflow-y: auto;
 }
 
-.redmine-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 12px;
-}
-
-.redmine-grid .field input,
-.redmine-grid .field select,
 .redmine-dialog textarea {
   width: 100%;
   min-width: 0;
 }
 
-.redmine-info {
-  margin-top: 6px;
-}
-
-.redmine-warn {
-  color: var(--warn-text);
-}
-
-.redmine-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.redmine-summary input[type='date'] {
-  width: auto;
-}
-
-.redmine-facts {
-  margin-top: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.redmine-facts ul {
-  margin: 4px 0;
-  padding-left: 18px;
-}
-
-.redmine-range {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.redmine-range input {
-  width: 64px;
-}
-
 .approval-error {
   margin-top: 6px;
   color: var(--err-text);
-}
-
-.estimate-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  margin: 4px 0 8px;
-}
-
-.estimate-input {
-  width: 72px;
-}
-
-.estimate-check {
-  flex-basis: 100%;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--ok-soft);
-  color: var(--ok-text);
-}
-
-.estimate-check.buffer,
-.estimate-check.no_hours {
-  background: var(--warn-soft);
-  color: var(--warn-text);
-}
-
-.estimate-check.over {
-  background: var(--err-soft);
-  color: var(--err-text);
-}
-
-.step-hours {
-  margin-left: 6px;
-  padding: 0 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-@media (max-width: 560px) {
-  .redmine-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .redmine-dialog .field select,

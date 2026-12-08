@@ -122,21 +122,16 @@ pub fn time_line(_issue: &RedmineIssue) -> Option<String> {
     None
 }
 
-/// Поля новой задачи Redmine.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct NewIssueExt {}
-
-pub fn new_issue_ext(_a: &Value) -> anyhow::Result<NewIssueExt> {
-    Ok(NewIssueExt::default())
+/// Пояснение владельца к смене статуса задачи Redmine (аргументы инструмента или тело запроса).
+pub fn status_notes(_a: &Value) -> Option<String> {
+    None
 }
-
-pub fn new_issue_payload(_ext: &NewIssueExt, _issue: &mut Value) {}
 
 /// Поля записи метрик о действии в Redmine.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RedmineEvExt {}
 
-/// Карточки владельцу сверх статуса и новой задачи.
+/// Карточки владельцу сверх смены статуса.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum DraftExt {}
 
