@@ -317,3 +317,38 @@ fn pkg_cache_env_respects_owner() {
     assert!(pkg_cache_env(r.path(), &|_| None, &|_| None).0.is_empty());
 }
 
+#[tokio::test]
+async fn worktree_setup_brings_ignored_files_and_installs_on_lock_change() {
+    let entry = json!({ "worktreeSetup": {
+        "copy": ["never.yml"],
+        "repos": { "server": {
+            "copy": ["config/config.yml", "../x", "notes.txt"], "link": [".env"],
+            "install": [{ "lock": "bun.lock", "run": "echo run >> installs.log" }]
+        } }
+    } });
+    let s = WorktreeSetup::from_entry(&entry, "server");
+    assert_eq!(s.link, vec![".env"]);
+    assert_eq!(WorktreeSetup::from_entry(&entry, "client").copy, vec!["never.yml"], "у другого репозитория — общее");
+    let r = repo_with(&[(".gitignore", "config/config.yml\n.env\ninstalls.log\nnode_modules\n"), ("tracked.txt", "t"), ("bun.lock", "v1")]);
+    std::fs::create_dir_all(r.path().join("config")).unwrap();
+    std::fs::write(r.path().join("config/config.yml"), "db: x").unwrap();
+    std::fs::write(r.path().join(".env"), "A=1").unwrap();
+    std::fs::write(r.path().join("notes.txt"), "n").unwrap();
+    std::fs::create_dir_all(r.path().join("node_modules")).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let wt = out.path().join("wt");
+    git(r.path(), &["worktree", "add", "-q", "-b", "task/1-a", &wt.to_string_lossy(), "main"]);
+    std::fs::create_dir_all(wt.join("node_modules")).unwrap();
+    let tc = out.path().join("cache");
+    let ws = WarmSettings::default();
+    let notes = setup::apply(&s, r.path(), &wt, &tc, &ws, &[]).await;
+    assert_eq!(std::fs::read_to_string(wt.join("config/config.yml")).unwrap(), "db: x", "{notes:?}");
+    assert!(std::fs::symlink_metadata(wt.join(".env")).unwrap().file_type().is_symlink());
+    assert!(notes.iter().any(|n| n.contains("../x")) && notes.iter().any(|n| n.contains("git не игнорирует")), "{notes:?}");
+    assert!(!wt.join("installs.log").exists(), "lock-файл как в основной копии, node_modules оттуда — без установки");
+    std::fs::write(wt.join("bun.lock"), "v2").unwrap();
+    setup::apply(&s, r.path(), &wt, &tc, &ws, &[]).await;
+    setup::apply(&s, r.path(), &wt, &tc, &ws, &[]).await;
+    assert_eq!(std::fs::read_to_string(wt.join("installs.log")).unwrap(), "run\n", "один раз на смену lock-файла");
+    assert!(super::super::gitops::dirty(&wt).await.iter().all(|l| l.contains("bun.lock")));
+}

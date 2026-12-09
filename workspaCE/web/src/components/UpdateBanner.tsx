@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UpdateStatus } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
-import type { ToastTone } from '../desk.ts';
+import { useDesk, type ToastTone } from '../desk.ts';
 import { plural } from '../format.ts';
 import { Icon } from './Icon.tsx';
-import { updateKey, updateTitle } from '../updateText.ts';
+import { updateKey, updateTaskLine, updateTitle } from '../updateText.ts';
 
 const DISMISSED_KEY = 'slvs.update.dismissed';
 const FAILED_KEY = 'slvs.update.failedDismissed';
 const TOASTED_KEY = 'slvs.update.toasted';
+const TASK_DISMISSED_KEY = 'slvs.update.taskDismissed';
+const ROLLBACK_DISMISSED_KEY = 'slvs.update.rollbackDismissed';
 const BUSY: UpdateStatus['state'][] = ['pulling', 'building', 'restarting'];
 
 function readKey(key: string): string | null {
@@ -62,6 +64,8 @@ export function UpdateBanner({
   const [starting, setStarting] = useState(false);
   const [dismissed, setDismissed] = useState(() => readKey(DISMISSED_KEY));
   const [failedDismissed, setFailedDismissed] = useState(() => readKey(FAILED_KEY));
+  const [taskDismissed, setTaskDismissed] = useState(() => readKey(TASK_DISMISSED_KEY));
+  const [rollbackDismissed, setRollbackDismissed] = useState(() => readKey(ROLLBACK_DISMISSED_KEY));
   // «Позже» у предложения подключить свой репозиторий — до перезагрузки страницы.
   const [ownRepoSnoozed, setOwnRepoSnoozed] = useState(false);
   // Полоса не идёт назад и в самом окне (на случай перезапуска сервера посреди сборки).
@@ -120,15 +124,18 @@ export function UpdateBanner({
     const to = status?.updated?.to;
     if (!to || readKey(TOASTED_KEY) === to) return;
     writeKey(TOASTED_KEY, to);
-    notify(`S.L.V.S. обновлён до ${short(to)}`, 'ok');
-  }, [status?.updated?.to, notify]);
+    notify(status?.updated?.rollback ? `S.L.V.S. откачен на прежнюю сборку ${short(to)}` : `S.L.V.S. обновлён до ${short(to)}`, 'ok');
+  }, [status?.updated?.to, status?.updated?.rollback, notify]);
 
   if (!status?.configured) return null;
 
   const apply = async () => {
     setStarting(true);
     try {
-      setStatus(await api<UpdateStatus>('/api/update/apply', { json: {} }));
+      const s = await api<UpdateStatus>('/api/update/apply', { json: {} });
+      setStatus(s);
+      if (s.started?.kind === 'task')
+        notify(`У вас свои правки: заведена задача обновления #${s.started.number} — слияние идёт в её worktree, спорные места придут вопросом`, 'ok');
     } catch (e) {
       notify(errorText(e), 'error');
     } finally {
@@ -232,6 +239,80 @@ export function UpdateBanner({
     );
   }
 
+  // Задача обновления поверх своих правок: идёт, ждёт ответа или закрыта без слияния.
+  const task = status.updateTask;
+  const taskHref = task ? `#/p/${encodeURIComponent(task.project)}/board?task=${task.number}` : '';
+  if (task && task.state !== 'merged' && taskDismissed !== `${task.id}:${task.state}`) {
+    return (
+      <div
+        className={`update-banner${task.state === 'running' ? ' busy' : ''}`}
+        role="status"
+      >
+        {task.state === 'running' ? <span className="spinner small" /> : <Icon name={task.state === 'blocked' ? 'alert' : 'download'} />}
+        <div className="update-progress">
+          <div className="update-progress-head">
+            <strong>{updateTaskLine(task)}</strong>
+          </div>
+          <div className="update-log muted">
+            Рабочее дерево клона не трогается; установить можно будет только после зелёных проверок и слияния.
+          </div>
+        </div>
+        <div className="update-actions">
+          <a
+            className="btn small"
+            href={taskHref}
+          >
+            Открыть задачу
+          </a>
+          {task.state !== 'running' && (
+            <button
+              className="btn ghost small"
+              onClick={() => {
+                const k = `${task.id}:${task.state}`;
+                setTaskDismissed(k);
+                writeKey(TASK_DISMISSED_KEY, k);
+              }}
+            >
+              Скрыть
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Только что обновились: прежняя сборка рядом — можно откатиться.
+  const fresh = status.updated;
+  if (fresh && !fresh.rollback && status.rollback && !status.available && rollbackDismissed !== fresh.to) {
+    return (
+      <div className="update-banner">
+        <Icon name="download" />
+        <div className="update-progress">
+          <div className="update-progress-head">
+            <strong>S.L.V.S. обновлён до {short(fresh.to)}</strong>
+            <span className="muted">Что-то не так — можно вернуть прежнюю сборку {short(status.rollback.commit)}.</span>
+          </div>
+        </div>
+        <div className="update-actions">
+          <RollbackButton
+            status={status}
+            notify={notify}
+            onDone={setStatus}
+          />
+          <button
+            className="btn ghost small"
+            onClick={() => {
+              setRollbackDismissed(fresh.to);
+              writeKey(ROLLBACK_DISMISSED_KEY, fresh.to);
+            }}
+          >
+            Скрыть
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // Своего репозитория нет (установка из архива): в проекте с клоном установки панель сама
   // предлагает его настроить. «Позже» — до перезагрузки страницы. Если есть что ставить — ниже
   // обычная плашка обновления с напоминанием.
@@ -275,11 +356,12 @@ export function UpdateBanner({
   const n = status.count || status.commits.length;
   const local = status.localCount ?? 0;
   const localCommits = status.localCommits ?? [];
+  const merged = task?.state === 'merged';
   return (
     <div className={`update-banner${open ? ' open' : ''}`}>
       <div className="update-row">
         <Icon name="download" />
-        <span className="update-title">{updateTitle(n, local)}</span>
+        <span className="update-title">{merged ? updateTaskLine(task) : updateTitle(n, local)}</span>
         {status.commits.length + localCommits.length > 0 && (
           <button
             className="btn ghost small"
@@ -296,15 +378,17 @@ export function UpdateBanner({
             disabled={!status.canApply || starting}
             title={
               status.blocked ??
-              (status.noOrigin
-                ? `локальные коммиты клона (слитые задачи доски) и сборка; приложение перезапустится само`
-                : status.diverged
-                  ? `слияние origin/${status.branch} с локальными изменениями и сборка; приложение перезапустится само`
-                  : `git pull и сборка (${status.branch}); приложение перезапустится само`)
+              (merged
+                ? 'сборка влитого обновления; приложение перезапустится само, прежняя сборка останется для отката'
+                : status.noOrigin
+                  ? `локальные коммиты клона (слитые задачи доски) и сборка; приложение перезапустится само`
+                  : status.diverged
+                    ? `задача обновления: слияние origin/${status.branch} с вашими правками в отдельном worktree, проверки и ревью; клон не трогается, ставится потом этой же кнопкой`
+                    : `git pull и сборка (${status.branch}); приложение перезапустится само`)
             }
           >
             {starting ? <span className="spinner small" /> : null}
-            Обновить
+            {merged ? 'Установить' : 'Обновить'}
           </button>
           <button
             className="btn ghost small"
@@ -345,6 +429,58 @@ export function UpdateBanner({
         </ul>
       )}
     </div>
+  );
+}
+
+/** «Откатить»: вернуть прежнюю сборку (`install-linux.sh --rollback`); без неё — ничего. */
+export function RollbackButton({
+  status,
+  notify,
+  onDone,
+}: {
+  status: UpdateStatus;
+  notify: (text: string, tone?: ToastTone) => void;
+  onDone?: (s: UpdateStatus) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const prev = status.rollback;
+  if (!prev) return null;
+  return (
+    <button
+      className="btn small"
+      disabled={busy}
+      title={`Вернуть прежнюю сборку ${short(prev.commit)}${prev.time ? ` (поставлена ${prev.time.slice(0, 16).replace('T', ' ')})` : ''}; приложение перезапустится`}
+      onClick={() => {
+        if (!confirm(`Откатить S.L.V.S. на прежнюю сборку ${short(prev.commit)}? Приложение перезапустится.`)) return;
+        setBusy(true);
+        void api<UpdateStatus>('/api/update/rollback', { json: {} })
+          .then((s) => onDone?.(s))
+          .catch((e) => notify(errorText(e), 'error'))
+          .finally(() => setBusy(false));
+      }}
+    >
+      {busy ? <span className="spinner small" /> : null}
+      Откатить
+    </button>
+  );
+}
+
+/** Откат из карточки «Версия S.L.V.S.»: показывается, только если прежняя сборка есть. */
+export function RollbackCard() {
+  const { notify } = useDesk();
+  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  useEffect(() => {
+    void api<UpdateStatus>('/api/update')
+      .then(setStatus)
+      .catch(() => {});
+  }, []);
+  if (!status?.rollback) return null;
+  return (
+    <RollbackButton
+      status={status}
+      notify={notify}
+      onDone={setStatus}
+    />
   );
 }
 

@@ -10,6 +10,20 @@ export function updateKey(s: Pick<UpdateStatus, 'latest' | 'head'>): string {
 export function updateTitle(origin: number, local: number): string {
   const o = origin > 0 ? ` — ${plural(origin, 'изменение', 'изменения', 'изменений')}` : '';
   if (local > 0 && origin === 0) return `S.L.V.S.: есть локальные изменения — обновить? (${plural(local, 'коммит', 'коммита', 'коммитов')})`;
-  if (local > 0) return `Вышла новая версия S.L.V.S.${o} в origin; локальные изменения, не установлены: ${plural(local, 'коммит', 'коммита', 'коммитов')}`;
+  if (local > 0) return `Вышла новая версия S.L.V.S.${o}; у вас свои правки (${plural(local, 'коммит', 'коммита', 'коммитов')}) — обновление пойдёт задачей со слиянием`;
   return `Вышла новая версия S.L.V.S.${o}`;
+}
+
+/** Строка о задаче обновления поверх своих правок. */
+export function updateTaskLine(t: { number: number; state: 'running' | 'blocked' | 'merged' | 'cancelled'; reason?: string }): string {
+  switch (t.state) {
+    case 'running':
+      return `Идёт задача обновления #${t.number}: слияние с вашими правками, потом проверки и ревью`;
+    case 'blocked':
+      return `Задача обновления #${t.number} ждёт${t.reason ? `: ${t.reason}` : ' — загляните в неё'}`;
+    case 'merged':
+      return `Обновление влито (задача #${t.number}) — осталось установить`;
+    case 'cancelled':
+      return `Задача обновления #${t.number} закрыта без слияния — стоит прежняя версия`;
+  }
 }

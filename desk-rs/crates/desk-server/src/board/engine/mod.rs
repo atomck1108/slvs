@@ -60,6 +60,8 @@ pub struct NewTask {
     pub deps: Vec<String>,
     pub repo: Option<String>,
     pub model: Option<String>,
+    /// Уровень рассуждения агента (`low`…`max`); `None` — `board.effort`.
+    pub effort: Option<String>,
     pub source: String,
     pub redmine: Option<i64>,
     pub peers: Vec<String>,
@@ -129,6 +131,7 @@ pub async fn create_task(desk: &Arc<Desk>, pid: &str, n: NewTask) -> anyhow::Res
         sched,
         budget: n.budget.or_else(|| super::budget::get_cfg(desk, pid).default_task),
         size: n.size.clone(),
+        effort: n.effort.clone(),
         ext: n.ext.clone(),
         // Новая задача — в конец своего уровня.
         order: board.tasks.iter().filter(|t| t.priority == n.priority).map(|t| t.order).max().unwrap_or(0) + 10,
@@ -166,9 +169,11 @@ pub fn task_files_dir(desk: &Desk, pid: &str, id: &str) -> PathBuf {
 }
 
 /// Корни, откуда сессии доски могут передавать файлы.
-/// Worktree задач лежат в репозиториях (`.slvs/worktrees/`), скриншоты агенты пишут и в `/tmp`.
+/// Worktree задач лежат в `DATA_DIR/worktrees/<проект>/` (прежние — в репозиториях, `.slvs/worktrees/`),
+/// скриншоты агенты пишут и в `/tmp`.
 pub fn file_roots(desk: &Desk, ctx: &ProjectCtx) -> Vec<PathBuf> {
-    let mut roots = vec![crate::uploads::uploads_dir(&desk.paths.data_dir, &ctx.id), desk.board.files_dir(&ctx.id)];
+    let wts = desk.paths.data_dir.join("worktrees").join(crate::uploads::safe_segment(&ctx.id));
+    let mut roots = vec![crate::uploads::uploads_dir(&desk.paths.data_dir, &ctx.id), desk.board.files_dir(&ctx.id), wts];
     roots.extend(ctx.dirs.iter().map(PathBuf::from));
     roots.extend(ctx.repos.iter().map(|(_, p)| PathBuf::from(p)));
     roots.extend(crate::shared_files::temp_roots());

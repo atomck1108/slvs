@@ -32,6 +32,8 @@ pub fn offline_install(dir: &Path) -> Option<Vec<String>> {
         &["yarn", "install", "--prefer-offline", "--frozen-lockfile", "--non-interactive"]
     } else if dir.join("package-lock.json").exists() {
         &["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"]
+    } else if dir.join("bun.lock").exists() || dir.join("bun.lockb").exists() {
+        &["bun", "install", "--frozen-lockfile"]
     } else {
         return None;
     };
@@ -56,7 +58,7 @@ pub fn node_way(reflink: bool, size: u64, budget: u64, install: Option<Vec<Strin
 }
 
 pub(super) fn lock_same(n: &NodeUnit) -> bool {
-    ["pnpm-lock.yaml", "yarn.lock", "package-lock.json"].iter().any(|f| {
+    ["pnpm-lock.yaml", "yarn.lock", "package-lock.json", "bun.lock", "bun.lockb"].iter().any(|f| {
         let (a, b) = (std::fs::read(n.repo_dir.join(f)), std::fs::read(n.wt_dir.join(f)));
         matches!((a, b), (Ok(a), Ok(b)) if a == b)
     })

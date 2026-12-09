@@ -14,9 +14,12 @@
 //!   "independentReview": { "mode": "off|big|always", "bigLines": 400, "sensitive": ["**/migrations/**"],
 //!                          "model": "", "maxTokens": 60000, "timeout": 600 },
 //!   "retryOtherModelAfter": 2, "maxReturns": 2, "retryModels": [],
-//!   "flakyRetries": 1
+//!   "flakyRetries": 1,
+//!   "knownRed": { "server": ["src/old.test.ts"] }
 //! }
 //! ```
+//! У проверки может быть `"repo": "server"` — только для задач этого репозитория. `knownRed` — тесты,
+//! красные на базе (`known_red.rs`): упала только на них — проверка прошла.
 //! События — в историю задачи (`desk.board.log`) с видами `presync`, `check`, `check-flaky`, `review`, `retry`.
 //! Упавшая проверка перезапускается на том же коммите (`flakyRetries`, по умолчанию 1, 0 — нет;
 //! таймаут — не больше одного раза): прошла — считается прошедшей и «нестабильной» (`flaky.rs`).
@@ -52,6 +55,7 @@ const DIFF_CHARS: usize = 40_000;
 const FILE_DIFF_CHARS: usize = 2_500;
 
 mod config;
+pub mod known_red;
 mod results;
 mod checks;
 mod review;

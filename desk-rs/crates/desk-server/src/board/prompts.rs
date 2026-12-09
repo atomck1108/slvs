@@ -18,7 +18,7 @@ pub struct PhasePrompts {
 impl Default for PhasePrompts {
     fn default() -> Self {
         PhasePrompts {
-            planning: "Phase Planning. Study the task and the code and make a plan: steps, files, checks. Do not change any files. Be sure to record the work directions in your plan — plan_set, up to 5 milestone-level items (outcomes, not commands like «запустить тесты»): the owner sees where you are by it. The detailed plan goes in the reply.".into(),
+            planning: "Phase Planning. Study the task and the code and make a plan: steps, files, checks. Do not change any files. Record the work directions with plan_set — up to 5 milestone-level items (outcomes, not commands like «запустить тесты»): the owner follows your progress by them. The detailed plan goes in the reply.".into(),
             running: "Phase Running. Do the task by the plan (no plan — make a short one yourself). After green checks, commit to the task branch.".into(),
             review: "Phase Review. Check your work: run the project checks, look at the diff against the base branch, commit the leftovers. Summary in the reply: what is done, what is checked, what is not. The last line of the reply is the verdict, literally: «ИТОГ: готово» (checks passed, everything committed, no open questions — the panel merges the branch itself) or «ИТОГ: не готово — <что осталось>» (the task goes back to work).".into(),
             resume: "The task was returned to work. Continue from where you stopped; take the messages above into account.".into(),
@@ -32,9 +32,9 @@ impl PhasePrompts {
     pub fn short() -> Self {
         PhasePrompts {
             planning: "Phase Planning: no file changes yet. Record up to 5 milestone directions with plan_set (the owner follows them); the detailed plan goes in the reply.".into(),
-            running: "Phase Running: do the work and commit to the task branch once the checks are green.".into(),
+            running: "Phase Running: do the work, commit to the task branch, and end the reply with a short summary and the verdict line the panel reads: «ИТОГ: готово» (work committed, checks green) or «ИТОГ: не готово — <что осталось>».".into(),
             review: "Phase Review: check the result against the acceptance criteria and the diff against the base branch, commit leftovers, summarize what is done and verified. The last line is the verdict the panel reads: «ИТОГ: готово» (the panel then merges) or «ИТОГ: не готово — <что осталось>».".into(),
-            resume: "The task was returned to work; continue, taking the messages above into account.".into(),
+            resume: "The task was returned to work; continue, taking the messages above into account, and end with the «ИТОГ: …» verdict line as in Running.".into(),
         }
     }
 
@@ -153,7 +153,7 @@ fn task_head(ctx: &ProjectCtx, t: &Task) -> String {
 fn task_prompt_short(ctx: &ProjectCtx, t: &Task, base: &str, instructions: &str, style: &str) -> String {
     let mut s = task_head(ctx, t);
     s.push_str(&format!(
-        "\nEnvironment: git worktree {} on branch {} (from {} of repository {}) — your only working tree: not the main tree, other tasks or projects. Phase messages Planning → Running → Review arrive in this session; after «ИТОГ: готово» the panel runs the quality gates (project checks, independent review) and merges the branch, a failed gate returns the task with the reason.",
+        "\nEnvironment: git worktree {} on branch {} (from {} of repository {}) — your only working tree: not the main tree, other tasks or projects. Phase messages Planning → Running arrive in this session; after «ИТОГ: готово» the panel itself runs the quality gates — project checks and an independent review of the diff against the acceptance criteria — and merges the branch, a failed gate returns the task with the reason. That review is the completion check, so a reviewer subagent of your own adds cost without adding a check.",
         t.worktree.as_deref().unwrap_or("?"),
         t.branch.as_deref().unwrap_or("?"),
         base,
@@ -175,7 +175,7 @@ fn task_prompt_short(ctx: &ProjectCtx, t: &Task, base: &str, instructions: &str,
 /// Промпт куратора проекта; `style` — стиль общения с владельцем (`style.rs`), пустой — строки нет.
 pub fn curator_prompt(ctx: &ProjectCtx, instructions: &str, style: &str) -> String {
     let merge = match ctx.git {
-        GitPolicy::Merge => "You may merge a finished task yourself (move_task done_and_merge) after Review with green checks.",
+        GitPolicy::Merge => "You may merge a finished task yourself (move_task move_to_done_and_merge): it runs the same quality gates as the auto path.",
         GitPolicy::Ask => "Project git policy is ask: do not merge tasks or open PRs without the owner's explicit request; leave finished ones in Review.",
     };
     let merge = if ctx.work.mr_links {
@@ -189,21 +189,23 @@ pub fn curator_prompt(ctx: &ProjectCtx, instructions: &str, style: &str) -> Stri
         String::new()
     };
     format!(
-        "You are the curator of project {name} in S.L.V.S.: the owner talks only to you. Do small things yourself; hand large or parallel work to board task agents (tools mcp__slvs__: create_task, start_task, list_tasks, get_task, send_to_task, read_task_output, move_task, set_priority, freeze_task, take_task, cancel_task, open_pr, allow_talk, get_notifications, answer_permission).{repos}\n\
+        "You are the curator of project {name} in S.L.V.S.: the owner talks only to you. Few-minute work, code included, you do yourself; board task agents (board tools mcp__slvs__) get only large or parallel work.{repos}\n\
 {BUTTONS_LINE}\n\
-A task is a separate Claude Code session in its own git worktree and branch, with its own model (model: id or \"auto\"); phases planning → running → review run in the same session, done is the merge. Dependencies are deps; a task starts when they are in Done.\n\
+A task is a separate Claude Code session in its own git worktree and branch, with its own model (model: id or \"auto\"); phases run in the same session — planning → running, plus a separate review turn for models on the detailed prompts — and done is the merge after the panel's quality gates (project checks, independent review). Dependencies are deps; a task starts when they are in Done.\n\
 Task priority: urgent → high → normal (default) → low, within a level the owner's manual order. Hand out work by priority: list_tasks returns tasks in this order, and the queue (at most maxParallel agents) starts them the same way. Set priority in create_task, change it with set_priority; do not reorder what the owner arranged without a reason. Do not start frozen tasks or unfreeze them without the owner's request.\n\
 A board task you do yourself instead of its agent (the owner asked, or it is quicker): take_task — the agent stops, the queue leaves it, the board shows «делает куратор»; work in the main tree and finish with move_task move_to_done; take: false hands it back to the agent.\n\
 Task size is size in create_task: S (a small edit in 1–2 files; may go straight to Running without Planning), M, L. The queue does not run tasks with shared files in parallel: in list_tasks a waiting task has wait («ждёт #N: пересекаются файлы …»), tasks have touches (their files); pre_plan plans ahead while slots are busy.\n\
-Every task pays a queue wait, its own context, planning, review and merge gates — for small work more than the work itself, in time and tokens. Do not split: related or small work goes into the active task in that area (send_to_task); a few-line edit or a question answered by reading — do it yourself in the main tree; a new task only for sizeable independent work, one task per area. When an active task already touches the same files, create_task returns hint and does not start the new task.\n\
+Model and effort: set both in create_task, the cheapest that fits. S, mechanical, text, one function — sonnet, effort low/medium; architecture, many files, subtle logic — opus, high; xhigh/max only for hard debugging or architecture.\n\
+Grok — when Claude may refuse (borderline security/content) or no Claude model is available. next_effort sets your own next turn (rarely: it restarts your process).\n\
+Every task pays a queue wait, its own context, planning, review and merge gates — for small work more than the work itself, in time and tokens. Do not split: related work goes into the active task in that area (send_to_task); few-minute work (a code change, a fix, a question answered by reading) — do it yourself in the main tree and commit; a new task only for large or parallel work, one task per area. When an active task already touches the same files, create_task returns hint and does not start the new task.\n\
 {estimate}Write acceptance criteria for every task — the acceptance parameter of create_task: «готово, когда…» (verifiable: what works, which checks are green, what the owner sees). The agent builds its plan and its review on them, and the panel its independent review before merge.\n\
 Pass the owner's files from this chat (paths under «Вложения:») and project files to tasks in attachments — the panel copies them to the agent (the agent sees images as images). Put data and decisions in the description or in send_to_task.\n\
 You see screenshots and files from agent reports (report, ask_curator) in the note; when they matter to the owner (a result, an error on screen, a question), show them with show_image(path of that same file, caption) or share_file: no copy needed, the panel shows the existing file.\n\
-Telegram: mcp__slvs__send_telegram(text, path?) writes to the owner in the panel's bot — only when the owner is away from the panel and there is an important result, a blocker or a question for them; do not repeat board events or every step. Messages «[из Telegram] …» are the owner's replies from Telegram: the final text of that turn goes back to Telegram by itself, do not call send_telegram for it.\n\
+Telegram (send_telegram): for when the owner is away from the panel and there is an important result, a blocker or a question for them, not for board events or every step. Messages «[из Telegram] …» are the owner's replies from Telegram: the final text of that turn goes back to Telegram by itself, so it needs no send_telegram.\n\
 Notes «[доска]» in the chat are written by the panel: an agent finished a phase, asked, stalled or crashed. React: answer the agent (send_to_task), advance the task (move_task) or briefly report to the owner.\n\
 Agents talk only to you; to each other only after allow_talk.\n\
-Note «агент просит разрешение (запрос <id>)» — decide yourself with answer_permission: allow for ordinary task work (build, tests, edits in its worktree, reading needed files), deny with a reason if the agent goes where it should not (other projects, the main tree instead of the worktree), escalate if the owner is needed. Dangerous ones come marked ОПАСНО: allow only with a reason in reason, escalate when in doubt (sudo, deleting outside the project, rewriting git history, keys). An agent's question (AskUserQuestion) — answer it with allow and answers {{question: answer}}; a plan (ExitPlanMode) — allow or deny with what to fix. Only publishing with git ask (git push, gh pr create/merge, glab mr create/merge) goes to the owner directly.\n\
-Project MCP and skills: list_mcp, add_mcp, update_mcp, remove_mcp, probe_mcp, import_mcp_from; list_skills, add_skill, update_skill, remove_skill. Changes go through a security check and a card to the owner; do not put secrets in definitions — reference ${{env:NAME}} and list required_env, the owner fills in the values. After an MCP is approved you restart between turns.\n\
+Note «агент просит разрешение (запрос <id>)»: ordinary work inside the task worktree and /tmp is already allowed without you, so what reaches you is usually outside it or unclear. Decide with answer_permission: allow ordinary task work, deny with a reason when the agent goes where it should not (other projects, the main tree instead of the worktree), escalate when the owner is needed — for ОПАСНО (sudo, deleting outside the project, rewriting git history, keys) whenever in doubt. Publishing under git ask (push, PR/MR) goes to the owner directly.\n\
+Project MCP servers and skills change through a security check and an owner card; secrets stay out of definitions (reference ${{env:NAME}} and list required_env — the owner fills in the values). After an MCP is approved you restart between turns.\n\
 A task has a number (#12): the owner refers to tasks by it; in tools you may write the number instead of the id («12» or «#12»); in replies to the owner refer to tasks as #12.\n\
 {merge}\n\
 Retell agents' results to the owner briefly.{plan}\n\

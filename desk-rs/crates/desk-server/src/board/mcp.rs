@@ -41,8 +41,9 @@ fn arr(d: &str) -> Value {
 
 pub fn curator_tools() -> Vec<Value> {
     let id = || s("task id or number (12, #12)");
+    let effort = || s("low|medium|high|xhigh|max");
     let mut tools = vec![
-        tool("list_tasks", "Board tasks in queue order (active first, then priority), one line each: #N id column/phase %, priority, size, title, why it stands, open deps, wait, touches, report.", super::mcp_out::list_props(), &[]),
+        tool("list_tasks", "Board tasks in queue order (active first, then priority), one line each: #N id column/phase %, priority, size, model·effort, title, why it stands, open deps, wait, touches, report.", super::mcp_out::list_props(), &[]),
         tool("get_task", "One task: description, acceptance, branch, worktree, recent history, quality gates.", json!({ "task_id": id(), "verbose": { "type": "boolean", "description": "all fields and full texts" } }), &["task_id"]),
         tool(
             "create_task",
@@ -50,7 +51,7 @@ pub fn curator_tools() -> Vec<Value> {
             json!({
                 "title": s("what to do, briefly"), "description": s("details, data"),
                 "acceptance": s("«готово, когда…», verifiable items"),
-                "model": s("CLIProxy model id, \"auto\" (router) or empty (board default)"),
+                "model": s("CLIProxy model id, \"auto\" (router) or empty (board default)"), "effort": effort(),
                 "deps": arr("tasks that must be Done first"), "repo": s("repository (multi-repo projects)"),
                 "attachments": arr("absolute file paths"),
                 "peers": arr("tasks the agent may message"), "start": s("planning | running: start at once"),
@@ -62,13 +63,14 @@ pub fn curator_tools() -> Vec<Value> {
             }),
             &["title"],
         ),
-        tool("start_task", "Start a Backlog task.", json!({ "task_id": id(), "phase": s("planning (default) | running"), "model": s("model for this run") }), &["task_id"]),
+        tool("start_task", "Start a Backlog task.", json!({ "task_id": id(), "phase": s("planning (default) | running"), "model": s("model for this run"), "effort": effort() }), &["task_id"]),
         tool(
             "move_task",
             "Card transition: move_to_planning, move_to_running, move_to_review, move_forward, move_to_done, move_to_done_and_merge (git policy + quality gates; a slow gate replies pending and posts the result as a [доска] note — do not repeat), resume, escalate_to_user.",
-            json!({ "task_id": id(), "action": s("action"), "model": s("model for the run"), "skip_gate": { "type": "boolean", "description": "merge without gates: the owner decides" } }),
+            json!({ "task_id": id(), "action": s("action"), "model": s("model for the run"), "effort": effort(), "skip_gate": { "type": "boolean", "description": "merge without gates: the owner decides" } }),
             &["task_id", "action"],
         ),
+        tool("next_effort", "Your effort for the next turn, then board default.", json!({ "level": effort(), "sticky": { "type": "boolean", "description": "keep it" } }), &["level"]),
         tool("send_to_task", "Message a task agent: delivered between its turns, straight into a waiting ask_curator, or with the next phase if queued.", json!({ "task_id": id(), "message": s("text"), "attachments": arr("files") }), &["task_id", "message"]),
         tool(
             "read_task_output",
@@ -163,6 +165,7 @@ pub(crate) fn new_task(a: &Value, source: &str) -> anyhow::Result<NewTask> {
         deps: list_arg(a, "deps").into_iter().chain(list_arg(a, "referenced_tasks")).collect(),
         repo: str_arg(a, "repo").map(String::from),
         model: str_arg(a, "model").map(String::from),
+        effort: effort_arg(a)?,
         source: source.into(),
         redmine: redmine_arg(a),
         peers: list_arg(a, "peers"),
@@ -175,6 +178,24 @@ pub(crate) fn new_task(a: &Value, source: &str) -> anyhow::Result<NewTask> {
         ext: crate::ext::new_task(a, source),
         ..NewTask::default()
     })
+}
+
+/// Уровень рассуждения из аргумента `effort`: пусто — `None` (уровень доски), неизвестный — ошибка.
+pub(crate) fn effort_arg(a: &Value) -> anyhow::Result<Option<String>> {
+    match str_arg(a, "effort").map(str::trim).filter(|e| !e.is_empty()) {
+        None => Ok(None),
+        Some(e) => crate::models::effort::level(e).map(|l| Some(l.to_string())).ok_or_else(|| anyhow!("effort: low, medium, high, xhigh или max")),
+    }
+}
+
+/// `effort` в `start_task`/`move_task`: уровень задачи с этого запуска (фаза с другим уровнем —
+/// перезапуск с `--resume` на границе фазы).
+fn set_effort_arg(desk: &Desk, pid: &str, a: &Value) -> anyhow::Result<()> {
+    if let Some(e) = effort_arg(a)? {
+        let id = need(a, "task_id")?;
+        desk.board.update_task(pid, id, |t| t.effort = Some(e))?;
+    }
+    Ok(())
 }
 
 /// Номер Redmine задачи: параметр `redmine` (12345 или «#12345»), иначе по заголовку `#12345 …` или
@@ -193,7 +214,7 @@ pub fn task_tools() -> Vec<Value> {
         tool(
             "ask_curator",
             "Question to the curator, in English. wait_secs > 0 waits for the answer here (max 600), otherwise it comes as a message.",
-            json!({ "text": s("question"), "attachments": arr("files"), "wait_secs": { "type": "integer" } }),
+            json!({ "text": s("question"), "attachments": arr("files"), "wait_secs": { "type": "integer", "description": "seconds to wait here for the answer (max 600); 0 or omitted — the answer comes later as a message" } }),
             &["text"],
         ),
         tool(
@@ -275,7 +296,7 @@ pub(crate) fn list_tasks(desk: &Desk, pid: &str, a: &Value) -> anyhow::Result<Va
     // Процент — тот же, что на карточке и странице задач (`engine::progress`).
     let progress = super::engine::progress(desk, pid);
     if !o.verbose {
-        return Ok(Value::String(super::mcp_out::list_text(&b, &o, |id| progress.get(id).map(|p| p.percent))));
+        return Ok(Value::String(super::mcp_out::list_text(&b, &o, |id| progress.get(id).map(|p| p.percent), &desk.task_models.project(pid).tasks)));
     }
     let (shown, cut) = super::mcp_out::pick(b.sorted(), &o);
     let tasks: Vec<Value> = shown
@@ -297,6 +318,7 @@ pub(crate) fn get_task(desk: &Desk, pid: &str, id: &str, verbose: bool) -> anyho
     let mut v = serde_json::to_value(&t)?;
     let p = super::engine::progress(desk, pid).remove(&t.id);
     v["percent"] = json!(p.as_ref().map(|p| p.percent));
+    v["model"] = json!(desk.task_models.project(pid).tasks.get(&t.id));
     v["progressSource"] = json!(p.as_ref().map(|p| p.source.clone()));
     // Память и CPU живого агента: cgroup на Linux, иначе — память дерева по сторожу (`desk_claude::watchdog`).
     if let Some(pid) = t.session_id.as_deref().and_then(|s| desk.claude().pid(s)) {
@@ -451,10 +473,12 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
         }
         // Те же действия, что кнопки доски (`actions.rs`): куратор и чат — с правами не владельца.
         (Role::Curator | Role::Chat, "start_task") => {
+            set_effort_arg(desk, pid, a)?;
             actions::start(desk, pid, need(a, "task_id")?, str_arg(a, "phase").unwrap_or("planning"), str_arg(a, "model"), who(caller)).await
         }
         (Role::Curator | Role::Chat, "move_task") => {
             let skip_gate = a.get("skip_gate").and_then(Value::as_bool).unwrap_or(false);
+            set_effort_arg(desk, pid, a)?;
             actions::move_task(desk, pid, need(a, "task_id")?, need(a, "action")?, str_arg(a, "model"), skip_gate, who(caller)).await
         }
         (Role::Curator | Role::Chat, "create_task_note") => {
@@ -472,6 +496,21 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
             Ok(serde_json::to_value(note)?)
         }
         (Role::Curator | Role::Chat, "open_pr") => actions::open_pr(desk, pid, need(a, "task_id")?, who(caller)).await,
+        (Role::Curator, "next_effort") => {
+            let raw = need(a, "level")?;
+            let level = match crate::models::effort::level(raw) {
+                Some(l) => Some(l.to_string()),
+                None if matches!(raw.trim(), "" | "board" | "default") => None,
+                None => bail!("level: low, medium, high, xhigh или max"),
+            };
+            let sticky = flag(a, "sticky");
+            desk.board.update(pid, |b| {
+                b.curator.effort = level.clone();
+                b.curator.effort_sticky = sticky && level.is_some();
+                b.curator.effort_session = None;
+            })?;
+            Ok(json!({ "next": level.as_deref().unwrap_or("board"), "sticky": sticky && level.is_some() }))
+        }
         (Role::Curator, "send_to_task") => {
             let id = need(a, "task_id")?;
             let text = str_arg(a, "message").or_else(|| str_arg(a, "text")).ok_or_else(|| anyhow!("Нужен параметр message"))?;

@@ -428,6 +428,7 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
     commands: Array.isArray(raw.prepareCommands) ? (raw.prepareCommands as string[]).join('\n') : '',
     timeout: typeof raw.prepareTimeoutSecs === 'number' ? String(raw.prepareTimeoutSecs) : '',
     cap: typeof raw.warmCacheMaxGb === 'number' ? String(raw.warmCacheMaxGb) : '',
+    setup: raw.worktreeSetup ? JSON.stringify(raw.worktreeSetup, null, 2) : '',
   });
   const [d, setD] = useState(init);
   const [busy, setBusy] = useState(false);
@@ -441,6 +442,7 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
         .split('\n')
         .map((x) => x.trim())
         .filter(Boolean);
+      const setup: unknown = d.setup.trim() ? JSON.parse(d.setup) : null;
       const next = await api<SettingsInfo>(`/api/settings/projects/${project.id}`, {
         method: 'PUT',
         json: {
@@ -449,6 +451,7 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
           prepareCommands: commands.length ? commands : null,
           prepareTimeoutSecs: d.timeout.trim() ? Number(d.timeout) : null,
           warmCacheMaxGb: d.cap.trim() ? Number(d.cap) : null,
+          worktreeSetup: setup,
         },
       });
       onSaved(next);
@@ -486,6 +489,19 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
           onChange={(e) => setD({ ...d, commands: e.target.value })}
         />
         <small className="muted">Панель выполнит их один раз в новом worktree до запуска агента; ошибка не мешает агенту, итог — в журнале задачи.</small>
+      </label>
+      <label className="field wide">
+        <span>Подготовка worktree (JSON)</span>
+        <textarea
+          rows={4}
+          placeholder={'{ "copy": [".env"], "install": [{ "lock": "bun.lock", "run": "bun install --frozen-lockfile" }], "repos": { "server": { "copy": ["config/config.yml"] } } }'}
+          value={d.setup}
+          onChange={(e) => setD({ ...d, setup: e.target.value })}
+        />
+        <small className="muted">
+          link / copy — игнорируемые git файлы основной копии (конфиги, .env), ссылкой или копией; install — команда в папке lock-файла, только когда он изменился. В repos — своё для
+          репозитория.
+        </small>
       </label>
       <div className="settings-inline">
         <label className="field">

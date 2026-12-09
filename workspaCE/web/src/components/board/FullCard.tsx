@@ -121,6 +121,15 @@ export const FullCard = memo(function FullCard({
           info={models}
           busy={busy !== null}
           onReroute={() => void reroute(t)}
+          boardEffort={data.models.effort}
+          onEffort={
+            data.engine === 'native'
+              ? (effort) =>
+                  void call(`${t.id}:effort`, () =>
+                    api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/effort`, { json: { effort } }),
+                  )
+              : undefined
+          }
         />
       )}
       <div className="board-card-meta">

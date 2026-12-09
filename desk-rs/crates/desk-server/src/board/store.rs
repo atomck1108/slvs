@@ -49,6 +49,9 @@ pub struct Task {
     /// Почему переключён: «Claude недоступен (лимит 95 % до 17:40)».
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failover_reason: Option<String>,
+    /// Пауза: своя модель недоступна, а модели не слабее нет (`failover::strong_enough`) — причина.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failover_pause: Option<String>,
     /// Модель, на которой последний раз шёл разговор CLI (`sdk_session_id`): запуск на модели
     /// другого провайдера (маршрут `claude`/`cursor`/`bothub`/`other`) — новый разговор с
     /// передачей дел, а не `--resume` прежнего (`session.rs`).
@@ -131,6 +134,15 @@ pub struct Task {
     /// Защищённые файлы, правки которых владелец разрешил слить (`protected.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protected_ok: Vec<String>,
+    /// Уровень рассуждения задачи (`low`…`max`) от куратора или владельца; `None` — `board.effort`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// С каким уровнем запущена сессия и как он лёг на модель (`models::effort`): смена уровня —
+    /// перезапуск с `--resume` на границе фазы.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launched_effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort_note: Option<String>,
 }
 
 /// Уровень важности задачи (`urgent`, `high`, `normal`, `low`); неизвестное значение — обычный.
@@ -225,6 +237,20 @@ pub struct Curator {
     /// Прежние разговоры куратора (после «Очистить историю» или «Сделать куратором» другого чата):
     /// обычные старые чаты, куратором сами больше не подхватываются.
     pub retired: Vec<String>,
+    /// Уровень рассуждения следующего хода (`next_effort`); `None` — `board.effort`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// Уровень держится и после хода (иначе — один ход).
+    pub effort_sticky: bool,
+    /// Сессия CLI, в которой уровень `effort` уже действует: её конец хода снимает разовый уровень.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort_session: Option<String>,
+    /// Свой уровень, с которым запущен процесс куратора (`None` — доски).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launched_effort: Option<String>,
+    /// Модель до подмены на вариант с уровнем (`gpt-…-low`): к ней куратор возвращается без своего уровня.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort_model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

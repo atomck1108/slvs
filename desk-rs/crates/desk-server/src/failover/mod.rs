@@ -72,6 +72,8 @@ pub trait FailoverEnv: Send + Sync {
     async fn restart(&self, s: &SessionState, role: Role, model: Option<String>, fresh: bool) -> anyhow::Result<String>;
     /// Карточка задачи доски: текущая модель и причина (`None` — вернулась на свою).
     async fn task_switched(&self, project_id: &str, task_id: &str, model: Option<&str>, reason: Option<&str>);
+    /// Карточка задачи доски: пауза — нет модели не слабее своей (`None` — пауза кончилась).
+    async fn task_paused(&self, _project_id: &str, _task_id: &str, _reason: Option<&str>) {}
     /// Заметка куратору о задаче (без пробуждения).
     async fn curator_note(&self, project_id: &str, task_id: &str, text: &str);
     /// Остановка Claude на 95 % больше не продолжает этот чат сама.

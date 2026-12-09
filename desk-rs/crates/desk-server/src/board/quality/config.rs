@@ -4,13 +4,17 @@ use super::*;
 
 // ---------- настройки ----------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Check {
     pub name: String,
     pub command: String,
     pub timeout: Duration,
     /// Только если в ветке задачи поменялись файлы под этими шаблонами (`*`, `**`, `?`); пусто — всегда.
     pub only_if: Vec<String>,
+    /// Только для задач этого репозитория (имя из `repos` проекта); пусто — для всех.
+    pub repo: Option<String>,
+    /// Известные красные тесты репозитория задачи (`knownRed`, заполняют ворота): падение только на них — не провал.
+    pub known_red: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -54,11 +58,13 @@ pub struct QualityConfig {
     pub retry_models: Vec<String>,
     /// Сколько раз перезапустить упавшую проверку на том же коммите (0 — не перезапускать; таймаут — не больше раза).
     pub flaky_retries: u32,
+    /// `knownRed` как есть: список на репозиторий (`known_red.rs`).
+    pub known_red: Value,
 }
 
 impl Default for QualityConfig {
     fn default() -> Self {
-        QualityConfig { checks: vec![], presync: true, review: ReviewConfig::default(), retry_other_model_after: 2, max_returns: 2, retry_models: vec![], flaky_retries: 1 }
+        QualityConfig { checks: vec![], presync: true, review: ReviewConfig::default(), retry_other_model_after: 2, max_returns: 2, retry_models: vec![], flaky_retries: 1, known_red: Value::Null }
     }
 }
 
@@ -85,7 +91,8 @@ impl QualityConfig {
             .filter_map(|c| {
                 let command = c["command"].as_str().map(str::trim).filter(|s| !s.is_empty())?.to_string();
                 let name = c["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| store::clip(&command, 40));
-                Some(Check { name, command, timeout: secs(&c["timeout"], 900, 4 * 3600), only_if: globs(&c["onlyIf"]) })
+                let repo = c["repo"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+                Some(Check { name, command, timeout: secs(&c["timeout"], 900, 4 * 3600), only_if: globs(&c["onlyIf"]), repo, known_red: vec![] })
             })
             .collect();
         let r = &v["independentReview"];
@@ -110,7 +117,14 @@ impl QualityConfig {
             max_returns: v["maxReturns"].as_u64().map(|n| n.min(100) as u32).unwrap_or(d.max_returns),
             retry_models: globs(&v["retryModels"]),
             flaky_retries: v["flakyRetries"].as_u64().map(|n| n.min(3) as u32).unwrap_or(d.flaky_retries),
+            known_red: v["knownRed"].clone(),
         }
+    }
+
+    /// Проверки для задачи репозитория `repo` (имя): чужие (`repo`) отброшены, `known_red` заполнен.
+    pub fn checks_for(&self, repo: &str) -> Vec<Check> {
+        let known = super::known_red::list_for(&self.known_red, repo);
+        self.checks.iter().filter(|c| c.repo.as_deref().is_none_or(|r| r == repo)).map(|c| Check { known_red: known.clone(), ..c.clone() }).collect()
     }
 
     /// Настройки проекта из хранилища (`projects.json`); нет записи — по умолчанию.

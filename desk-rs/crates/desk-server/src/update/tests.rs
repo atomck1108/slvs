@@ -76,7 +76,7 @@ pub(crate) fn repos(script: &str) -> Repos {
     let installed = commit(&dev, "a.txt", "первый");
     sh(&dev, &["push", "-q", "origin", "main"]);
     sh(tmp.path(), &["clone", "-q", "-b", "main", origin.to_str().unwrap(), clone.to_str().unwrap()]);
-    let info = InstallInfo { repo: clone.to_string_lossy().into(), branch: "main".into(), commit: installed.clone(), time: String::new() };
+    let info = InstallInfo { repo: clone.to_string_lossy().into(), branch: "main".into(), commit: installed.clone(), time: String::new(), app: String::new() };
     std::fs::write(data.join(INSTALL_FILE), serde_json::to_string(&info).unwrap()).unwrap();
     Repos { _tmp: tmp, origin, clone, dev, data, installed }
 }
@@ -252,41 +252,83 @@ async fn origin_ahead_only_is_not_local() {
     assert_eq!(c.latest, latest);
 }
 
+/// Свои коммиты и новое в origin, правки не пересекаются: «Обновить» не трогает клон, а отдаёт
+/// план задачи обновления — слияние чистое, вопросов пользователю в задаче нет.
 #[tokio::test]
-async fn diverged_is_merged_on_update() {
+async fn diverged_without_overlap_plans_task_without_questions() {
     let r = repos(OK_SCRIPT);
     identity(&r.clone);
     let latest = push_new(&r, 1);
-    let local = commit(&r.clone, "local.txt", "задача доски");
+    let local = commit(&r.clone, "local.txt", "своя правка");
     let u = updater(&r);
     let c = u.check().await.unwrap();
     assert!(c.available && c.diverged && c.count == 1 && c.local_count == 1, "{c:?}");
-    u.apply().await.unwrap();
-    let s = wait_idle(&u).await;
-    assert_eq!(s.state, "idle", "{s:?}");
-    let head = sh(&r.clone, &["rev-parse", "HEAD"]);
-    let parents = sh(&r.clone, &["rev-list", "--parents", "-n1", "HEAD"]);
-    assert!(parents.contains(&latest) && parents.contains(&local), "merge-коммит из обоих: {parents}");
-    assert_eq!(s.updated.as_ref().map(|u| u.to.as_str()), Some(head.as_str()));
-    assert!(r.clone.join("local.txt").exists() && r.clone.join("b.txt").exists());
+    let Applied::Task(plan) = u.apply().await.unwrap() else { panic!("ожидалась задача обновления") };
+    assert_eq!(plan.preview, MergePreview::Clean);
+    assert_eq!(plan.target, latest);
+    assert_eq!(sh(&r.clone, &["rev-parse", "HEAD"]), local, "клон не тронут");
+    assert_eq!(sh(&r.clone, &["status", "--porcelain"]), "");
+    assert!(!r.data.join(LOCK_FILE).exists() && !r.data.join(RUN_FILE).exists(), "сборка не запускалась");
+    let (title, description, acceptance) = task_text(&plan);
+    assert!(title.starts_with("Обновление до ") && title.contains(&latest[..10]), "{title}");
+    assert!(description.contains("без конфликтов") && description.contains(&format!("git merge --no-edit {latest}")), "{description}");
+    assert!(!description.contains("Оставить моё") && !description.contains("AskUserQuestion"), "чисто — без вопросов: {description}");
+    assert!(description.contains("своя правка") && description.contains("изменение 0"), "{description}");
+    assert!(acceptance.contains("merge-коммитом"), "{acceptance}");
 }
 
+/// Конфликт в одном и том же месте: клон не тронут, задача велит спросить пользователя
+/// «Оставить моё / Взять новое / Совместить так: …».
 #[tokio::test]
-async fn conflict_on_update_aborts_cleanly() {
+async fn conflict_plans_task_with_user_question() {
     let r = repos(OK_SCRIPT);
     identity(&r.clone);
     push_new(&r, 1);
     let local = commit(&r.clone, "b.txt", "своя правка того же файла");
     let u = updater(&r);
-    let e = u.apply().await.unwrap_err();
-    assert!(e.contains(CONFLICT), "{e}");
+    let Applied::Task(plan) = u.apply().await.unwrap() else { panic!("ожидалась задача обновления") };
+    assert_eq!(plan.preview, MergePreview::Conflicts(vec!["b.txt".into()]));
     assert_eq!(sh(&r.clone, &["rev-parse", "HEAD"]), local, "клон как был");
-    assert!(!r.clone.join(".git/MERGE_HEAD").exists(), "слияние отменено");
+    assert!(!r.clone.join(".git/MERGE_HEAD").exists());
     assert_eq!(sh(&r.clone, &["status", "--porcelain"]), "");
-    let s = u.status().await;
-    assert_eq!(s.state, "failed");
-    assert!(s.run_error.unwrap().contains(CONFLICT));
-    assert!(!r.data.join(LOCK_FILE).exists(), "замок снят");
+    let (_, description, _) = task_text(&plan);
+    for want in ["конфликты в файлах: b.txt", "AskUserQuestion", "«Оставить моё»", "«Взять новое»", "«Совместить так: …»", "совмести обе стороны", "взаимоисключающие"] {
+        assert!(description.contains(want), "нет «{want}»: {description}");
+    }
+}
+
+#[test]
+fn update_task_states() {
+    assert_eq!(task_state("running", None, false), "running");
+    assert_eq!(task_state("review", Some("running"), false), "running");
+    assert_eq!(task_state("running", Some("blocked"), false), "blocked");
+    assert_eq!(task_state("done", None, true), "merged");
+    assert_eq!(task_state("done", None, false), "cancelled");
+}
+
+/// Влитая задача обновления: ветка клона уже содержит origin — «Установить» собирает её HEAD
+/// (без слияния) и забывает запись о задаче.
+#[tokio::test]
+async fn merged_update_task_is_installed_by_button() {
+    let r = repos(OK_SCRIPT);
+    identity(&r.clone);
+    let latest = push_new(&r, 1);
+    commit(&r.clone, "local.txt", "своя правка");
+    let u = updater(&r);
+    u.check().await.unwrap();
+    let rec = UpdateTaskRecord { project: "slvs".into(), task: "t1".into(), target: latest.clone(), from: r.installed.clone(), created: 0 };
+    u.set_update_task(Some(&rec));
+    assert_eq!(u.update_task(), Some(rec));
+    // Слияние задачи в ветку клона (это делает доска после гейтов).
+    sh(&r.clone, &["merge", "--no-edit", "-q", "origin/main"]);
+    let merged = sh(&r.clone, &["rev-parse", "HEAD"]);
+    let c = u.check().await.unwrap();
+    assert!(c.available && !c.diverged && c.behind_local == 0, "{c:?}");
+    assert!(matches!(u.apply().await.unwrap(), Applied::Build));
+    assert!(u.update_task().is_none(), "запись задачи снята");
+    let s = wait_idle(&u).await;
+    assert_eq!(s.state, "idle", "{s:?}");
+    assert_eq!(s.updated.as_ref().map(|u| u.to.as_str()), Some(merged.as_str()));
 }
 
 /// Ворота сборки: настоящий install-linux.sh с поддельными yarn/cargo. Сборка не прошла — скрипт
@@ -336,6 +378,80 @@ fn install_script_keeps_old_app_on_build_failure() {
         let p = parse_log(&log);
         assert_eq!(p.stages.last().map(|s| s.0.as_str()), Some(if failing == "yarn" { "web" } else { "cargo" }), "{log}");
     }
+}
+
+/// Откат: установка оставляет прежнюю сборку (`<AppImage>.prev`, `install.prev.json`), а
+/// `install-linux.sh --rollback` меняет их местами с текущей. Настоящий скрипт, поддельные pgrep/nohup.
+#[cfg(target_os = "linux")]
+#[test]
+fn install_keeps_previous_build_and_rollback_swaps() {
+    use std::os::unix::fs::PermissionsExt;
+    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install-linux.sh");
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("clone");
+    std::fs::create_dir_all(root.join("desk-rs/scripts")).unwrap();
+    std::fs::copy(&real, root.join(SCRIPT)).unwrap();
+    let icons = root.join("desk-rs/crates/desk-app/icons");
+    std::fs::create_dir_all(&icons).unwrap();
+    for size in [32, 48, 64, 128, 256] {
+        std::fs::write(icons.join(format!("{size}x{size}.png")), "png").unwrap();
+    }
+    std::fs::write(icons.join("icon.png"), "png").unwrap();
+    std::fs::create_dir_all(root.join("workspaCE/build")).unwrap();
+    std::fs::write(root.join("workspaCE/build/icon.svg"), "svg").unwrap();
+    sh(&root, &["init", "-q", "-b", "main"]);
+    sh(&root, &["add", "-A"]);
+    sh(&root, &["commit", "-q", "-m", "новая"]);
+    let new_commit = sh(&root, &["rev-parse", "HEAD"]);
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, body) in [("pgrep", "exit 1"), ("pkill", "exit 0"), ("curl", "exit 0"), ("nohup", "exit 0"), ("update-desktop-database", "exit 0"), ("gtk-update-icon-cache", "exit 0"), ("kbuildsycoca6", "exit 0")] {
+        let p = bin.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let target_dir = tmp.path().join("target");
+    std::fs::create_dir_all(target_dir.join("release/bundle/appimage")).unwrap();
+    std::fs::write(target_dir.join("release/bundle/appimage/SLVS_1.0_amd64.AppImage"), "new").unwrap();
+    let app = tmp.path().join("Applications/SLVS.AppImage");
+    std::fs::create_dir_all(app.parent().unwrap()).unwrap();
+    std::fs::write(&app, "old").unwrap();
+    let data = tmp.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let old = InstallInfo { repo: root.to_string_lossy().into(), branch: "main".into(), commit: "0ld0000000".into(), time: "t0".into(), app: String::new() };
+    std::fs::write(data.join(INSTALL_FILE), serde_json::to_string(&old).unwrap()).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new("bash")
+            .arg(root.join(SCRIPT))
+            .args(args)
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("HOME", tmp.path())
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .env("DESK_DATA_DIR", &data)
+            .output()
+            .unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{args:?}: {log}");
+    };
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+    let info = |name: &str| serde_json::from_str::<InstallInfo>(&read(&data.join(name))).unwrap();
+    let prev_app = PathBuf::from(format!("{}.prev", app.display()));
+
+    run(&["--no-build"]);
+    assert_eq!(read(&app), "new");
+    assert_eq!(read(&prev_app), "old", "прежняя сборка оставлена");
+    assert_eq!(info(INSTALL_FILE).commit, new_commit);
+    assert_eq!(info(INSTALL_FILE).app, app.to_string_lossy());
+    assert_eq!(info(PREV_INSTALL_FILE).commit, "0ld0000000");
+    let u = Updater::new(data.clone(), Bus::new(), None);
+    assert_eq!(u.rollback_info(&info(INSTALL_FILE)).map(|r| r.commit), Some("0ld0000000".into()));
+
+    run(&["--rollback"]);
+    assert_eq!(read(&app), "old", "вернулась прежняя сборка");
+    assert_eq!(read(&prev_app), "new", "новая — на месте прежней (повторный откат вернёт её)");
+    assert_eq!(info(INSTALL_FILE).commit, "0ld0000000");
+    assert_eq!(info(PREV_INSTALL_FILE).commit, new_commit);
 }
 
 #[tokio::test]

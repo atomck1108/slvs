@@ -239,6 +239,9 @@ pub(crate) struct Stripped {
     pub expanded: Vec<String>,
     /// В команде есть here-doc.
     pub heredoc: bool,
+    /// Тело here-doc идёт в оболочку (`bash <<'EOF'`): у неё свои переменные, подставлять известные
+    /// значения в текст нельзя.
+    pub to_shell: bool,
 }
 
 /// Тела here-doc — текст (`cat > notes.md <<EOF`), кроме тех, что идут в оболочку (`bash <<EOF`,
@@ -257,6 +260,7 @@ pub(crate) fn strip_heredocs(command: &str) -> Stripped {
         let marks = heredoc_marks(line, &mut ctx);
         out.heredoc |= !marks.is_empty();
         let to_shell = shell.is_match(line);
+        out.to_shell |= to_shell && !marks.is_empty();
         let mut next = i + 1;
         for (end, quoted) in marks {
             // `<<-` снимает табуляции перед концом: сравниваем без пробелов по краям.

@@ -23,22 +23,17 @@ pub fn bothub_cost(records: &[crate::bothub_usage::UsageRecord], session: &str, 
         .reduce(|a, b| a + b)
 }
 
-/// Ход сессии закончился: у задачи доски или куратора — в журнал проекта.
+/// Ход сессии закончился: у задачи доски, куратора или ревьюера ворот — в журнал доски проекта,
+/// у остальных сессий (чаты панели) — в журнал трат вне доски ([`Metrics::record_other`]).
 pub fn on_turn(desk: &Arc<crate::Desk>, u: &crate::claude_api::TurnTokens) {
     let pid = u.project_id.as_str();
     let cfg = desk.config();
-    if !super::super::native(&cfg, pid) || !desk.board.stored(pid) {
-        return;
-    }
-    let b = desk.board.get(pid);
-    let (task, phase, fallback) = if b.curator.session_id.as_deref() == Some(u.session_id.as_str()) {
-        (None, "curator".to_string(), b.curator.model.clone())
-    } else if let Some(t) = b.tasks.iter().find(|t| t.session_id.as_deref() == Some(u.session_id.as_str())) {
-        (Some(t.id.clone()), t.status.clone(), t.failover_model.clone().or_else(|| t.launched_model.clone()))
-    } else if let Some(t) = b.tasks.iter().find(|t| t.gate.as_ref().and_then(|g| g.review_session.as_deref()) == Some(u.session_id.as_str())) {
-        // Независимый ревьюер ворот: его деньги — тоже траты задачи.
-        (Some(t.id.clone()), PHASE_GATE.to_string(), None)
-    } else {
+    let board = super::super::native(&cfg, pid) && desk.board.stored(pid);
+    let owner = if board { board_owner(&desk.board.get(pid), &u.session_id) } else { None };
+    let Some((task, phase, fallback)) = owner else {
+        let model = u.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or("default").to_string();
+        let turn = turn_of(desk, u, None, PHASE_CHAT.into(), model);
+        desk.board.metrics.record_other(if pid.is_empty() { APP_PID } else { pid }, turn);
         return;
     };
     let model = u
@@ -48,6 +43,35 @@ pub fn on_turn(desk: &Arc<crate::Desk>, u: &crate::claude_api::TurnTokens) {
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty())
         .unwrap_or_else(|| if task.is_some() { cfg.board.default_model.clone() } else { "default".into() });
+    let task_id = task.clone();
+    let turn = turn_of(desk, u, task, phase, model);
+    let gate = turn.phase == PHASE_GATE;
+    desk.board.metrics.record(pid, Ev::Turn(turn));
+    // Между ходами: бюджет задачи и кэш промптов (`budget.rs`). Ход ревьюера идёт внутри ворот —
+    // порог бюджета проверит следующий ход агента.
+    if !gate {
+        super::super::budget::after_turn(desk, pid, task_id.as_deref(), &u.session_id);
+    }
+}
+
+/// Чья сессия на доске: (задача — `None` у куратора, этап, модель запуска).
+fn board_owner(b: &BoardFile, sid: &str) -> Option<(Option<String>, String, Option<String>)> {
+    if b.curator.session_id.as_deref() == Some(sid) {
+        Some((None, "curator".to_string(), b.curator.model.clone()))
+    } else if let Some(t) = b.tasks.iter().find(|t| t.session_id.as_deref() == Some(sid)) {
+        Some((Some(t.id.clone()), t.status.clone(), t.failover_model.clone().or_else(|| t.launched_model.clone())))
+    } else {
+        // Независимый ревьюер ворот: его деньги — тоже траты задачи.
+        b.tasks
+            .iter()
+            .find(|t| t.gate.as_ref().and_then(|g| g.review_session.as_deref()) == Some(sid))
+            .map(|t| (Some(t.id.clone()), PHASE_GATE.to_string(), None))
+    }
+}
+
+/// Строка журнала из хода сессии: токены, оценка Claude Code (только у моделей Claude), настоящая
+/// стоимость BotHub.
+fn turn_of(desk: &crate::Desk, u: &crate::claude_api::TurnTokens, task: Option<String>, phase: String, model: String) -> Turn {
     // Оценка Claude Code верна только для моделей Claude; у других маршрутов — без цены.
     let priced = crate::provider_health::route_key(Some(&model)) == "claude";
     // Ход через прослойку BotHub: настоящая стоимость его запросов (с запасом на начало хода).
@@ -57,8 +81,7 @@ pub fn on_turn(desk: &Arc<crate::Desk>, u: &crate::claude_api::TurnTokens) {
     } else {
         None
     };
-    let task_id = task.clone();
-    let turn = Turn {
+    Turn {
         task,
         phase,
         model,
@@ -72,12 +95,5 @@ pub fn on_turn(desk: &Arc<crate::Desk>, u: &crate::claude_api::TurnTokens) {
         session: Some(u.session_id.clone()),
         real_cost,
         exact: false,
-    };
-    let gate = turn.phase == PHASE_GATE;
-    desk.board.metrics.record(pid, Ev::Turn(turn));
-    // Между ходами: бюджет задачи и кэш промптов (`budget.rs`). Ход ревьюера идёт внутри ворот —
-    // порог бюджета проверит следующий ход агента.
-    if !gate {
-        super::super::budget::after_turn(desk, pid, task_id.as_deref(), &u.session_id);
     }
 }

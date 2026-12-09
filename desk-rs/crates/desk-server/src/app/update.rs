@@ -17,6 +17,12 @@ use super::{body_json, ok_json, ApiError, ApiResult, AppState};
 async fn update_status_with_project(desk: &Desk) -> crate::update::UpdateStatus {
     let mut s = desk.updater.status().await;
     s.install_project = crate::board::selfproj::panel_id(desk);
+    s.update_task = crate::board::selfproj::update_task_view(desk).await;
+    // Идёт задача обновления — второе «Обновить» не нужно: слияние и гейты идут там.
+    if let Some(t) = s.update_task.as_ref().filter(|t| matches!(t.state, "running" | "blocked")) {
+        s.can_apply = false;
+        s.blocked.get_or_insert_with(|| format!("Идёт задача обновления #{} — дождитесь её слияния", t.number));
+    }
     s
 }
 
@@ -31,10 +37,21 @@ async fn update_check(State(desk): State<AppState>) -> ApiResult {
     ok_json(update_status_with_project(&desk).await)
 }
 
+/// `POST /api/update/apply` — «Обновить»: сборка или задача обновления поверх своих правок
+/// (`started`: `build` | `task`, у задачи — её проект и id).
 async fn update_apply(State(desk): State<AppState>) -> ApiResult {
-    if let Err(e) = crate::update::start(&desk).await {
-        return Err(ApiError::new(409, e));
-    }
+    let started = crate::update::start(&desk).await.map_err(|e| ApiError::new(409, e))?;
+    let mut v = serde_json::to_value(update_status_with_project(&desk).await).unwrap_or_default();
+    v["started"] = match started {
+        crate::update::Started::Build => json!({ "kind": "build" }),
+        crate::update::Started::Task { project, id, number } => json!({ "kind": "task", "project": project, "id": id, "number": number }),
+    };
+    ok_json(v)
+}
+
+/// `POST /api/update/rollback` — вернуть прежнюю сборку (`install-linux.sh --rollback`).
+async fn update_rollback(State(desk): State<AppState>) -> ApiResult {
+    desk.updater.rollback().await.map_err(|e| ApiError::new(409, e))?;
     ok_json(update_status_with_project(&desk).await)
 }
 
@@ -67,5 +84,6 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/update/check", post(update_check))
         .route("/api/update/apply", post(update_apply))
         .route("/api/update/repository", post(update_connect))
+        .route("/api/update/rollback", post(update_rollback))
         .route("/api/update/prepare-restart", post(update_prepare_restart))
 }

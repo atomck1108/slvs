@@ -9,7 +9,7 @@ import { AUTO_OPTION, DEFAULT_OPTION, ModelPicker } from '../ModelPicker.tsx';
 import { NewTaskBudget } from '../Budget.tsx';
 import { PRIORITIES } from '../BoardPriority.tsx';
 import { modelName } from './labels.ts';
-import { ModelTag, RouteText } from './ModelTag.tsx';
+import { EFFORTS, ModelTag, RouteText } from './ModelTag.tsx';
 
 export function NewTaskDialog({
   projectId,
@@ -32,6 +32,7 @@ export function NewTaskDialog({
   const [acceptance, setAcceptance] = useState('');
   const [deps, setDeps] = useState<string[]>([]);
   const [model, setModel] = useState('');
+  const [effort, setEffort] = useState('');
   const [repo, setRepo] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('normal');
   const [budget, setBudget] = useState('');
@@ -57,6 +58,7 @@ export function NewTaskDialog({
           referencedTasks: deps,
           ...files,
           model: model || undefined,
+          effort: effort || undefined,
           repo: repo || undefined,
           priority: priority !== 'normal' ? priority : undefined,
           acceptance: acceptance.trim() ? acceptance.trim() : undefined,
@@ -162,6 +164,23 @@ export function NewTaskDialog({
           />
         </div>
       </div>
+      <label className="field">
+        <span>Уровень рассуждения (у моделей без него не применяется)</span>
+        <select
+          value={effort}
+          onChange={(e) => setEffort(e.target.value)}
+        >
+          <option value="">Как у доски</option>
+          {EFFORTS.map((l) => (
+            <option
+              key={l}
+              value={l}
+            >
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
       {open.length > 0 && (
         <fieldset className="field">
           <span>Зависит от</span>

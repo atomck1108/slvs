@@ -8,8 +8,8 @@
 //!   клон установки, проверка обновления запускается сразу: плашка «есть локальные изменения —
 //!   обновить?». Сама панель не ставится: обновление — только кнопкой владельца, чтобы слияние не
 //!   закрыло работающие сессии неожиданно.
-//! * Обновление упёрлось в конфликт (`update.rs`) — в проекте с клоном установки заводится задача
-//!   на слияние.
+//! * «Обновить» при своих коммитах в клоне, когда origin ушёл вперёд (`update/merge_task.rs`), — в
+//!   проекте с клоном установки заводится задача «Обновление до …» со слиянием в её worktree.
 //!
 //! Ничего не завязано на id `slvs`: защита путей (`protected.rs`) и отправка слияний — общие
 //! настройки проекта, клон установки узнаётся по пути репозитория.
@@ -198,28 +198,74 @@ pub async fn push_base(desk: &Arc<Desk>, pid: &str, id: &str, repo: &Path, base:
     }
 }
 
-/// Обновление упёрлось в конфликт слияния с origin: задача на слияние в проекте с клоном установки.
-pub async fn on_update_conflict(desk: &Arc<Desk>, why: &str) -> Option<String> {
-    let info = desk.updater.install_info()?;
-    let pid = desk.config().project_ids().into_iter().find(|pid| super::project_ctx(&desk.config(), pid).is_some_and(|c| c.repos.iter().any(|(_, r)| same_dir(r, &info.repo))))?;
-    let title = format!("Слить origin/{} с локальными изменениями", info.branch);
-    if desk.board.get(&pid).tasks.iter().any(|t| t.title == title && t.status != "done") {
-        return None;
-    }
+/// Проект панели с клоном установки и имя репозитория клона в нём.
+fn install_project(desk: &Desk, info: &InstallInfo) -> Option<(String, String)> {
+    let cfg = desk.config();
+    cfg.project_ids().into_iter().find_map(|pid| {
+        let ctx = super::project_ctx(&cfg, &pid)?;
+        let name = ctx.repos.iter().find(|(_, r)| same_dir(r, &info.repo))?.0.clone();
+        Some((pid, name))
+    })
+}
+
+/// «Обновить» при своих правках: задача «Обновление до …» в проекте с клоном установки — сразу в
+/// работу (её завёл человек кнопкой). Worktree — от ветки установки; клон не трогается.
+pub async fn create_update_task(desk: &Arc<Desk>, plan: &crate::update::UpdatePlan) -> Result<crate::update::Started, String> {
+    let info = desk.updater.install_info().ok_or("Нет install.json")?;
+    let (pid, repo) = install_project(desk, &info).ok_or(
+        "Обновление поверх ваших правок идёт задачей доски в проекте S.L.V.S., а его нет: добавьте S.L.V.S. проектом (Настройки → «Добавить S.L.V.S. как проект») и нажмите «Обновить» ещё раз",
+    )?;
+    let (title, description, acceptance) = crate::update::task_text(plan);
+    let conflicts = matches!(plan.preview, crate::update::MergePreview::Conflicts(_));
     let n = engine::NewTask {
         title,
-        description: format!(
-            "«Обновить» не смог слить origin/{b} в {b} клона установки ({repo}): конфликт, слияние отменено.\n{why}\n\nВлей origin/{b} в ветку задачи (`git fetch origin {b} && git merge origin/{b}`), разреши конфликты, сохранив и локальные изменения, и изменения origin; прогони проверки.",
-            b = info.branch,
-            repo = info.repo
-        ),
+        description,
+        acceptance,
+        repo: Some(repo),
+        source: "update".into(),
+        size: Some(if conflicts { "M" } else { "S" }.into()),
         ..Default::default()
     };
-    match engine::create_task(desk, &pid, n).await {
-        Ok(t) => Some(t.id),
-        Err(e) => {
-            tracing::warn!("задача на слияние не создана: {e:#}");
-            None
-        }
+    let t = engine::create_task(desk, &pid, n).await.map_err(|e| format!("Задача обновления не заведена: {e:#}"))?;
+    let base = info.branch.clone();
+    let _ = desk.board.update_task(&pid, &t.id, |t| t.base_branch = Some(base));
+    desk.updater.set_update_task(Some(&crate::update::UpdateTaskRecord {
+        project: pid.clone(),
+        task: t.id.clone(),
+        target: plan.target.clone(),
+        from: plan.current.clone(),
+        created: crate::update::now_secs(),
+    }));
+    desk.board.log(&pid, &t.id, "update", &format!("origin/{} → {} (свои правки: {})", plan.branch, plan.branch, plan.local_count));
+    if let Err(e) = engine::move_task(desk, &pid, &t.id, "move_to_running", true).await {
+        tracing::warn!("задача обновления {} не запущена: {e:#}", t.id);
     }
+    desk.bus.emit(crate::types::DeskEvent::UpdateChanged { manual: false });
+    Ok(crate::update::Started::Task { project: pid, id: t.id.clone(), number: t.number })
+}
+
+/// Задача обновления для панели (`None` — её нет; удалённая с доски забывается).
+pub async fn update_task_view(desk: &Desk) -> Option<crate::update::UpdateTaskView> {
+    let rec = desk.updater.update_task()?;
+    let Some(t) = desk.board.get(&rec.project).task(&rec.task).cloned() else {
+        desk.updater.set_update_task(None);
+        return None;
+    };
+    // Влита — если новая версия origin уже в ветке установки (не просто «ветка задачи в базе»:
+    // пустая задача тоже в ней).
+    let merged = t.status == "done"
+        && match (&t.repo, &t.base_branch) {
+            (Some(r), Some(base)) => gitops::git(Path::new(r), &["merge-base", "--is-ancestor", &rec.target, base]).await.is_ok(),
+            _ => false,
+        };
+    let state = crate::update::task_state(&t.status, t.phase_status.as_deref(), merged);
+    Some(crate::update::UpdateTaskView {
+        project: rec.project,
+        id: t.id.clone(),
+        number: t.number,
+        title: t.title.clone(),
+        target: rec.target,
+        state,
+        reason: t.blocked_reason.clone().filter(|_| state == "blocked"),
+    })
 }

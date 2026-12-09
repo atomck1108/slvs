@@ -493,7 +493,7 @@ pub async fn new_topic(desk: &Arc<Desk>, pid: &str, plan: &str, last: Option<&st
         })
     };
     for m in models.iter().take(2) {
-        if let Ok(a) = crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body(m), Duration::from_secs(8)).await {
+        if let Ok(a) = crate::model_router::spend_as(pid, "service/topic", crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body(m), Duration::from_secs(8))).await {
             let a = a.to_uppercase();
             if a.contains("NEW") {
                 return Some(true);

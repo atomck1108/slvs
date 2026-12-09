@@ -88,12 +88,18 @@ pub async fn board_json(desk: &Arc<Desk>, pid: &str) -> anyhow::Result<Value> {
     let stopped = desk.claude_stop.stopped_until().await.is_some();
     // Отметка «запущен на…» у своей доски — в задаче, не в файлах обёртки agtx.
     desk.task_models.annotate(pid, &mut state, stopped);
+    if let Some(m) = state.models.as_mut() {
+        m.effort = Some(super::super::session::effort::board_level(desk).to_string());
+    }
     // Без своей модели и без выбора доски агент идёт на модели доски по умолчанию (opus), а не
     // «как у Claude Code»: её и показываем.
     let def = desk.config().board.default_model.clone();
     for (at, t) in state.tasks.iter_mut().zip(&b.tasks) {
         at.launched_model = t.launched_model.clone();
         at.failover_reason = t.failover_reason.clone();
+        at.effort = t.effort.clone();
+        at.effort_note = t.effort_note.clone();
+        at.failover_pause = t.failover_pause.clone();
         let explicit_auto = at.model_override.as_deref() == Some(crate::task_models::AUTO);
         if at.model.is_none() || (at.model_source.as_deref() == Some("router") && !explicit_auto) {
             at.model = Some(def.clone());

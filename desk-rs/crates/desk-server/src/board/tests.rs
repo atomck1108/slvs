@@ -93,9 +93,13 @@ impl Fake {
     }
     /// Ход агента закончился ответом `text`.
     pub(crate) fn finish_turn(&self, id: &str, text: &str) {
+        // Свой id на каждый ход: одинаковый текст двух ходов — два разных ответа (иначе лента
+        // задачи считает второй повтором и итогом хода остаётся прежний ответ).
+        static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.set_status(id, SessionStatus::Idle);
-        self.emit(id, SessionEvent::Item { item: ChatItem::Assistant { id: format!("a-{text}"), ts: store::now(), text: text.into(), streaming: false, parent_id: None } });
-        self.emit(id, SessionEvent::Item { item: ChatItem::Result { id: format!("r-{text}"), ts: store::now(), cost_usd: 0.0, duration_ms: 1.0, turns: 1, is_error: false, text: None, recover: None } });
+        self.emit(id, SessionEvent::Item { item: ChatItem::Assistant { id: format!("a{n}-{text}"), ts: store::now(), text: text.into(), streaming: false, parent_id: None } });
+        self.emit(id, SessionEvent::Item { item: ChatItem::Result { id: format!("r{n}-{text}"), ts: store::now(), cost_usd: 0.0, duration_ms: 1.0, turns: 1, is_error: false, text: None, recover: None } });
     }
     /// Контекст разговора сессии (как `usage` последнего ответа).
     pub(crate) fn set_context(&self, id: &str, tokens: u64) {
@@ -448,7 +452,7 @@ async fn phases_share_one_session_and_queue_respects_max_parallel() {
     assert!(wt.join("a.txt").exists(), "worktree задачи");
     assert!(t.branch.as_deref().unwrap().starts_with(&format!("task/{}-", a.id)));
     assert_eq!(t.base_branch.as_deref(), Some("main"));
-    assert!(std::fs::read_to_string(e.repo.join(".git/info/exclude")).unwrap().contains(".slvs/"));
+    assert!(!wt.starts_with(&e.repo), "worktree вне дерева репозитория: {}", wt.display());
     assert!(git(&e.repo, &["status", "--porcelain"]).is_empty(), "основное дерево чистое");
     {
         let created = e.fake.created.lock().unwrap();

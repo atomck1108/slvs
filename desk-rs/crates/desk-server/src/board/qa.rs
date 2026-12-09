@@ -306,7 +306,7 @@ pub async fn finish(desk: &Desk, pid: &str, t: &Task, merged: bool) {
                 (Some(a), Some(b)) => agent_changes(&repo, a, b).await.1,
                 _ => vec![],
             };
-            let text = match cheap_lesson(desk, &p, &files).await {
+            let text = match crate::model_router::spend_as(pid, "service/qa", cheap_lesson(desk, &p, &files)).await {
                 Some(l) => l,
                 None => fallback_lesson(&p, &files),
             };

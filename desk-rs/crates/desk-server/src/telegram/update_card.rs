@@ -116,7 +116,14 @@ impl Telegram {
         }
         let t0 = crate::update::now_secs();
         match crate::update::start(desk).await {
-            Ok(()) => {
+            Ok(crate::update::Started::Task { number, .. }) => {
+                let line = format!("🔀 У вас свои правки: заведена задача обновления #{number} — слияние идёт в её worktree, спорные места придут вопросом. После слияния — «Установить» в панели.");
+                let text = render::with_line(&c.text, &line, &known);
+                self.edit_card(bot, chat, c.message_id, &text, no_buttons()).await;
+                self.set_update(Some(UpdCard { state: UpdState::Closed, ..c }));
+                Some(format!("Задача обновления #{number}"))
+            }
+            Ok(crate::update::Started::Build) => {
                 let started = desk.updater.status().await.run_started;
                 let text = render::with_line(&c.text, "⏳ Обновление запущено (из Telegram)… Итог придёт сюда.", &known);
                 self.edit_card(bot, chat, c.message_id, &text, no_buttons()).await;

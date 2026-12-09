@@ -17,7 +17,7 @@ export interface UpdateStatus {
   localCommits: { sha: string; subject: string }[];
   localCount: number;
   dirty: boolean;
-  /** Локальные коммиты и origin разошлись: «Обновить» сольёт их merge --no-edit. */
+  /** Свои коммиты и новое в origin: «Обновить» заведёт задачу обновления (слияние в её worktree). */
   diverged: boolean;
   behindLocal: number;
   headBranch: string | null;
@@ -44,8 +44,25 @@ export interface UpdateStatus {
   logPath: string | null;
   runStarted: number | null;
   runError?: string;
-  /** Недавнее успешное обновление. */
-  updated: { from: string; to: string; at: number } | null;
+  /** Недавнее успешное обновление (`rollback` — это был откат). */
+  updated: { from: string; to: string; at: number; rollback?: boolean } | null;
+  /** Задача обновления поверх своих правок. */
+  updateTask?: UpdateTaskView;
+  /** Прежняя сборка для отката (null — нечем откатываться). */
+  rollback: { commit: string; time: string } | null;
+  /** Ответ `POST /api/update/apply`: пошла сборка или заведена задача обновления. */
+  started?: { kind: 'build' } | { kind: 'task'; project: string; id: string; number: number };
+}
+
+export interface UpdateTaskView {
+  project: string;
+  id: string;
+  number: number;
+  title: string;
+  /** origin/<ветка>, который вливается. */
+  target: string;
+  state: 'running' | 'blocked' | 'merged' | 'cancelled';
+  reason?: string;
 }
 
 // ---------- проекты ----------

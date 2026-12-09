@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 /// Ключи записи проекта, которые читаются на лету (перезапуск не нужен).
-pub const LIVE_KEYS: [&str; 4] = ["warmBuild", "prepareCommands", "prepareTimeoutSecs", "warmCacheMaxGb"];
+pub const LIVE_KEYS: [&str; 5] = ["warmBuild", "prepareCommands", "prepareTimeoutSecs", "warmCacheMaxGb", super::setup::LIVE_KEY];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct WarmSettings {

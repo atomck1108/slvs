@@ -249,7 +249,11 @@ impl DeskSession {
         }
         let tool = input.get("tool_name").and_then(Value::as_str).unwrap_or("");
         let tool_input = input.get("tool_input")?;
-        let cwd = input.get("cwd").and_then(Value::as_str).map(PathBuf::from).or_else(|| Some(PathBuf::from(&self.inner.lock().unwrap().state.cwd)));
+        let hook_cwd = input.get("cwd").and_then(Value::as_str).map(PathBuf::from);
+        if let Some(c) = &hook_cwd {
+            self.inner.lock().unwrap().shell_cwd.note(input.get("tool_use_id").and_then(Value::as_str), c);
+        }
+        let cwd = hook_cwd.or_else(|| Some(PathBuf::from(&self.inner.lock().unwrap().state.cwd)));
         let hit = crate::hard_deny::check_tool(tool, tool_input, cwd.as_deref())?;
         let mut inner = self.inner.lock().unwrap();
         self.hard_denied(&mut inner, &hit);
@@ -277,7 +281,9 @@ impl DeskSession {
         let safety = inner.safety_restore.is_some() && r.decision_reason.as_deref().is_some_and(|s| !s.trim().is_empty());
         // «Разрешать всегда» панели: такие вызовы проходят без карточки.
         // Плюс режим проекта «в рамках проекта — без вопросов» (crate::autonomy).
-        if !safety && (self.shared.rules.is_allowed(&inner.state.project_id, &r.tool_name, &r.input) || self.trusted.allows(&r.tool_name, &r.input)) {
+        // Правила автономии — от текущей папки оболочки этого вызова (хук PreToolUse пришёл раньше).
+        let trusted = self.trusted.at(inner.shell_cwd.take(r.tool_use_id.as_deref()).as_deref());
+        if !safety && (self.shared.rules.is_allowed(&inner.state.project_id, &r.tool_name, &r.input) || trusted.allows(&r.tool_name, &r.input)) {
             self.respond(control_request_id, PermissionResult::allow(r.input.clone()).with_tool_use_id(r.tool_use_id.clone()));
             return;
         }
@@ -312,7 +318,7 @@ impl DeskSession {
         );
         self.upsert(&mut inner, item);
         self.set_status(&mut inner, SessionStatus::Waiting);
-        let dangerous = safety || self.trusted.verdict(&r.tool_name, &r.input) == crate::autonomy::Verdict::Danger;
+        let dangerous = safety || trusted.verdict(&r.tool_name, &r.input) == crate::autonomy::Verdict::Danger;
         self.notify_waiting(&inner.state, &id, &r, dangerous, can_remember);
     }
 

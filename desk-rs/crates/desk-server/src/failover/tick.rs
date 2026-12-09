@@ -223,8 +223,7 @@ impl Failover {
             }
             let preferred = self.state.lock().unwrap().switched.iter().find(|w| w.matches(s)).map(|w| w.preferred.clone()).unwrap_or(current.clone());
             let (chain, _) = self.chain(Some(&s.project_id), role);
-            let mut full: Vec<String> = preferred.iter().cloned().collect();
-            full.extend(expand(&chain, preferred.as_deref(), &models));
+            let full = Self::candidates(&chain, preferred.as_deref(), &models, role);
             if pick(&full, current.as_deref(), current.as_deref(), role, &av).is_none() {
                 continue;
             }
@@ -239,6 +238,9 @@ impl Failover {
     /// Своя модель снова отвечает: одно «продолжай» сорванной сессии.
     async fn resume_parked(&self, env: &dyn FailoverEnv, s: &SessionState, p: &Parked, model: Option<&str>) {
         self.unpark(s);
+        if let Some(task) = crate::board::session::task_of_key(s.task_key.as_deref()) {
+            env.task_paused(&s.project_id, task, None).await;
+        }
         let backend = env.backend();
         let notice = format!("Модель {} снова доступна → продолжаю прерванную работу", name(model));
         let _ = backend.post_notice(&s.id, &notice).await;

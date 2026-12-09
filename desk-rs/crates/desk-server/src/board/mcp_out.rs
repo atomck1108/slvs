@@ -82,9 +82,10 @@ pub fn clip_tail(text: &str, max: usize) -> String {
     format!("…{}", text.chars().skip(n - max).collect::<String>())
 }
 
-/// Строка задачи: `#145 6be6fcff planning/working 30% high L — Заголовок | стоит: … | ждёт #3 | …`.
+/// Строка задачи: `#145 6be6fcff planning/working 30% high L opus·high — Заголовок | стоит: … | ждёт #3 | …`.
 /// Заголовок и пояснения обрезаны; приоритет — только не обычный.
-pub fn task_line(idx: &HashMap<&str, &Task>, t: &Task, percent: Option<u8>, repo: bool) -> String {
+/// `own` — своя модель задачи (`task_models`): видна, пока агент не запущен.
+pub fn task_line(idx: &HashMap<&str, &Task>, t: &Task, percent: Option<u8>, repo: bool, own: Option<&str>) -> String {
     let mut head = format!("#{} {} {}", t.number, t.id, t.status);
     if let Some(ps) = t.phase_status.as_deref().filter(|_| t.status != "done") {
         head.push('/');
@@ -100,6 +101,13 @@ pub fn task_line(idx: &HashMap<&str, &Task>, t: &Task, percent: Option<u8>, repo
     if let Some(s) = super::schedule::size_of(t) {
         head.push(' ');
         head.push_str(&s);
+    }
+    // Модель и уровень рассуждения: запущенная модель, иначе выбранная; уровень — свой задачи.
+    let model = t.launched_model.as_deref().filter(|m| !m.is_empty()).or(own.filter(|m| !m.is_empty()));
+    let mode: Vec<&str> = model.into_iter().chain(t.effort.as_deref()).collect();
+    if !mode.is_empty() {
+        head.push(' ');
+        head.push_str(&mode.join("·"));
     }
     head.push_str(" — ");
     head.push_str(&store::clip(&one_line(&t.title), 80));
@@ -155,7 +163,7 @@ pub fn task_line(idx: &HashMap<&str, &Task>, t: &Task, percent: Option<u8>, repo
 }
 
 /// `list_tasks` текстом: шапка со счётом по колонкам и строка на задачу.
-pub fn list_text(b: &BoardFile, o: &ListOpts, percent: impl Fn(&str) -> Option<u8>) -> String {
+pub fn list_text(b: &BoardFile, o: &ListOpts, percent: impl Fn(&str) -> Option<u8>, own: &std::collections::BTreeMap<String, String>) -> String {
     let idx = b.index();
     let (shown, cut) = pick(b.sorted(), o);
     let mut repos: Vec<&str> = b.tasks.iter().filter_map(|t| t.repo_name.as_deref()).collect();
@@ -178,7 +186,7 @@ pub fn list_text(b: &BoardFile, o: &ListOpts, percent: impl Fn(&str) -> Option<u
     }
     for t in shown {
         out.push('\n');
-        out.push_str(&task_line(&idx, t, percent(&t.id), repos.len() > 1));
+        out.push_str(&task_line(&idx, t, percent(&t.id), repos.len() > 1, own.get(&t.id).map(String::as_str)));
     }
     out
 }

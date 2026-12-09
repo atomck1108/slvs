@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/p/{pid}/board/metrics/models", get(models_route))
         .route("/api/p/{pid}/board/tasks/{id}/metrics", get(task_route))
         .merge(super::super::prices::routes())
+        .merge(super::super::spend::routes())
         .merge(super::super::budget::routes())
         .merge(super::super::digest::routes())
         .merge(super::super::efficiency::routes())

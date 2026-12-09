@@ -378,6 +378,16 @@ fn dangerous_commands_go_to_owner() {
 }
 
 #[test]
+fn worktree_outside_repo_is_task_worktree() {
+    let wt = "/home/u/.config/slvs/worktrees/p/server/7-x";
+    let tr = Trusted::new(&[wt.into()], PathBuf::from(HOME)).with_read_only(&["/home/u/server".into()]);
+    assert_eq!(verdict_of(&tr, &format!("git -C {wt} reset --hard origin/develop")), Allow);
+    assert_eq!(tr.verdict("Edit", &inp(json!({"file_path": format!("{wt}/src/a.ts")}))), Allow);
+    assert_eq!(verdict_of(&tr, "cat ~/.config/slvs/config.json"), Danger, "остальное в папке панели — по-прежнему ключи");
+    assert_eq!(verdict_of(&tr, "git -C /home/u/server reset --hard"), Danger);
+}
+
+#[test]
 fn main_checkout_is_read_only_for_task_agent() {
     let tr = task_agent();
     // Читать основное дерево можно, писать — спросить (куратора), reset --hard там — опасно.
@@ -595,5 +605,117 @@ fn bash_dangerous_asks() {
         "chmod -R 777 .",
     ] {
         assert!(!bash(c), "должно спросить: {c}");
+    }
+}
+
+/// Агент задачи после `cd` в подпапку worktree (папка из хука PreToolUse): `cd ..`, `$PWD`, свой
+/// дом стенда во временной папке, перенос своих временных папок в worktree, docker с лимитом и
+/// томами из worktree — без вопроса. Выход из worktree, sudo, история git, публикация, docker без
+/// лимита или с папкой хоста — по-прежнему спрашивают (или опасно).
+#[test]
+fn task_worktree_scope_follows_shell_cwd() {
+    let sub = format!("{SLVS_WT}/desk-rs/crates");
+    let tr = slvs_task().at(Some(Path::new(&sub)));
+    for c in [
+        "cd .. && sed -i 's/a/b/' src/x.rs && git add -A && git commit -qm x",
+        "cd ../.. && cat > workspaCE/x.ts <<'EOF'\nexport const x = 1;\nEOF",
+        "W=$PWD/.arch-ci; rm -rf \"$W\"; mv /tmp/slvs-ci \"$W\" && sed -i '1a set -e' \"$W/job.sh\"",
+        "W=$PWD/.ci; ionice -c3 nice -n 10 docker run --rm --memory=8g --cpus=4 -v \"$W/ws\":/ws -v \"$W/job.sh\":/job.sh:ro archlinux:base-devel bash /job.sh",
+        "docker run --rm -m 4g -v /tmp/stand:/data alpine ls /data; docker ps -a; docker rm abc123",
+        "t=$(mktemp -d /tmp/slvs-run.XXXX); export HOME=$t XDG_CONFIG_HOME=$t/.config; cd $t && ./slvs --version",
+        "HOME=/tmp/stand/home DESK_PORT=4472 setsid ./target/debug/desk-server > /tmp/stand/log 2>&1 &",
+        "LANG=C pacman -Qip /tmp/out/slvs.pkg.tar.zst && pacman -Qlpq /tmp/out/slvs.pkg.tar.zst",
+        "cargo build -p desk-server && cargo test -p desk-claude 2>&1 | tail -3",
+    ] {
+        assert_eq!(verdict_of(&tr, c), Allow, "{c}");
+    }
+    // Относительные пути — от папки оболочки, а не от корня worktree.
+    assert_eq!(verdict_of(&tr, "cd ../../.. && rm -rf x"), Ask, "из worktree вверх — основное дерево, не своё");
+    assert_eq!(verdict_of(&slvs_task().at(Some(Path::new("/home/u/repo/desk-rs"))), "sed -i 's/a/b/' x.rs"), Ask, "основное дерево — только чтение");
+    for c in [
+        "W=$PWD/../../../..; rm -rf $W/other",
+        "cd /home/u/repo && git commit -am x",
+        "sudo pacman -S foo",
+        "git push origin HEAD",
+        "git filter-branch --tree-filter 'rm -f x' HEAD",
+        "git -C /home/u/repo merge task/129-x",
+        "docker run --rm -v \"$PWD\":/w alpine ls",
+        "docker run --rm --memory=2g -v /home/u/repo:/w alpine touch /w/x",
+        "docker run --rm --memory=2g --privileged alpine ls",
+        "docker -H tcp://host:2375 run --memory=1g alpine",
+        "docker system prune -af",
+        "HOME=/home/u/other; cd && rm -rf build",
+        "export HOME=/tmp; ls",
+        "HOME=$X/h ./run.sh",
+        "CDPATH=/home/u cd other && rm -rf x",
+        "pacman -Qdtq | pacman -Rns -",
+        "cd /tmp && PWD=/home/u; rm -rf $PWD/x",
+    ] {
+        assert_ne!(verdict_of(&tr, c), Allow, "{c}");
+    }
+    // `$PWD` после `cd` — уже другая папка: не подставляется.
+    assert_ne!(verdict_of(&tr, "cd /tmp && rm -rf $PWD/x"), Allow);
+    // Тело here-doc в оболочку видит свои переменные: подстановки нет.
+    assert_ne!(verdict_of(&tr, "T=/tmp/x; bash <<'EOF'\nrm -rf $T/*\nEOF"), Allow);
+}
+
+/// Замер по истории: `PERMIT_REPLAY=файл.json` (список `{cmd, cwd}` запросов разрешений, дошедших до
+/// куратора) — сколько из них правила пропустили бы сейчас. Корни — как у агента задачи доски.
+#[test]
+#[ignore]
+fn permit_replay() {
+    let Ok(path) = std::env::var("PERMIT_REPLAY") else { return };
+    let list: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let home = std::env::var("HOME").unwrap();
+    let (mut allowed, mut total) = (0, 0);
+    for r in &list {
+        let (Some(cmd), Some(cwd)) = (r["full"].as_str().or(r["cmd"].as_str()), r["cwd"].as_str()) else { continue };
+        let wt = cwd.find("/.slvs/worktrees/").map(|i| {
+            let rest = &cwd[i + "/.slvs/worktrees/".len()..];
+            format!("{}{}", &cwd[..i + "/.slvs/worktrees/".len()], rest.split('/').next().unwrap())
+        });
+        let Some(wt) = wt else { continue };
+        let main = wt[..wt.find("/.slvs/worktrees/").unwrap()].to_string();
+        let tr = Trusted::new(&[wt.clone(), format!("{home}/.config/slvs/uploads/slvs")], PathBuf::from(&home)).with_read_only(&[main]).with_git_merge(false);
+        let tr = replay_at(tr, cwd);
+        let v = tr.verdict("Bash", &inp(json!({ "command": cmd })));
+        total += 1;
+        if v == Allow {
+            allowed += 1;
+        }
+        println!("#{} {:?}: {}", r["task"], v, cmd.chars().take(110).collect::<String>().replace('\n', " ⏎ "));
+        if v != Allow && std::env::var("EXPLAIN").is_ok() {
+            explain(&tr, cmd);
+        }
+    }
+    println!("allowed {allowed} of {total}");
+}
+
+fn replay_at(tr: Trusted, cwd: &str) -> Trusted {
+    tr.at(Some(Path::new(cwd)))
+}
+
+/// Какие части команды не прошли (для замера по истории).
+fn explain(tr: &Trusted, cmd: &str) {
+    let stripped = shell::strip_heredocs(cmd);
+    let script = shell_vars::with_pwd(&stripped.script, &tr.cwd().unwrap().to_string_lossy());
+    let vars = shell_vars::expand(&script, stripped.to_shell);
+    if vars.risky_env && !tr.own_home(&vars) {
+        println!("    env: {:?}", vars.home);
+    }
+    for segments in shell::readings(&vars.text) {
+        let mut dir = tr.cwd().map(Path::to_path_buf);
+        for seg in &segments {
+            let v = tr.segment(&seg.raw, &mut dir);
+            if v != Allow {
+                println!("    {v:?} [{}] {}", dir.as_deref().map(|d| d.display().to_string()).unwrap_or_default(), seg.raw.chars().take(160).collect::<String>());
+            }
+        }
+    }
+    for inner in shell::substitutions(&vars.text).iter().chain(&stripped.expanded) {
+        let v = tr.bash(inner);
+        if v != Allow {
+            println!("    {v:?} $( {} )", inner.chars().take(160).collect::<String>());
+        }
     }
 }

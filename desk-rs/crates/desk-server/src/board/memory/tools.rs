@@ -110,7 +110,7 @@ pub fn tools() -> Vec<Value> {
         t(
             "plan_insert",
             "Add a direction (default: after the current item). urgent: the owner said «срочно/сейчас» — it becomes current, the current one is paused.",
-            json!({ "text": s("a direction, not a command"), "after": s("id | current | start | end"), "why": s("why"), "urgent": { "type": "boolean" }, "reason": s("where it comes from") }),
+            json!({ "text": s("a direction, not a command"), "after": s("id | current | start | end"), "why": s("why"), "urgent": { "type": "boolean", "description": "the owner said «срочно/сейчас»: the item becomes current, the current one is paused" }, "reason": s("where it comes from") }),
             &["text"],
         ),
         t(

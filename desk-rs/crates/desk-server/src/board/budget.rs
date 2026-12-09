@@ -395,7 +395,8 @@ pub fn size_in_report(report: &str) -> Option<String> {
 
 // ---------- фазы ----------
 
-/// Заметка в сообщение фазы: на Planning — просьба оценить размер, после `warnPct` — остаток бюджета.
+/// Заметка в сообщение фазы: на Planning — просьба оценить размер, после `warnPct` — остаток бюджета,
+/// всегда — строка времени и денег ([`Pace`]).
 pub fn phase_note(desk: &Desk, pid: &str, id: &str, phase: &str) -> Option<String> {
     let t = desk.board.task(pid, id).ok()?;
     let mut parts = Vec::new();
@@ -410,7 +411,67 @@ pub fn phase_note(desk: &Desk, pid: &str, id: &str, phase: &str) -> Option<Strin
         });
         parts.push(n);
     }
+    // Время и деньги — в каждое сообщение фазы, при возврате и после перезапуска (не в системный промпт: кэш).
+    if let Some(p) = pace(desk, pid, id) {
+        parts.push(p.text());
+    }
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// Что агенту видно о времени и деньгах задачи (строка [`pace_line`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Pace {
+    /// Минут с первого запуска фазы.
+    pub elapsed_min: i64,
+    pub spent: f64,
+    pub budget: Option<f64>,
+    /// Оценка стоимости по истории ([`estimate`]) и откуда она.
+    pub estimate: Option<(f64, String)>,
+    pub size: Option<String>,
+}
+
+impl Pace {
+    /// «Быстро»: маленькая задача или потрачено от 80% бюджета или оценки; иначе — не спешить.
+    pub fn quick(&self) -> bool {
+        let near = |limit: Option<f64>| limit.is_some_and(|l| l > 0.0 && self.spent >= 0.8 * l);
+        self.size.as_deref() == Some("S") || near(self.budget) || near(self.estimate.as_ref().map(|e| e.0))
+    }
+
+    /// Одна строка с настоящими числами: сколько прошло, потрачено, бюджет и оценка, если есть, и темп.
+    pub fn text(&self) -> String {
+        let time = match self.elapsed_min {
+            m if m < 60 => format!("{} min", m.max(0)),
+            m => format!("{} h {:02} min", m / 60, m % 60),
+        };
+        let mut s = format!("Time and budget: {time} on the task, spent {}", usd(self.spent));
+        if let Some(b) = self.budget {
+            s.push_str(&format!(" of the {} budget (the panel pauses the task at the limit)", usd(b)));
+        }
+        if let Some((e, from)) = &self.estimate {
+            s.push_str(&format!("; estimate ~{} ({from})", usd(*e)));
+        }
+        if let Some(sz) = &self.size {
+            s.push_str(&format!("; size {sz}"));
+        }
+        s.push_str(if self.quick() {
+            ". Pace: finish quickly — the essentials first, no extras."
+        } else {
+            ". Pace: no rush — use the time and tools the work needs."
+        });
+        s
+    }
+}
+
+/// [`Pace`] задачи: время — от первого запуска фазы (иначе от создания), расход — метрики,
+/// оценка — средняя по истории для размера и модели задачи.
+pub fn pace(desk: &Desk, pid: &str, id: &str) -> Option<Pace> {
+    let t = desk.board.task(pid, id).ok()?;
+    let start = t.history.iter().find(|h| h.kind == "phase").map(|h| h.at.as_str()).unwrap_or(&t.created_at);
+    let start = chrono::DateTime::parse_from_rfc3339(start).ok()?;
+    let elapsed_min = (chrono::Utc::now() - start.with_timezone(&chrono::Utc)).num_minutes();
+    let model = t.sdk_model.clone().or(t.launched_model.clone());
+    let estimate = t.size.as_deref().and_then(|sz| estimate(desk, pid, Some(sz), model.as_deref()));
+    Some(Pace { elapsed_min, spent: desk.board.metrics.task_spent(pid, id), budget: t.budget, estimate, size: t.size.clone() })
 }
 
 /// Итог Planning: размер из строки «РАЗМЕР: …».

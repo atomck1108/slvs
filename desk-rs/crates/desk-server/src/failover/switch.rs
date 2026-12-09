@@ -66,16 +66,22 @@ impl Failover {
         let models = env.models().await;
         let stopped = env.claude_stopped().await;
         let (chain, source) = self.chain(Some(&s.project_id), role);
-        let mut full: Vec<String> = preferred.iter().cloned().collect();
-        full.extend(expand(&chain, preferred.as_deref(), &models));
+        let full = Self::candidates(&chain, preferred.as_deref(), &models, role);
         let cooldowns = self.state.lock().unwrap().cooldowns.clone();
         let paid = env.allow_paid() || paid_consent(&chain, source);
         let av = self.availability(&models, stopped || (t.kind == "claude_stop"), paid, &cooldowns);
         let Some(next) = pick(&full, current.as_deref(), current.as_deref(), role, &av) else {
             tracing::warn!("сессия {}: {head} — в цепочке нет доступной модели", s.id);
-            let _ = backend
-                .post_notice(&s.id, &format!("{head} — переключиться не на что: все модели цепочки «{}» недоступны. Продолжу сам, когда какая-нибудь освободится{}.", role.key(), self.earliest_free().map(|u| format!(" (≈ {})", hhmm(&u))).unwrap_or_default()))
-                .await;
+            let when = self.earliest_free().map(|u| format!(" (≈ {})", hhmm(&u))).unwrap_or_default();
+            let text = if role == Role::Task {
+                format!("{head} — модели не слабее {} нет: задача на паузе, продолжу сам, когда такая освободится{when}.", name(preferred.as_deref()))
+            } else {
+                format!("{head} — переключиться не на что: все модели цепочки «{}» недоступны. Продолжу сам, когда какая-нибудь освободится{when}.", role.key())
+            };
+            let _ = backend.post_notice(&s.id, &text).await;
+            if let Some(task) = &task_id {
+                env.task_paused(&s.project_id, task, Some(&format!("{head}; нет модели не слабее {}", name(preferred.as_deref())))).await;
+            }
             self.park(s, t, current.as_deref(), &head);
             self.record(event("none", None, false, &s.id));
             env.emit(DeskEvent::ModelFailover { notice: None });
@@ -197,6 +203,7 @@ impl Failover {
         let ev = event("switch", Some(next.clone()), restart, &id);
         self.record(ev.clone());
         if let Some(task) = &task_id {
+            env.task_paused(&s.project_id, task, None).await;
             env.task_switched(&s.project_id, task, Some(&next), Some(&head)).await;
             env.curator_note(&s.project_id, task, &format!("агент переключён на модель {next}: {head}")).await;
         }

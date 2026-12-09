@@ -181,6 +181,7 @@ impl DeskSession {
                 handoff: opts.handoff.clone(),
                 init_model: None,
                 answer_model: None,
+                shell_cwd: Default::default(),
             }),
             events,
             process,

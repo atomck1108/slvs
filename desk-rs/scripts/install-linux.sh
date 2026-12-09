@@ -6,6 +6,8 @@
 #   desk-rs/scripts/install-linux.sh            собрать фронт и AppImage, поставить
 #   desk-rs/scripts/install-linux.sh --no-build поставить уже собранный AppImage
 #   desk-rs/scripts/install-linux.sh --remove-electron  то же + удалить остатки Electron-сборки
+#   desk-rs/scripts/install-linux.sh --rollback  вернуть прежнюю сборку (<AppImage>.prev и
+#                                                install.prev.json, их оставляет каждая установка)
 #
 # В конце пишет DATA_DIR/install.json (клон, ветка, коммит) — по нему приложение само находит новые
 # коммиты и обновляется кнопкой (README, «Обновление из программы»). Строки «##SLVS-STAGE i/n этап
@@ -20,12 +22,14 @@ desk="$root/workspaCE"
 rs="$root/desk-rs"
 build=1
 remove_electron=0
+rollback=0
 # Ключи сборки владельца (`scripts/private/install-linux.sh`, функция slvs_install_extra).
 extra=()
 for arg in "$@"; do
   case "$arg" in
     --no-build) build=0 ;;
     --remove-electron) remove_electron=1 ;;
+    --rollback) rollback=1; build=0 ;;
     *)
       if [ -f "$rs/scripts/private/install-linux.sh" ]; then extra+=("$arg"); else
         echo "Неизвестный ключ: $arg" >&2; exit 2
@@ -37,7 +41,7 @@ done
 # панели: задачи доски идут в ветках этого репозитория). Новый архив поверх ложится следующим
 # коммитом. Уже подключённый origin (свой репозиторий человека, см. update.rs) при этом сохраняется:
 # git init не повторяется, история и адрес не трогаются.
-if ! git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+if [ "$rollback" = 0 ] && ! git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   src="$HOME/slvs"
   if [ "$root" != "$src" ]; then
     echo "== Исходники — в ~/slvs"
@@ -72,17 +76,24 @@ if [ "$build" = 1 ]; then
 fi
 
 stage 5 install
-target_dir="${CARGO_TARGET_DIR:-$rs/target}"
-image="$(ls -t "$target_dir"/release/bundle/appimage/*.AppImage 2>/dev/null | head -1 || true)"
-if [ -z "$image" ]; then
-  echo "Нет собранного AppImage в $target_dir/release/bundle/appimage — запустите без --no-build" >&2
-  exit 1
-fi
-
 apps="$HOME/Applications"
 target="$apps/SLVS.AppImage"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+slvs_data="${DESK_DATA_DIR:-$config_home/slvs}"
+if [ "$rollback" = 1 ]; then
+  if [ ! -f "$target.prev" ] || [ ! -f "$slvs_data/install.prev.json" ]; then
+    echo "Прежней сборки нет ($target.prev, $slvs_data/install.prev.json) — откатываться не на что" >&2
+    exit 1
+  fi
+else
+  target_dir="${CARGO_TARGET_DIR:-$rs/target}"
+  image="$(ls -t "$target_dir"/release/bundle/appimage/*.AppImage 2>/dev/null | head -1 || true)"
+  if [ -z "$image" ]; then
+    echo "Нет собранного AppImage в $target_dir/release/bundle/appimage — запустите без --no-build" >&2
+    exit 1
+  fi
+fi
 icons="$data_home/icons/hicolor"
 entries="$data_home/applications"
 icon_src="$rs/crates/desk-app/icons"
@@ -111,9 +122,26 @@ if pgrep -f "$running" >/dev/null; then
   fi
 fi
 
+# Откат: прежняя и текущая сборки меняются местами (повторный откат возвращает новую).
+if [ "$rollback" = 1 ]; then
+  echo "== Откат: возвращаю прежнюю сборку"
+  mv -f "$target" "$target.swap" 2>/dev/null || true
+  mv -f "$target.prev" "$target"
+  [ -f "$target.swap" ] && mv -f "$target.swap" "$target.prev"
+  if [ -f "$slvs_data/install.json" ]; then mv -f "$slvs_data/install.json" "$slvs_data/install.swap.json"; fi
+  mv -f "$slvs_data/install.prev.json" "$slvs_data/install.json"
+  if [ -f "$slvs_data/install.swap.json" ]; then mv -f "$slvs_data/install.swap.json" "$slvs_data/install.prev.json"; fi
+  echo "Возвращена сборка из $slvs_data/install.json"
+  env -u WEBKIT_DISABLE_DMABUF_RENDERER -u WEBKIT_DISABLE_COMPOSITING_MODE nohup "$target" >/dev/null 2>&1 &
+  echo "Запущено."
+  exit 0
+fi
+
 if command -v remove_legacy >/dev/null; then remove_legacy; fi
 
 mkdir -p "$apps" "$entries"
+# Прежняя сборка — для отката (`--rollback`, кнопка «Откатить» в панели).
+if [ -f "$target" ]; then cp -f "$target" "$target.prev"; fi
 install -m 755 "$image" "$target"
 
 for size in 32 48 64 128 256 512; do
@@ -142,14 +170,15 @@ gtk-update-icon-cache -q -t "$icons" >/dev/null 2>&1 || true
 # KDE читает меню из своего кэша: без пересборки ярлык обновится только после перезахода.
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 
-# Откуда поставлено: приложение сверяет коммит с origin и предлагает обновиться.
-slvs_data="${DESK_DATA_DIR:-$config_home/slvs}"
+# Откуда поставлено: приложение сверяет коммит с origin и предлагает обновиться. Прежний install.json —
+# в install.prev.json (откат возвращает его вместе с прежней сборкой).
 json_str() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }
 if commit="$(git -C "$root" rev-parse HEAD 2>/dev/null)"; then
   branch="$(git -C "$root" symbolic-ref --short -q HEAD || echo "")"
   mkdir -p "$slvs_data"
-  printf '{\n  "repo": %s,\n  "branch": %s,\n  "commit": %s,\n  "time": %s\n}\n' \
-    "$(json_str "$root")" "$(json_str "$branch")" "$(json_str "$commit")" "$(json_str "$(date -Iseconds)")" \
+  if [ -f "$target.prev" ] && [ -f "$slvs_data/install.json" ]; then cp -f "$slvs_data/install.json" "$slvs_data/install.prev.json"; fi
+  printf '{\n  "repo": %s,\n  "branch": %s,\n  "commit": %s,\n  "time": %s,\n  "app": %s\n}\n' \
+    "$(json_str "$root")" "$(json_str "$branch")" "$(json_str "$commit")" "$(json_str "$(date -Iseconds)")" "$(json_str "$target")" \
     > "$slvs_data/install.json"
   echo "Коммит сборки: ${commit:0:10} ($branch) — записан в $slvs_data/install.json"
 fi

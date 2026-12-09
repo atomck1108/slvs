@@ -91,6 +91,15 @@ async fn gate(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str) -> Gate {
     result
 }
 
+/// Имя репозитория задачи из `repos` проекта (по пути); одно-репозиторный проект — его имя или пусто.
+pub fn repo_name(ctx: &ProjectCtx, t: &Task) -> String {
+    if let Some(n) = t.repo_name.clone().filter(|n| !n.is_empty()) {
+        return n;
+    }
+    let path = t.repo.as_deref().unwrap_or_default();
+    ctx.repos.iter().find(|(_, p)| p == path).or(ctx.repos.first().filter(|_| ctx.repos.len() == 1)).map(|(n, _)| n.clone()).unwrap_or_default()
+}
+
 async fn gate_steps(desk: &Arc<Desk>, ctx: &ProjectCtx, t: &Task, wt: &Path, base: &str, q: &QualityConfig) -> Gate {
     let (pid, id) = (ctx.id.as_str(), t.id.as_str());
     if q.presync {
@@ -117,10 +126,11 @@ async fn gate_steps(desk: &Arc<Desk>, ctx: &ProjectCtx, t: &Task, wt: &Path, bas
         return Gate::Owner(held);
     }
     let mut results = Vec::new();
-    if !q.checks.is_empty() {
+    let checks = q.checks_for(&repo_name(ctx, t));
+    if !checks.is_empty() {
         super::super::gate_resume::stage(desk, pid, id, "checks");
         let env = task_env(desk, pid, wt);
-        for c in &q.checks {
+        for c in &checks {
             let r = if !c.only_if.is_empty() && !any_match(&c.only_if, &diff.files) {
                 CheckResult { name: c.name.clone(), command: c.command.clone(), ok: true, skipped: true, ..CheckResult::default() }
             } else {

@@ -97,7 +97,9 @@ pub fn watch_task(desk: &Arc<Desk>, pid: &str, task_id: &str, session_id: &str) 
                         changed(&desk, &pid);
                     }
                     ChatItem::Result { is_error, text, .. } => {
-                        let report = desk.board.tracks.lock().unwrap().get(&key).and_then(|t| t.last_text.clone());
+                        // Ответ этого хода: забираем, чтобы ход без текста не унаследовал прежний
+                        // (прежний «ИТОГ: готово» в Running увёл бы задачу на ворота без нового вердикта).
+                        let report = desk.board.tracks.lock().unwrap().get_mut(&key).and_then(|t| t.last_text.take());
                         let report = report.or(text).unwrap_or_default();
                         let _ = desk.board.update_task(&pid, &task_id, |t| {
                             t.last_report = Some(store::clip(&report, 4000));

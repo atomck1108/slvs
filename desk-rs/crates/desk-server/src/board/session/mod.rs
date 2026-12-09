@@ -3,6 +3,7 @@
 
 mod curator;
 mod curator_watch;
+pub(crate) mod effort;
 mod notes;
 mod task_start;
 mod watch;

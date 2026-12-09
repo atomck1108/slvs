@@ -148,7 +148,7 @@ async fn compact_inner(desk: &Arc<Desk>, pid: &str, agent: &Agent, why: &str) ->
             "max_tokens": 2500,
             "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
         });
-        let text = match crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, Duration::from_secs(90)).await {
+        let text = match crate::model_router::spend_as(pid, "service/compact", crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, Duration::from_secs(90))).await {
             Ok(t) => t,
             Err(e) => {
                 errors.push(format!("{m}: {e:#}"));

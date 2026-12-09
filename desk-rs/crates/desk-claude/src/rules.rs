@@ -102,6 +102,23 @@ impl PermissionRules {
         });
     }
 
+    /// Разовая чистка файла от правил Bash, не похожих на команду ([`clean_bash_rules`]): по проекту (было, стало).
+    pub fn clean_junk(&self) -> BTreeMap<String, (usize, usize)> {
+        let dirs = agent_path_dirs();
+        let mut out = BTreeMap::new();
+        let mut store = self.store.lock().unwrap();
+        *store = read_json_or_default(&self.path);
+        let changed = clean_bash_rules(&mut store, &dirs);
+        if !changed.is_empty() {
+            if let Err(e) = write_json_pretty(&self.path, &*store) {
+                tracing::warn!("не записать {}: {e:#}", self.path.display());
+                return out;
+            }
+            out = changed;
+        }
+        out
+    }
+
     /// Перечитать, если файл поправили руками.
     pub fn reload(&self) {
         *self.store.lock().unwrap() = read_json_or_default(&self.path);
@@ -124,6 +141,18 @@ const WITH_SUBCOMMAND: &[&str] =
 
 /// Обёртки запускают другую команду: правило ставим на неё, а не на обёртку.
 const WRAPPERS: &[&str] = &["env", "nice", "nohup", "time", "timeout", "stdbuf", "command"];
+
+/// Слова оболочки перед командой части (`do rm x`, `if test …`, `! grep`): правило — на команду за ними.
+const LEAD_KEYWORDS: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "!", "{"];
+
+/// Части-конструкции без своей команды (`for x in …`, `done`, `esac`): правила с них нет.
+const STRUCTURE_KEYWORDS: &[&str] = &["for", "case", "select", "done", "fi", "esac", "}", "in", "function", ";;"];
+
+/// Встроенные команды оболочки: в `PATH` их нет, а правилом быть могут.
+const BUILTINS: &[&str] = &["cd", "echo", "printf", "pwd", "test", "[", "true", "false", "type", "export", "set", "unset", "read", "wait", "jobs", "ulimit", "umask", "pushd", "popd", "dirs", "hash", "alias", "trap", "shift", "sleep", "setopt", "history", "fc", "builtin", "exit"];
+
+/// Слова кода, совпадающие с программами (`import` — ImageMagick): из тел скриптов, не правила.
+const CODE_WORDS: &[&str] = &["import", "from", "def", "class", "return", "print", "with", "try", "except", "assert", "await", "const", "let", "var"];
 
 fn re(pattern: &'static str, cell: &'static OnceLock<Regex>) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("regex"))
@@ -182,8 +211,11 @@ fn is_wrapper_arg(w: &str) -> bool {
 fn prefix_of(segment: &str) -> Option<String> {
     let mut w: std::collections::VecDeque<String> = words(segment).into();
     // Переменные окружения и обёртки с их флагами/аргументами («timeout 30», «env -i») пропускаем.
+    if w.front().is_some_and(|x| STRUCTURE_KEYWORDS.contains(&x.as_str())) {
+        return None;
+    }
     loop {
-        while w.front().is_some_and(|x| is_env_assignment(x)) {
+        while w.front().is_some_and(|x| is_env_assignment(x) || LEAD_KEYWORDS.contains(&x.as_str())) {
             w.pop_front();
         }
         match w.front() {
@@ -244,7 +276,7 @@ fn unsafe_shape(command: &str) -> bool {
 pub(crate) fn strip_wrappers(segment: &str) -> String {
     let mut w: std::collections::VecDeque<String> = words(segment).into();
     loop {
-        while w.front().is_some_and(|x| is_env_assignment(x)) {
+        while w.front().is_some_and(|x| is_env_assignment(x) || LEAD_KEYWORDS.contains(&x.as_str())) {
             w.pop_front();
         }
         if w.len() < 2 || !WRAPPERS.contains(&basename(&w[0])) {
@@ -316,11 +348,47 @@ pub fn never_remembered(part: &str) -> bool {
     never().iter().any(|r| r.is_match(part))
 }
 
+/// Правило Bash похоже на команду: голова — имя программы из `PATH` агента или встроенная команда
+/// оболочки, без кода и знаков (`try:`, `{`, `open(f,'w')`, `''` из тел скриптов — нет).
+pub fn plausible_rule(rule: &str, path_dirs: &[String]) -> bool {
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    static SUB: OnceLock<Regex> = OnceLock::new();
+    let mut w = rule.split(' ');
+    let Some(head) = w.next() else { return false };
+    let sub_ok = w.all(|x| re(r"^[A-Za-z0-9_][A-Za-z0-9_.:+-]*$", &SUB).is_match(x));
+    let head_ok = re(r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$", &HEAD).is_match(head) && !LEAD_KEYWORDS.contains(&head) && !STRUCTURE_KEYWORDS.contains(&head) && !CODE_WORDS.contains(&head);
+    sub_ok && head_ok && (BUILTINS.contains(&head) || crate::shell_env::which_in(head, path_dirs).is_some())
+}
+
+/// Папки поиска программ агента: `PATH` входной оболочки (если уже прочитан), панели, обычные места.
+pub fn agent_path_dirs() -> Vec<String> {
+    let login = crate::shell_env::login().get(false);
+    let current = std::env::var("PATH").ok();
+    crate::shell_env::search_path(login.get("PATH").map(String::as_str), current.as_deref(), &dirs::home_dir().unwrap_or_default())
+}
+
+/// Убрать из правил Bash всё, что не похоже на команду (обрывки тел here-doc и скриптов из прежних
+/// версий): по проекту — (было, стало).
+pub fn clean_bash_rules(store: &mut BTreeMap<String, ProjectRules>, path_dirs: &[String]) -> BTreeMap<String, (usize, usize)> {
+    let mut out = BTreeMap::new();
+    for (pid, rules) in store.iter_mut() {
+        let before = rules.bash.len();
+        rules.bash.retain(|r| plausible_rule(r, path_dirs));
+        if rules.bash.len() != before {
+            out.insert(pid.clone(), (before, rules.bash.len()));
+        }
+    }
+    out
+}
+
 /// Что запомнит «Разрешать всегда» для этого вызова; `None` — запомнить нечего.
 pub fn remember_preview(tool_name: &str, input: &Map<String, Value>) -> Option<Vec<String>> {
     if tool_name == "Bash" {
         let check = analyze_bash(&command_of(input));
-        return (!check.rememberable.is_empty() && check.blocked.is_empty()).then_some(check.rememberable);
+        let dirs = agent_path_dirs();
+        // Хоть одна часть не похожа на команду — разбор ошибся (тело скрипта): не запоминаем ничего.
+        let ok = !check.rememberable.is_empty() && check.blocked.is_empty() && check.rememberable.iter().all(|r| plausible_rule(r, &dirs));
+        return ok.then_some(check.rememberable);
     }
     // Вопросы и план — не разрешения.
     if tool_name == "AskUserQuestion" || tool_name == "ExitPlanMode" {
@@ -373,6 +441,25 @@ mod tests {
         assert_eq!(remember_preview("Bash", &input("rm x")), None);
         assert_eq!(remember_preview("AskUserQuestion", &Map::new()), None);
         assert_eq!(remember_preview("Edit", &Map::new()), Some(vec!["Edit".into()]));
+    }
+
+    #[test]
+    fn rules_only_from_command_heads() {
+        // `do rm x` — команда `rm`, а не правило «do».
+        assert_eq!(analyze_bash("for f in a b; do rm $f; done").blocked, vec!["rm"]);
+        assert_eq!(analyze_bash("if test -f a; then cat a; fi").rememberable, vec!["test", "cat"]);
+        // Многострочный скрипт без here-doc: обрывки кода правилами не становятся.
+        assert_eq!(remember_preview("Bash", &input("python3 -c 'x=1'\ntry:\n  open(f,'w').write(s)\nelse:\n  {")), None);
+        let dirs = agent_path_dirs();
+        for junk in ["try:", "else:", "{", "''", "open(f,'w').write(s)", "(\"\"\"<<<<<<<", "EOF", "old_a", "do", "agtx </dev/null", ""] {
+            assert!(!plausible_rule(junk, &dirs), "{junk}");
+        }
+        for ok in ["cd", "git status", "ls", "sleep", "cargo test"] {
+            assert!(plausible_rule(ok, &dirs), "{ok}");
+        }
+        let mut store: Store = [("p".to_string(), ProjectRules { bash: vec!["ls".into(), "try:".into(), "{".into()], tools: vec!["Edit".into()] })].into();
+        assert_eq!(clean_bash_rules(&mut store, &dirs), [("p".to_string(), (3, 1))].into());
+        assert_eq!(store["p"].bash, vec!["ls"]);
     }
 
     #[test]

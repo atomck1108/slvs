@@ -36,11 +36,6 @@ pub async fn current_branch(repo: &Path) -> Option<String> {
     git(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await.ok().filter(|b| !b.is_empty())
 }
 
-/// `.slvs/` не видна в `git status` основного дерева: строка в `.git/info/exclude`.
-pub async fn exclude_slvs(repo: &Path) -> anyhow::Result<()> {
-    exclude(repo, ".slvs/").await
-}
-
 /// Строка в `.git/info/exclude` (общем для всех worktree).
 pub async fn exclude(repo: &Path, pattern: &str) -> anyhow::Result<()> {
     let common = git(repo, &["rev-parse", "--git-common-dir"]).await?;
@@ -55,16 +50,30 @@ pub async fn exclude(repo: &Path, pattern: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Worktree задачи: `<repo>/.slvs/worktrees/<name>` на ветке `branch` (`None` — `task/<name>`) от
-/// `base`. Уже есть — возвращается как есть; ветка есть, а папки нет (worktree убрали) — папка
-/// заводится заново.
-pub async fn ensure_worktree_as(repo: &Path, name: &str, branch: Option<&str>, base: &str) -> anyhow::Result<(String, PathBuf)> {
-    exclude_slvs(repo).await?;
+/// Папка worktree задач репозитория — вне его дерева (`DATA_DIR/worktrees/<проект>/<репозиторий>`):
+/// внутри репозитория линтеры, `tsconfig` и поиск `node_modules` подхватывали файлы основной копии.
+pub fn worktrees_dir(data_dir: &Path, pid: &str, repo_name: &str) -> PathBuf {
+    data_dir.join("worktrees").join(crate::uploads::safe_segment(pid)).join(crate::uploads::safe_segment(repo_name))
+}
+
+/// Прежнее место worktree задачи (`<repo>/.slvs/worktrees/<name>`): начатые там задачи продолжаются там же.
+fn legacy_worktree(repo: &Path, name: &str) -> Option<PathBuf> {
+    Some(repo.join(".slvs").join("worktrees").join(name)).filter(|p| p.join(".git").exists())
+}
+
+/// Worktree задачи: `<root>/<name>` на ветке `branch` (`None` — `task/<name>`) от `base`. Уже есть
+/// (и на прежнем месте в репозитории) — возвращается как есть; ветка есть, а папки нет (worktree
+/// убрали) — папка заводится заново.
+pub async fn ensure_worktree_as(repo: &Path, root: &Path, name: &str, branch: Option<&str>, base: &str) -> anyhow::Result<(String, PathBuf)> {
     let branch = branch.map(String::from).unwrap_or_else(|| format!("task/{name}"));
-    let path = repo.join(".slvs").join("worktrees").join(name);
+    if let Some(p) = legacy_worktree(repo, name) {
+        return Ok((branch, p));
+    }
+    let path = root.join(name);
     if path.join(".git").exists() {
         return Ok((branch, path));
     }
+    std::fs::create_dir_all(root)?;
     let _ = git(repo, &["worktree", "prune"]).await;
     let p = path.to_string_lossy().into_owned();
     let exists = git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).await.is_ok();
@@ -77,12 +86,15 @@ pub async fn ensure_worktree_as(repo: &Path, name: &str, branch: Option<&str>, b
 }
 
 /// Worktree для уже существующей ветки (задача пришла из agtx со своей веткой).
-pub async fn ensure_branch_worktree(repo: &Path, name: &str, branch: &str) -> anyhow::Result<PathBuf> {
-    exclude_slvs(repo).await?;
-    let path = repo.join(".slvs").join("worktrees").join(name);
+pub async fn ensure_branch_worktree(repo: &Path, root: &Path, name: &str, branch: &str) -> anyhow::Result<PathBuf> {
+    if let Some(p) = legacy_worktree(repo, name) {
+        return Ok(p);
+    }
+    let path = root.join(name);
     if path.join(".git").exists() {
         return Ok(path);
     }
+    std::fs::create_dir_all(root)?;
     let _ = git(repo, &["worktree", "prune"]).await;
     git(repo, &["worktree", "add", &path.to_string_lossy(), branch]).await?;
     Ok(path)

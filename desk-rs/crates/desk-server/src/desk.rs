@@ -141,7 +141,7 @@ impl Desk {
         let settings = crate::project_store::SettingsRuntime::new(&paths.data_dir);
         let project_mcp = crate::project_mcp::ProjectMcp::new(&paths.data_dir, env.clone());
         let scanner = crate::security_scan::Scanner::new(config.security.clone(), &paths.data_dir, config.claude.executable.clone());
-        Arc::new(Desk {
+        let desk = Arc::new(Desk {
             project_mcp,
             scanner,
             prod_mcp,
@@ -184,7 +184,9 @@ impl Desk {
             paths,
             config: RwLock::new(Arc::new(config)),
             env,
-        })
+        });
+        crate::model_router::set_spend_desk(&desk);
+        desk
     }
 
     /// Текущий бэкенд Claude.

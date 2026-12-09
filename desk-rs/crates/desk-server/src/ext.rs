@@ -43,6 +43,8 @@ pub const SIZE_HINT: &str = "(S — a small edit in 1–2 files, M — changes a
 pub const LIVE_KEYS: &[&str] = &[];
 /// Инструменты Redmine сверх `redmine_actions::TOOLS`.
 pub const TOOLS: &[&str] = &[];
+/// Виды трат сборки сверх общих (`board/spend.rs`): (этап хода в журнале трат вне доски, подпись).
+pub const SPEND_KINDS: &[(&str, &str)] = &[];
 
 /// Папка данных `<appData>/slvs` при первом обращении.
 pub fn prepare_data_dir(dir: &Path) {

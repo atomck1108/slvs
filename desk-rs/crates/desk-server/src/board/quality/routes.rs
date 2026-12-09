@@ -8,7 +8,8 @@ use super::*;
 pub fn phase_note(phase: &str, t: &Task) -> Option<String> {
     let a = t.acceptance.trim();
     match (phase, a.is_empty()) {
-        ("planning", false) => Some(format!("Task acceptance criteria (done when…):\n{a}\nRestate them in the plan and refine if needed (verifiable, item by item): the review will use them.")),
+        // Сами критерии — в системном промпте задачи (`prompts::task_head`): здесь не повторяются.
+        ("planning", false) => Some("Where an acceptance criterion of the task is vague or not verifiable, refine it in the plan, item by item: the review before merge checks the work against them.".into()),
         ("planning", true) => Some("The task has no acceptance criteria: state them in the plan — «готово, когда…», verifiable, item by item.".into()),
         ("review", false) => Some(format!("Check the work against each acceptance criterion (met / not met and why):\n{a}")),
         ("review", true) => Some("Check the work against the acceptance criteria from your plan («готово, когда…»).".into()),

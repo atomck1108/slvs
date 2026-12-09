@@ -13,7 +13,8 @@
 //! * **Godot** — копия `.godot` (кэш импорта), чтобы первый импорт не был полным.
 //!
 //! Переменные окружения уходят в окружение сессии агента (`SessionSetup::env`). Свои команды подготовки
-//! (`prepareCommands`) панель выполняет один раз на worktree с таймаутом, до запуска агента.
+//! (`prepareCommands`) панель выполняет один раз на worktree с таймаутом, до запуска агента. Игнорируемые
+//! файлы основной копии (конфиги, `.env`) и установка зависимостей при смене lock-файла — `worktreeSetup` ([`setup`]).
 //!
 //! Настройки — в записи проекта (`projects.json`, страница «Настройки проекта»), действуют без перезапуска:
 //! `warmBuild: "auto" | "off"` (по умолчанию `auto`: только окружение и копии кэшей), `prepareCommands: [..]`,
@@ -29,6 +30,7 @@ mod pkg;
 mod plan;
 mod prepare;
 mod settings;
+pub(crate) mod setup;
 mod status;
 mod target;
 #[cfg(test)]
@@ -44,5 +46,6 @@ pub use pkg::{package_managers, pkg_cache_env, tool_cache_dir, PKG_CACHES};
 pub use plan::{detect, plan, repo_cache, Kind, Plan, Unit};
 pub use prepare::{execute, prepare_worktree, run_prepare};
 pub use settings::{settings, WarmSettings, LIVE_KEYS};
+pub use setup::{install_needed, safe_rel, setup_for, WorktreeSetup};
 pub use status::{routes, status};
 pub use target::{drop_local_units, drop_target};

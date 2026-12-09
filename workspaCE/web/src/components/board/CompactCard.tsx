@@ -107,6 +107,14 @@ export const CompactCard = memo(function CompactCard({
             {modelName(modelId, models).replace(/^Claude Code по умолчанию$/, 'по умолч.')}
           </span>
         )}
+        {t.failoverPause && t.status !== 'done' && (
+          <span
+            className="chip tiny warn bc-failover"
+            title={`Своя модель недоступна, а модели не слабее нет — задача ждёт и продолжит сама: ${t.failoverPause}`}
+          >
+            пауза: нет равной модели
+          </span>
+        )}
         {t.failoverReason && t.status !== 'done' && (
           <span
             className="chip tiny warn bc-failover"
@@ -286,6 +294,15 @@ export const CompactCard = memo(function CompactCard({
                   info={models}
                   busy={busy !== null}
                   onReroute={() => void reroute(t)}
+                  boardEffort={data.models.effort}
+                  onEffort={
+                    data.engine === 'native'
+                      ? (effort) =>
+                          void call(`${t.id}:effort`, () =>
+                            api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/effort`, { json: { effort } }),
+                          )
+                      : undefined
+                  }
                 />
               </div>
             )}

@@ -159,6 +159,11 @@ pub trait ClaudeBackend: Send + Sync {
     fn forget_chat_rule(&self, _project_id: &str, _kind: desk_claude::rules::RuleKind, _value: &str) -> bool {
         false
     }
+
+    /// Чистка правил Bash от не-команд у менеджера сессий (и в файле); `None` — менеджера нет.
+    fn clean_chat_rules(&self) -> Option<std::collections::BTreeMap<String, (usize, usize)>> {
+        None
+    }
 }
 
 /// Общий тип ссылки на бэкенд в состоянии сервера.

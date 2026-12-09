@@ -203,6 +203,7 @@ impl TaskModels {
             claude_stopped: stopped,
             effective_default: resolve(&p, None, stopped, global, self.router_on).model,
             router_on: self.router_on,
+            effort: None,
         });
     }
 }

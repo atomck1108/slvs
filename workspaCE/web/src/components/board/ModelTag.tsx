@@ -34,8 +34,55 @@ export function RouteText({ route, info }: { route: RouterDecision; info: Models
   );
 }
 
+/** Уровни рассуждения (`--effort`); у моделей с вариантами уровня сервер берёт id варианта. */
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+/** Уровень рассуждения на карточке: свой или доски, как лёг на модель; выбор — со следующего запуска или фазы. */
+function CardEffort({ t, board, busy, onEffort }: { t: AgtxTask; board: string | null | undefined; busy: boolean; onEffort?: (level: string) => void }) {
+  return (
+    <div className="small">
+      Рассуждение:{' '}
+      {onEffort ? (
+        <select
+          value={t.effort ?? ''}
+          disabled={busy}
+          title="Со следующего запуска или фазы; живой агент перезапустится с тем же разговором"
+          onChange={(e) => onEffort(e.target.value)}
+        >
+          <option value="">как у доски{board ? ` (${board})` : ''}</option>
+          {EFFORTS.map((l) => (
+            <option
+              key={l}
+              value={l}
+            >
+              {l}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span>{t.effort ?? board ?? 'high'}</span>
+      )}
+      {t.effortNote && <span className="muted"> · {t.effortNote}</span>}
+    </div>
+  );
+}
+
 /** Модель агента на карточке: с какой запущен и с какой запустится. */
-export function CardModel({ t, info, onReroute, busy }: { t: AgtxTask; info: ModelsInfo | null; onReroute: () => void; busy: boolean }) {
+export function CardModel({
+  t,
+  info,
+  onReroute,
+  busy,
+  boardEffort,
+  onEffort,
+}: {
+  t: AgtxTask;
+  info: ModelsInfo | null;
+  onReroute: () => void;
+  busy: boolean;
+  boardEffort?: string | null;
+  onEffort?: (level: string) => void;
+}) {
   if (t.agent && t.agent !== 'claude') return null; // обёртка модели — только у агента Claude
   const launched = t.launchedModel !== undefined && t.launchedModel !== null;
   const auto = t.modelChoice === 'auto';
@@ -85,6 +132,12 @@ export function CardModel({ t, info, onReroute, busy }: { t: AgtxTask; info: Mod
         </div>
       )}
       {auto && !t.route && !launched && <div className="muted small">Grok читает задачу…</div>}
+      <CardEffort
+        t={t}
+        board={boardEffort}
+        busy={busy}
+        onEffort={onEffort}
+      />
     </div>
   );
 }

@@ -24,6 +24,9 @@ pub struct CheckResult {
     /// код задачи ни при чём, возвратом не считается.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cwd_lost: bool,
+    /// Упала только на известных красных тестах (`knownRed`) — считается прошедшей; здесь их список.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub known_red: Vec<String>,
 }
 
 /// Следы исчезнувшей текущей папки в выводе проверки (node, sh/bash, getcwd).

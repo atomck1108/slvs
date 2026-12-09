@@ -261,8 +261,9 @@ fn conventions(root: &Path) -> String {
         out.push_str("Claude Code loads the repository CLAUDE.md itself — the project rules are there.\n");
     }
     for f in ["AGENTS.md", "CONTRIBUTING.md"] {
-        // AGENTS.md, подключённый из CLAUDE.md (`@AGENTS.md`), тоже уже в контексте.
-        if claude && std::fs::read_to_string(root.join("CLAUDE.md")).is_ok_and(|t| t.contains(&format!("@{f}"))) {
+        // AGENTS.md, подключённый из CLAUDE.md (`@AGENTS.md`) или названный в нём (харнес, загруженный
+        // глобально через ~/.claude), тоже уже в контексте.
+        if claude && std::fs::read_to_string(root.join("CLAUDE.md")).is_ok_and(|t| t.contains(f)) {
             continue;
         }
         if let Ok(t) = std::fs::read_to_string(root.join(f)) {
@@ -366,7 +367,7 @@ async fn summarize(desk: &Desk, pid: &str, map: &str, sig: &str) {
                 { "role": "user", "content": map },
             ],
         });
-        if let Ok(text) = crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, std::time::Duration::from_secs(30)).await {
+        if let Ok(text) = crate::model_router::spend_as(pid, "service/brief", crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, std::time::Duration::from_secs(30))).await {
             let text = clip_block(text.trim(), 2500);
             let _ = update(desk, pid, |b| {
                 if b.sig == sig {
@@ -565,7 +566,7 @@ pub async fn translate_lessons(desk: &std::sync::Arc<Desk>, pid: &str) -> anyhow
                 { "role": "user", "content": serde_json::to_string(&todo)? },
             ],
         });
-        match crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, std::time::Duration::from_secs(60)).await {
+        match crate::model_router::spend_as(pid, "service/lessons", crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, std::time::Duration::from_secs(60))).await {
             Ok(text) => match parse_translations(&text, todo.len()) {
                 Some(out) => {
                     let n = update(desk, pid, |b| apply_translations(&mut b.lessons, &todo, &out))?;

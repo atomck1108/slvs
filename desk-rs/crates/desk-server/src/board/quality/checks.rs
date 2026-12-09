@@ -162,6 +162,12 @@ pub async fn run_check_tracked(wt: &Path, c: &Check, env: &[(String, String)], o
     }
     res.secs = (started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
     res.cwd_lost = !res.ok && !res.timed_out && cwd_lost(wt, &res.tail);
+    if !res.ok && !res.timed_out && !res.cwd_lost {
+        if let Some(red) = super::known_red::only_known(text, &c.known_red) {
+            res.ok = true;
+            res.known_red = red;
+        }
+    }
     if let Some(p) = pid {
         on_group(p as i32, false);
     }
@@ -191,7 +197,9 @@ pub(super) fn check_line(r: &CheckResult) -> String {
     if r.skipped {
         return format!("{}: пропущена (нет изменений под onlyIf)", r.name);
     }
-    let how = if r.ok && r.flaky {
+    let how = if r.ok && !r.known_red.is_empty() {
+        format!("упала только на известных красных ({}) — считаю прошедшей", r.known_red.join(", "))
+    } else if r.ok && r.flaky {
         "прошла с повтора (нестабильна)".to_string()
     } else if r.ok {
         "прошла".to_string()

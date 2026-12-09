@@ -9,6 +9,8 @@ export interface QualityCheckResult {
   exit: number | null;
   timedOut: boolean;
   tail: string;
+  /** Упала только на известных красных тестах (`knownRed`) — считается прошедшей. */
+  knownRed?: string[];
 }
 
 export interface QualityReviewResult {
@@ -43,6 +45,8 @@ export interface QualityCheckSetting {
   command: string;
   timeout?: number;
   onlyIf?: string;
+  /** Только для задач этого репозитория. */
+  repo?: string;
 }
 
 export interface QualitySettings {
@@ -54,6 +58,8 @@ export interface QualitySettings {
   retryModels?: string[];
   /** Перезапусков упавшей проверки на том же коммите (по умолчанию 1, 0 — нет). */
   flakyRetries?: number;
+  /** Тесты, красные на базе: на репозиторий (`*` — для всех) или массив для всех. */
+  knownRed?: Record<string, string[]> | string[];
 }
 
 export interface QualitySuggestion {

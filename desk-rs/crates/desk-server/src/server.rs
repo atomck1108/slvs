@@ -91,6 +91,27 @@ fn serve(listener: TcpListener, desk: &Arc<Desk>, remote: bool) -> JoinHandle<()
 
 /// Поднимает API и фронт на 127.0.0.1 (`port` 0 — любой свободный) и удалённый вход.
 /// Ошибка привязки локального порта (`AddrInUse`) возвращается как есть.
+/// Разово: из «разрешать всегда» Bash уходят обрывки тел here-doc и скриптов прежних версий
+/// (`desk_claude::rules::clean_bash_rules`). Итог (по проекту — было, стало) — в `permissions-cleaned.json`,
+/// он же метка, что чистка была.
+async fn clean_permission_junk(desk: Arc<Desk>) {
+    let mark = desk.paths.data_dir.join("permissions-cleaned.json");
+    if mark.exists() {
+        return;
+    }
+    let d = desk.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        // PATH входной оболочки агента: без него свои программы (`~/.bun/bin`…) сочлись бы мусором.
+        desk_claude::shell_env::login().get(true);
+        // Через менеджер сессий: он держит копию правил; без него — сам файл.
+        d.claude().clean_chat_rules().unwrap_or_else(|| desk_claude::rules::PermissionRules::new(d.paths.data_dir.join("permissions.json")).clean_junk())
+    })
+    .await;
+    let Ok(counts) = done else { return };
+    tracing::info!("правила «разрешать всегда»: убраны не-команды — {counts:?}");
+    let _ = std::fs::write(&mark, serde_json::to_string_pretty(&counts).unwrap_or_default());
+}
+
 pub async fn start_server(desk: Arc<Desk>, port: u16) -> std::io::Result<RunningServer> {
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
     let port = listener.local_addr()?.port();
@@ -105,6 +126,7 @@ pub async fn start_server(desk: Arc<Desk>, port: u16) -> std::io::Result<Running
         tasks.push(tokio::spawn(crate::board::rules_review::run_loop(desk.clone())));
         // Пункты плана куратора, ждущие запуск CI: итог — заметкой куратору (`board/ci_watch.rs`).
         tasks.push(tokio::spawn(crate::board::ci_watch::run_loop(desk.clone())));
+        tasks.push(tokio::spawn(clean_permission_junk(desk.clone())));
     }
     // Снимок прошлого запуска — до того, как снимок на ходу его перезапишет.
     let resume_snap = crate::resume::take(&desk.paths.data_dir);

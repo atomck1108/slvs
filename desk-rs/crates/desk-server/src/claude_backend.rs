@@ -492,6 +492,10 @@ impl ClaudeBackend for DeskClaudeBackend {
         true
     }
 
+    fn clean_chat_rules(&self) -> Option<std::collections::BTreeMap<String, (usize, usize)>> {
+        Some(self.manager.rules().clean_junk())
+    }
+
     fn restore_stored_sessions(&self, entries: Vec<serde_json::Value>) {
         let entries = entries.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
         self.manager.restore_stored(entries);

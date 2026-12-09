@@ -159,6 +159,29 @@ fn is_size(seg: &str) -> bool {
     !num.is_empty() && num.chars().all(|c| c.is_ascii_digit() || c == '.') && num.starts_with(|c: char| c.is_ascii_digit())
 }
 
+/// Сила модели для задач доски: 0 — слабая (Haiku, Grok, mini/nano/flash/lite, любой маршрут Cursor —
+/// у агента там нет шелла и MCP), 2 — сильная (Opus, Fable), 1 — остальные.
+pub fn strength(id: &str) -> u8 {
+    if crate::models::route_of(id) == Some("cursor") {
+        return 0;
+    }
+    let tail = id.rsplit('/').next().unwrap_or(id).to_ascii_lowercase();
+    let words: Vec<&str> = tail.split(['-', '_', '.', ':']).collect();
+    let has = |w: &[&str]| words.iter().any(|x| w.contains(x));
+    if has(&["haiku", "grok", "mini", "nano", "flash", "lite", "small", "tiny"]) {
+        0
+    } else if has(&["opus", "fable"]) {
+        2
+    } else {
+        1
+    }
+}
+
+/// Запасная модель задачи не слабее своей: со своей не слабой — без слабых (своя слабая — любая).
+pub fn strong_enough(candidate: &str, own: Option<&str>) -> bool {
+    strength(candidate) >= own.map(strength).unwrap_or(2).min(1)
+}
+
 /// Следующая доступная модель цепочки: не текущая, не та, что сорвалась, доступная по [`Availability`].
 pub fn pick(chain: &[String], current: Option<&str>, failed: Option<&str>, role: Role, av: &Availability) -> Option<String> {
     chain

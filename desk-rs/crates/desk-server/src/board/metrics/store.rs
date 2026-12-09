@@ -63,12 +63,14 @@ fn jsonl(recs: &[Rec]) -> String {
 }
 
 /// Дописать `body` в конец файла журнала (каталог создаётся).
-fn append_file(dir: &Path, file: &Path, body: &str) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
+fn append_file(file: &Path, body: &str) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     std::fs::OpenOptions::new().create(true).append(true).open(file)?.write_all(body.as_bytes())
 }
 
-fn safe(pid: &str) -> String {
+pub(crate) fn safe(pid: &str) -> String {
     pid.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
 
@@ -95,8 +97,38 @@ impl Metrics {
         self.record(pid, Ev::Size { task: task.into(), size: size.into() });
     }
 
-    fn file(&self, pid: &str) -> PathBuf {
-        self.dir.join(format!("{}.jsonl", safe(pid)))
+    /// Файл журнала: доска — `metrics/<проект>.jsonl`, траты вне доски ([`OTHER`]) — `metrics/other/<проект>.jsonl`.
+    fn file(&self, key: &str) -> PathBuf {
+        match key.strip_prefix(OTHER) {
+            Some(pid) => self.dir.join("other").join(format!("{}.jsonl", safe(pid))),
+            None => self.dir.join(format!("{}.jsonl", safe(key))),
+        }
+    }
+
+    /// Ход вне доски (чат панели, служебный вызов модели) — в журнал трат проекта вне доски, не в
+    /// журнал доски: иначе статистика доски сочла бы его ходом куратора.
+    pub fn record_other(&self, pid: &str, turn: Turn) {
+        self.record(&format!("{OTHER}{pid}"), Ev::Turn(turn));
+    }
+
+    /// Журнал трат вне доски со стоимостью ходов по текущим ценам.
+    pub fn snapshot_other(&self, pid: &str) -> Vec<Rec> {
+        self.snapshot(&format!("{OTHER}{pid}"))
+    }
+
+    /// Проекты с журналом на диске: (доска, вне доски) — имена файлов без `.jsonl`.
+    pub fn journals(&self) -> (Vec<String>, Vec<String>) {
+        let stems = |dir: &Path| -> Vec<String> {
+            let mut out: Vec<String> = std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| e.file_name().to_str()?.strip_suffix(".jsonl").map(String::from))
+                .collect();
+            out.sort();
+            out
+        };
+        (stems(&self.dir), stems(&self.dir.join("other")))
     }
 
     fn events(&self, pid: &str) -> Arc<Mutex<Journal>> {
@@ -126,7 +158,7 @@ impl Metrics {
         }
         let events = self.events(pid);
         let mut events = lock(&events);
-        if let Err(e) = append_file(&self.dir, &self.file(pid), &jsonl(&recs)) {
+        if let Err(e) = append_file(&self.file(pid), &jsonl(&recs)) {
             tracing::warn!("метрики {pid}: {e}");
         }
         events.extend(recs, &self.cost());
@@ -166,14 +198,14 @@ impl Metrics {
             return;
         }
         let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
-        let (file, dir, pid) = (self.file(pid), self.dir.clone(), pid.to_string());
+        let (file, pid) = (self.file(pid), pid.to_string());
         let events = self.events(&pid);
         rt.spawn(async move {
             for (task, repo, base, branch) in jobs {
                 if let Some((add, del)) = diff_lines(Path::new(&repo), &base, &branch).await.filter(|(a, d)| a + d > 0) {
                     let rec = Rec { t: now_millis(), ev: Ev::Diff { task, add, del } };
                     let mut ev = lock(&events);
-                    let _ = append_file(&dir, &file, &jsonl(std::slice::from_ref(&rec)));
+                    let _ = append_file(&file, &jsonl(std::slice::from_ref(&rec)));
                     ev.recs.push(rec); // замер диффа — не ход: тратам задач не мешает
                 }
             }

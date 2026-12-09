@@ -108,6 +108,7 @@ pub fn owner_picked_model(desk: &Desk, pid: &str, id: &str) {
         t.launched_model = None;
         t.failover_model = None;
         t.failover_reason = None;
+        t.failover_pause = None;
         t.retry_model = None;
     });
 }

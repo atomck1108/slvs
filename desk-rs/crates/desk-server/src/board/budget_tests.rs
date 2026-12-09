@@ -479,3 +479,38 @@ async fn reviewer_turn_counts_for_task_and_view_has_breakdown() {
     annotate(&mut tv, &d.board.task("mega", &t.id).unwrap(), &spent_map(&d, "mega", &d.board.get("mega")));
     assert!(tv["spent"].as_f64().unwrap() > 0.5 && tv.get("budget").is_none());
 }
+
+/// Строка времени и денег: настоящие числа и выбор темпа (размер S или 80% бюджета/оценки — быстро).
+#[test]
+fn pace_line_numbers_and_tempo() {
+    let p = Pace { elapsed_min: 125, spent: 3.1, budget: Some(8.0), estimate: Some((5.0, "средняя M-задачи (4 задач)".into())), size: Some("M".into()) };
+    assert_eq!(
+        p.text(),
+        "Time and budget: 2 h 05 min on the task, spent $3.10 of the $8.00 budget (the panel pauses the task at the limit); estimate ~$5.00 (средняя M-задачи (4 задач)); size M. Pace: no rush — use the time and tools the work needs."
+    );
+    assert!(Pace { spent: 4.0, ..p.clone() }.quick(), "80% оценки");
+    assert!(Pace { spent: 6.5, estimate: None, ..p.clone() }.quick(), "80% бюджета");
+    assert!(Pace { size: Some("S".into()), ..p.clone() }.quick());
+    assert!(!Pace { size: Some("L".into()), spent: 1.0, ..p.clone() }.quick());
+    assert_eq!(Pace { elapsed_min: 7, ..Pace::default() }.text(), "Time and budget: 7 min on the task, spent $0.00. Pace: no rush — use the time and tools the work needs.");
+}
+
+/// Сообщение фазы и возврат в работу несут строку с расходом и бюджетом задачи.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn phase_and_resume_messages_show_time_and_budget() {
+    let e = env_budget(json!({ "defaultTask": 4.0 }));
+    let d = e.desk.clone();
+    let t = engine::create_task(&d, "mega", engine::NewTask { size: Some("S".into()), ..new_task("темп") }).await.unwrap();
+    engine::move_task(&d, "mega", &t.id, "move_to_planning", true).await.unwrap();
+    settle().await;
+    let sid = d.board.task("mega", &t.id).unwrap().session_id.unwrap();
+    let first = e.fake.sent_to(&sid).last().cloned().unwrap();
+    assert!(first.contains("Time and budget: 0 min on the task, spent $0.00 of the $4.00 budget") && first.contains("Pace: finish quickly"), "{first}");
+    spend(&e, &t.id, 1.25);
+    e.fake.finish_turn(&sid, "сделано");
+    settle().await;
+    engine::move_task(&d, "mega", &t.id, "resume", true).await.unwrap();
+    settle().await;
+    let resume = e.fake.sent_to(&sid).last().cloned().unwrap();
+    assert!(resume.contains("spent $1.25 of the $4.00 budget"), "{resume}");
+}

@@ -50,6 +50,13 @@ impl Price {
     pub fn cost(&self, t: &Turn) -> f64 {
         (t.input as f64 * self.input + t.output as f64 * self.output + t.cache_read as f64 * self.cache_read + t.cache_write as f64 * self.cache_write) / 1e6
     }
+
+    /// Экономия кэша промптов на ходе, $: вход без кэша минус вход с кэшем —
+    /// `cache_read × (вход − чтение кэша) − cache_write × (запись кэша − вход)`. Отрицательна, если
+    /// запись в кэш так и не окупилась чтением.
+    pub fn cache_saving(&self, t: &Turn) -> f64 {
+        (t.cache_read as f64 * (self.input - self.cache_read) - t.cache_write as f64 * (self.cache_write - self.input)) / 1e6
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

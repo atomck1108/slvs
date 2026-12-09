@@ -25,17 +25,18 @@ pub async fn start_task_session(desk: &Arc<Desk>, ctx: &ProjectCtx, task: &Task)
         None => gitops::current_branch(repo_path).await.unwrap_or_else(|| "main".into()),
     };
     let name = format!("{}-{}", task.id, store::slug(&task.title));
+    let wt_root = gitops::worktrees_dir(&desk.paths.data_dir, &ctx.id, &repo_name);
     // Задача из agtx: её worktree (`.agtx/worktrees/…`) или её ветка — работа продолжается там же.
     let adopted_wt = task.worktree.as_ref().filter(|w| task.agtx_ref.is_some() && std::path::Path::new(w).join(".git").exists());
     let (branch, wt) = match (adopted_wt, &task.branch) {
         (Some(w), Some(b)) => (b.clone(), std::path::PathBuf::from(w)),
         (None, Some(b)) if task.agtx_ref.is_some() && gitops::branch_exists(repo_path, b).await => {
-            (b.clone(), gitops::ensure_branch_worktree(repo_path, &name, b).await.context("worktree задачи из agtx")?)
+            (b.clone(), gitops::ensure_branch_worktree(repo_path, &wt_root, &name, b).await.context("worktree задачи из agtx")?)
         }
         _ => {
             // Имя ветки — по правилам репозитория (`conventions/`), иначе `task/<id>-<slug>`.
             let br = task.branch.clone().filter(|_| task.worktree.is_some()).or_else(|| super::super::conventions::branch_for(desk, &ctx.id, &repo_name, repo_path, task));
-            gitops::ensure_worktree_as(repo_path, &name, br.as_deref(), &base).await.context("worktree задачи")?
+            gitops::ensure_worktree_as(repo_path, &wt_root, &name, br.as_deref(), &base).await.context("worktree задачи")?
         }
     };
     let wt_s = wt.to_string_lossy().into_owned();
@@ -80,6 +81,9 @@ pub async fn start_task_session(desk: &Arc<Desk>, ctx: &ProjectCtx, task: &Task)
     if let Some(m) = task.failover_model.clone().filter(|m| !m.is_empty()) {
         resolved.model = Some(m);
     }
+    // Уровень рассуждения задачи (или доски) на эту модель: флаг, вариант модели или «не применяется».
+    let effort = super::effort::resolve(desk, task.effort.as_deref(), resolved.model.clone(), task.failover_model.is_none()).await;
+    resolved.model = effort.model.clone();
 
     let token = board.issue_token(Caller { project: ctx.id.clone(), role: Role::Task(task.id.clone()), chat: None });
     let mcp = board.write_mcp_config(&desk.config(), &format!("{}-{}", safe(&ctx.id), task.id), &token)?;
@@ -90,6 +94,10 @@ pub async fn start_task_session(desk: &Arc<Desk>, ctx: &ProjectCtx, task: &Task)
     let tier = super::super::prompt_tier::for_model(desk, &ctx.id, resolved.model.as_deref());
     setup.append = format!("{}\n{}", prompts::task_base(&setup.append, ctx.git, tier), prompts::task_prompt(ctx, &task, &base, &instructions, &style, tier));
     setup.append.push_str(&super::super::protected::prompt_note(desk, &ctx.id));
+    let known = super::super::quality::known_red::list_for(&super::super::quality::QualityConfig::for_project(desk, &ctx.id).known_red, &repo_name);
+    if let Some(line) = super::super::quality::known_red::prompt_line(&repo_name, &known) {
+        setup.append.push_str(&format!("\n{line}"));
+    }
     if super::super::code_graph_desk::start_task(desk, &ctx.id, &task.id, resolved.model.as_deref()) {
         setup.append.push_str(super::super::code_graph_desk::PROMPT_HINT);
     }
@@ -141,7 +149,7 @@ pub async fn start_task_session(desk: &Arc<Desk>, ctx: &ProjectCtx, task: &Task)
     setup.mcp_configs.push(mcp);
     // MCP только нужные задаче (`mcp_pick.rs`, настройка проекта `mcpPerTask`).
     super::super::mcp_pick::apply_task(desk, &ctx.id, &task, &mcp_text, &mut setup);
-    setup.effort = Some(desk.config().board.effort.clone());
+    setup.effort = effort.flag.clone();
     super::super::context::apply(desk, &mut setup, resolved.model.as_deref());
     super::super::efficiency::apply_prompt(desk, &ctx.id, &mut setup, resolved.model.as_deref());
     super::super::limits::apply(desk, &ctx.id, &task.id, &mut setup);
@@ -200,6 +208,8 @@ pub async fn start_task_session(desk: &Arc<Desk>, ctx: &ProjectCtx, task: &Task)
         }
         t.launched_model = Some(resolved.model.clone().unwrap_or_default());
         t.sdk_model = resolved.model.clone();
+        t.launched_effort = effort.explicit.map(String::from);
+        t.effort_note = Some(effort.note.clone());
     })?;
     desk.last_models.record(state.sdk_session_id.as_deref(), &ctx.id, "task", resolved.model.as_deref(), "start");
     board.log(&ctx.id, &task.id, "session", &format!("сессия {} на {}", state.id, resolved.model.as_deref().unwrap_or("модели по умолчанию")));

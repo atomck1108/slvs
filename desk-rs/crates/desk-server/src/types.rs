@@ -521,6 +521,15 @@ pub struct AgtxTask {
     /// Агент переключён на запасную модель (`failover.rs`): причина для карточки.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failover_reason: Option<String>,
+    /// Свой уровень рассуждения задачи (`low`…`max`); нет — уровень доски.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// Как уровень лёг на модель при последнем запуске: «--effort=high», «вариант модели …», «не применяется к …».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_note: Option<String>,
+    /// Пауза: нет модели не слабее своей — причина для карточки.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failover_pause: Option<String>,
 }
 
 /// Модели доски (`task_models.rs`).
@@ -536,6 +545,9 @@ pub struct BoardModels {
     pub effective_default: Option<String>,
     /// Маршрутизатор включён (`router.enabled`).
     pub router_on: bool,
+    /// Уровень рассуждения доски (`board.effort`) — у задач без своего.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

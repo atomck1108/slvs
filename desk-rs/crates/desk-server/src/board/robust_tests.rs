@@ -327,13 +327,13 @@ async fn check_failing_twice_returns_task() {
 async fn timeout_is_rerun_at_most_once_and_retries_can_be_off() {
     let tmp = tempfile::tempdir().unwrap();
     let count = tmp.path().join("count");
-    let c = quality::Check { name: "медленная".into(), command: format!("echo x >> {}; sleep 5", count.display()), timeout: std::time::Duration::from_secs(1), only_if: vec![] };
+    let c = quality::Check { name: "медленная".into(), command: format!("echo x >> {}; sleep 5", count.display()), timeout: std::time::Duration::from_secs(1), ..Default::default() };
     let (r, failed) = quality::run_check_with_retries(tmp.path(), &c, &[], 3, |_, _| {}).await;
     assert!(!r.ok && r.timed_out && !r.flaky);
     assert_eq!(failed.len(), 1);
     assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 2, "таймаут — не больше одного перезапуска");
     // flakyRetries: 0 — без перезапуска.
-    let c = quality::Check { name: "падает".into(), command: format!("echo y >> {}; exit 1", count.display()), timeout: std::time::Duration::from_secs(5), only_if: vec![] };
+    let c = quality::Check { name: "падает".into(), command: format!("echo y >> {}; exit 1", count.display()), timeout: std::time::Duration::from_secs(5), ..Default::default() };
     let (r, failed) = quality::run_check_with_retries(tmp.path(), &c, &[], 0, |_, _| {}).await;
     assert!(!r.ok && failed.is_empty());
     assert_eq!(std::fs::read_to_string(&count).unwrap().lines().filter(|l| *l == "y").count(), 1);

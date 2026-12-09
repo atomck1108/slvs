@@ -49,6 +49,8 @@ pub struct CreateBody {
     /// Файлы сверх одного запроса: панель загрузила их заранее (`POST /api/claude/uploads/:pid`).
     pub uploaded: Option<Vec<String>>,
     pub model: Option<String>,
+    /// Уровень рассуждения агента (`low`…`max`); пусто — доски.
+    pub effort: Option<String>,
     pub repo: Option<String>,
     pub redmine: Option<i64>,
     pub priority: Option<String>,
@@ -76,6 +78,7 @@ pub async fn create(desk: &Arc<Desk>, pid: &str, body: CreateBody) -> Res {
         deps: body.referenced_tasks.unwrap_or_default(),
         repo: body.repo,
         model: body.model,
+        effort: body.effort.as_deref().and_then(crate::models::effort::level).map(String::from),
         source: "owner".into(),
         redmine: body.redmine,
         acceptance: body.acceptance.unwrap_or_default(),
@@ -245,6 +248,17 @@ async fn priority(State(desk): State<AppState>, Path((pid, id)): Path<(String, S
     ok(super::actions::set_priority(&desk, &pid, &id, level, before).map_err(bad)?)
 }
 
+/// `POST …/tasks/:id/effort {effort}` — уровень рассуждения агента задачи (`low`…`max`, пусто — доски):
+/// со следующего запуска или фазы (сессия с другим уровнем перезапускается с `--resume`).
+async fn effort(State(desk): State<AppState>, Path((pid, id)): Path<(String, String)>, body: Bytes) -> Ar {
+    need_native(&desk, &pid)?;
+    let v: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
+    let effort = super::mcp::effort_arg(&v).map_err(bad)?;
+    desk.board.update_task(&pid, &id, |t| t.effort = effort.clone()).map_err(bad)?;
+    session::changed(&desk, &pid);
+    ok(json!({ "effort": effort }))
+}
+
 /// `POST …/tasks/:id/freeze {frozen}` — заморозить или разморозить.
 async fn freeze(State(desk): State<AppState>, Path((pid, id)): Path<(String, String)>, body: Bytes) -> Ar {
     need_native(&desk, &pid)?;
@@ -334,6 +348,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/p/{pid}/board/tasks/{id}/history", get(history))
         .route("/api/p/{pid}/board/tasks/{id}/priority", post(priority))
         .route("/api/p/{pid}/board/tasks/{id}/freeze", post(freeze))
+        .route("/api/p/{pid}/board/tasks/{id}/effort", post(effort))
         .route("/api/p/{pid}/board/settings", get(settings).post(settings_set))
         .route("/api/p/{pid}/board/knowledge", get(knowledge).post(knowledge_set))
         .route("/api/p/{pid}/board/memory", get(memory_get).post(memory_set))

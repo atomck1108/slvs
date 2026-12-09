@@ -297,7 +297,7 @@ fn config_defaults_globs_verdict_and_suggestions() {
 #[tokio::test]
 async fn check_timeout_kills_the_command() {
     let tmp = tempfile::tempdir().unwrap();
-    let c = quality::Check { name: "долгая".into(), command: "echo начало; sleep 30".into(), timeout: std::time::Duration::from_secs(1), only_if: vec![] };
+    let c = quality::Check { name: "долгая".into(), command: "echo начало; sleep 30".into(), timeout: std::time::Duration::from_secs(1), ..Default::default() };
     let started = std::time::Instant::now();
     let r = quality::run_check(tmp.path(), &c, &[("QX".into(), "1".into())]).await;
     assert!(started.elapsed().as_secs() < 10);
@@ -386,7 +386,7 @@ async fn check_failing_on_vanished_cwd_is_not_a_return() {
 #[tokio::test]
 async fn run_check_marks_vanished_cwd() {
     let tmp = tempfile::tempdir().unwrap();
-    let c = quality::Check { name: "x".into(), command: "exit 1".into(), timeout: std::time::Duration::from_secs(30), only_if: vec![] };
+    let c = quality::Check { name: "x".into(), command: "exit 1".into(), timeout: std::time::Duration::from_secs(30), ..Default::default() };
     let plain = quality::run_check(tmp.path(), &c, &[]).await;
     assert!(!plain.ok && !plain.cwd_lost, "обычный провал: {plain:?}");
     let node = quality::run_check(tmp.path(), &quality::Check { command: "echo 'ENOENT: process.cwd failed … uv_cwd'; exit 1".into(), ..c.clone() }, &[]).await;
@@ -397,4 +397,23 @@ async fn run_check_marks_vanished_cwd() {
     std::fs::create_dir(&gone).unwrap();
     let removed = quality::run_check(&gone, &quality::Check { command: "rm -rf \"$PWD\"; exit 1".into(), ..c }, &[]).await;
     assert!(!removed.ok && removed.cwd_lost, "папку убрали во время проверки: {removed:?}");
+}
+
+#[tokio::test]
+async fn known_red_failure_passes_new_one_fails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = |files: &[&str]| {
+        let lines: String = files.iter().map(|f| format!("echo ' FAIL  {f} > t'; ")).collect();
+        format!("{lines}echo ' Test Files  {} failed | 5 passed (7)'; exit 1", files.len())
+    };
+    let q = quality::QualityConfig::from_value(&json!({ "checks": [
+        { "name": "тесты", "command": out(&["src/old.test.ts"]), "repo": "server" },
+        { "name": "админка", "command": "exit 1", "repo": "admin" }
+    ], "knownRed": { "server": ["src/old.test.ts"] } }));
+    let checks = q.checks_for("server");
+    assert_eq!(checks.len(), 1, "проверка чужого репозитория не идёт");
+    let r = quality::run_check(tmp.path(), &checks[0], &[]).await;
+    assert!(r.ok && r.known_red == ["src/old.test.ts"], "{r:?}");
+    let new = quality::Check { command: out(&["src/old.test.ts", "src/new.test.ts"]), ..checks[0].clone() };
+    assert!(!quality::run_check(tmp.path(), &new, &[]).await.ok, "новое падение держит слияние");
 }

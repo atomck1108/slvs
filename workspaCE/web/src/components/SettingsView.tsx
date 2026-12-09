@@ -7,6 +7,7 @@ import { useDesk } from '../desk.ts';
 import { CliproxySettings } from './CliproxySettings.tsx';
 import { ProjectForm } from './settings/ProjectForm.tsx';
 import { CostSettingsCard } from './CostSettings.tsx';
+import { SpendView } from './SpendView.tsx';
 import { SelfProjectCard } from './SelfProject.tsx';
 import { TelegramSettings } from './TelegramSettings.tsx';
 import { ExternalAgentsCard } from './ExternalAgents.tsx';
@@ -117,6 +118,12 @@ export function SettingsView({
           Переключение моделей
         </a>
         <a
+          href="#/p/_spend/settings"
+          className={projectId === '_spend' ? 'active' : ''}
+        >
+          Траты
+        </a>
+        <a
           href="#/p/_prices/settings"
           className={projectId === '_prices' ? 'active' : ''}
         >
@@ -181,6 +188,8 @@ export function SettingsView({
         <FailoverSettings projects={data.projects.map((p) => ({ id: p.id, name: p.name }))} />
       ) : projectId === '_prices' ? (
         <CostSettingsCard />
+      ) : projectId === '_spend' ? (
+        <SpendView />
       ) : projectId === '_cliproxy' ? (
         <CliproxySettings />
       ) : projectId === '_setup' ? (
@@ -207,7 +216,7 @@ export function SettingsView({
       ) : (
         <div className="banner">Нет проекта «{projectId}».</div>
       )}
-      {!extSection && projectId !== '_cliproxy' && projectId !== '_setup' && projectId !== '_prices' && projectId !== '_telegram' && projectId !== '_agents' && projectId !== '_failover' && projectId !== '_disk' && projectId !== '_look' && (
+      {!extSection && projectId !== '_cliproxy' && projectId !== '_setup' && projectId !== '_prices' && projectId !== '_spend' && projectId !== '_telegram' && projectId !== '_agents' && projectId !== '_failover' && projectId !== '_disk' && projectId !== '_look' && (
         <AppSettings
           app={data.app}
           onSaved={apply}

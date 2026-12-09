@@ -49,6 +49,7 @@ pub mod rules_review;
 pub mod schedule;
 pub mod skill_inject;
 pub mod skill_usage;
+pub mod spend;
 pub mod selfproj;
 pub mod session;
 pub mod store;
@@ -65,6 +66,8 @@ pub(crate) mod tests;
 pub(crate) mod memory_tests;
 #[cfg(test)]
 mod lang_tests;
+#[cfg(test)]
+mod effort_tests;
 #[cfg(test)]
 mod redmine_tests;
 #[cfg(test)]

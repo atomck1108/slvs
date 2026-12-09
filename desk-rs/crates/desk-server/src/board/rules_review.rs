@@ -359,7 +359,7 @@ async fn cheap_review(desk: &Desk, pid: &str, c: &Change, model: &str) -> anyhow
             { "role": "user", "content": review_prompt(c) },
         ],
     });
-    let text = crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, Duration::from_secs(60)).await?;
+    let text = crate::model_router::spend_as(pid, "service/rules", crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, Duration::from_secs(60))).await?;
     let v = parse_json(&text).ok_or_else(|| anyhow!("ответ не JSON"))?;
     let mut a = json!({ "repo": c.repo });
     if v["rules"].is_object() {

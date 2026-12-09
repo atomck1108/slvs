@@ -54,7 +54,16 @@ pub const WAKE_OWNER: &str = "owner";
 
 /// Файл журнала больше — при загрузке выбрасываются события старше [`KEEP_DAYS`].
 const COMPACT_BYTES: u64 = 16 * 1024 * 1024;
-const KEEP_DAYS: i64 = 120;
+pub const KEEP_DAYS: i64 = 120;
+
+/// Ключ журнала трат вне доски: `other/<проект>` → `metrics/other/<проект>.jsonl`.
+pub const OTHER: &str = "other/";
+/// Этап хода вне доски: чат панели (сессия Claude не задачи, не куратора и не ревьюера ворот).
+pub const PHASE_CHAT: &str = "chat";
+/// Этап хода вне доски: служебный вызов модели через CLIProxy без своей метки.
+pub const PHASE_SERVICE: &str = "service";
+/// Проект трат без своего проекта (служебные вызовы вне проекта).
+pub const APP_PID: &str = "_app";
 
 mod aggregates;
 mod events;

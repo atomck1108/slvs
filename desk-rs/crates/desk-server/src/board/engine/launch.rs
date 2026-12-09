@@ -74,11 +74,14 @@ async fn launch_phase_now(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str, phase: &
         let sid = super::super::context::before_phase(desk, &sid).await;
         // Модель фазы из настроек проекта (`phaseModels`; по умолчанию не меняется).
         let sid = super::super::phase_model::apply(desk, &ctx.id, id, &sid, phase).await;
+        // Уровень рассуждения задачи сменили — перезапуск с `--resume` на новом.
+        let sid = super::super::session::effort::apply_task(desk, &ctx.id, id, &sid).await;
         let status = desk.board.task(&ctx.id, id).map(|t| t.status).unwrap_or_default();
         // Текст фазы по классу текущей модели сессии (`prompt_tier.rs`).
         let cfg = desk.config();
         let model = desk.claude().session(&sid).and_then(|s| s.model);
-        let prompts = match super::super::prompt_tier::for_model(desk, &ctx.id, model.as_deref()) {
+        let tier = super::super::prompt_tier::for_model(desk, &ctx.id, model.as_deref());
+        let prompts = match tier {
             super::super::prompt_tier::Tier::Short => &cfg.board.short_prompts,
             super::super::prompt_tier::Tier::Detailed => &cfg.board.prompts,
         };
@@ -87,8 +90,11 @@ async fn launch_phase_now(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str, phase: &
         } else {
             prompts.for_phase(phase).to_string()
         };
-        // Ревью: проверки проекта из его CLAUDE.md — до вердикта «готово».
-        if phase == "review" || ((phase == RESTART_PHASE || phase == RECOVER_PHASE) && status == "review") {
+        // Проверки проекта из его CLAUDE.md — до вердикта «готово»: в Review, а у модели без хода
+        // Review (`transitions::skips_review`) — в Running и при возврате в работу.
+        let restart = phase == RESTART_PHASE || phase == RECOVER_PHASE;
+        let verdict_phase = super::transitions::skips_review(tier) && (matches!(phase, "running" | "resume") || (restart && status == "running"));
+        if verdict_phase || phase == "review" || (restart && status == "review") {
             let repo = desk.board.task(&ctx.id, id).ok().and_then(|t| t.repo).or_else(|| ctx.default_repo().map(|r| r.1.clone()));
             let checks = repo.map(|r| super::super::prompts::project_checks(Path::new(&r))).unwrap_or_default();
             if !checks.is_empty() {

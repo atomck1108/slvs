@@ -5,7 +5,7 @@ import { copyText, useDesk } from '../desk.ts';
 import { dateTime, relativeTime } from '../format.ts';
 import { currentPushSubscription, deviceLabel, disablePush, enablePush, pushSupported } from '../remote.ts';
 import { Icon } from './Icon.tsx';
-import { CheckUpdatesButton } from './UpdateBanner.tsx';
+import { CheckUpdatesButton, RollbackCard } from './UpdateBanner.tsx';
 
 interface PairCode {
   code: string;
@@ -37,7 +37,7 @@ export function RemoteView({ client }: { client: ClientInfo | null }) {
           плашка сверху{client?.remote ? ' — обновить можно и отсюда' : ''}. В Telegram — карточка с кнопкой «Обновить» и
           команда /update.
         </p>
-        <CheckUpdatesButton />
+        <CheckUpdatesButton /> <RollbackCard />
       </section>
     </div>
   );

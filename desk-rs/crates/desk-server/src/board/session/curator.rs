@@ -21,6 +21,18 @@ pub async fn ensure_curator_ui(desk: &Arc<Desk>, pid: &str, model: Option<String
 }
 
 pub async fn ensure_curator(desk: &Arc<Desk>, pid: &str, model: Option<String>) -> anyhow::Result<SessionState> {
+    ensure_curator_as(desk, pid, model, false).await
+}
+
+/// Последний промпт куратора проекта: тихий перезапуск (смена уровня рассуждения) берёт его как
+/// есть — тот же префикс, кэш промпта не ломается.
+fn last_append() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+/// `quiet` — перезапуск ради уровня рассуждения: тот же разговор и промпт, без передачи дел.
+async fn ensure_curator_as(desk: &Arc<Desk>, pid: &str, model: Option<String>, quiet: bool) -> anyhow::Result<SessionState> {
     let ctx = super::super::project_ctx(&desk.config(), pid).ok_or_else(|| anyhow!("У проекта нет доски"))?;
     let _g = desk.board.lock_for(&format!("{pid}#curator")).await;
     adopt_stored_curator(desk, pid);
@@ -39,24 +51,33 @@ pub async fn ensure_curator(desk: &Arc<Desk>, pid: &str, model: Option<String>) 
     let (style, _) = super::super::style::get(desk, pid);
     // Сборка может забрать стиль владельца из чата в свой блок промпта.
     let (chat_style, extra) = crate::ext::curator_style(desk, &style);
-    setup.append = format!(
-        "{}\n{}{}{}",
-        setup.append,
-        prompts::curator_prompt(&ctx, &desk.board.instructions(pid), &chat_style),
-        extra,
-        super::super::brief::block(desk, &ctx, false, &super::super::brief::curator_query(desk, pid), super::super::prompt_tier::Tier::Detailed).await
-    );
-    // «Взять в работу» задачу Redmine — куратору тот же процесс, что чату (агентам задач — нет).
-    if ctx.work.redmine {
-        setup.append = format!("{}\n{}", setup.append, crate::projects::INTAKE);
-    }
+    // Ссылка на MR — одна, в правиле куратора (`curator_prompt`), не второй раз из общей части.
+    let base = setup.append.lines().filter(|l| *l != crate::projects::MR_LINK_RULE).collect::<Vec<_>>().join("\n");
+    let cached = quiet.then(|| last_append().lock().unwrap_or_else(|e| e.into_inner()).get(pid).cloned()).flatten();
+    setup.append = match cached {
+        Some(a) => a,
+        None => {
+            let mut a = format!(
+                "{}\n{}{}{}",
+                base,
+                prompts::curator_prompt(&ctx, &desk.board.instructions(pid), &chat_style),
+                extra,
+                super::super::brief::block(desk, &ctx, false, &super::super::brief::curator_query(desk, pid), super::super::prompt_tier::Tier::Detailed).await
+            );
+            // «Взять в работу» задачу Redmine — куратору тот же процесс, что чату (агентам задач — нет).
+            if ctx.work.redmine {
+                a = format!("{a}\n{}", crate::projects::INTAKE);
+            }
+            last_append().lock().unwrap_or_else(|e| e.into_inner()).insert(pid.to_string(), a.clone());
+            a
+        }
+    };
     setup.allowed_tools.extend(["Read", "Grep", "Glob", "Bash(git *)"].map(String::from));
     if ctx.git == GitPolicy::Ask {
         setup.allowed_tools.retain(|t| t != "Bash(git *)");
         setup.allowed_tools.extend(["Bash(git status*)", "Bash(git log*)", "Bash(git diff*)", "Bash(git show*)"].map(String::from));
     }
     setup.mcp_configs.push(mcp);
-    setup.effort = Some(desk.config().board.effort.clone());
     if setup.trusted_roots.is_empty() && desk.config().board.autonomy {
         let mut roots = ctx.dirs.clone();
         roots.extend(setup.additional_directories.iter().cloned());
@@ -70,11 +91,23 @@ pub async fn ensure_curator(desk: &Arc<Desk>, pid: &str, model: Option<String>) 
     // последняя модель куратора проекта, и только без них — модель доски по умолчанию.
     let explicit = model.filter(|m| !m.trim().is_empty());
     let by = if explicit.is_some() { "start" } else { "restart" };
+    // Свой уровень снят — назад с варианта модели (`…-low`) на прежнюю.
+    let unvariant = cur.effort_model.clone().filter(|_| cur.effort.is_none() && explicit.is_none());
+    let picked = explicit.is_some();
     let model = explicit
+        .or(unvariant)
         .or_else(|| desk.last_models.for_sdk(resume.as_deref()))
         .or(cur.model.clone())
         .or_else(|| desk.last_models.for_scope(pid, "curator"))
         .or_else(|| Some(desk.config().board.default_model.clone()));
+    // Уровень рассуждения: свой (`next_effort`) или доски; у моделей с вариантами — id варианта.
+    let effort = super::effort::resolve(desk, cur.effort.as_deref(), model.clone(), true).await;
+    let effort_model = cur.effort.as_ref().and_then(|_| {
+        let prev = cur.effort_model.clone().filter(|_| !picked);
+        if effort.model != model { prev.or_else(|| model.clone()) } else { prev }
+    });
+    let model = effort.model.clone();
+    setup.effort = effort.flag.clone();
     super::super::context::apply(desk, &mut setup, model.as_deref());
     super::super::efficiency::apply_prompt(desk, pid, &mut setup, model.as_deref());
     let restarted = resume.is_some();
@@ -97,6 +130,10 @@ pub async fn ensure_curator(desk: &Arc<Desk>, pid: &str, model: Option<String>) 
     desk.board.update(pid, |b| {
         b.curator.session_id = Some(state.id.clone());
         b.curator.model = model;
+        b.curator.launched_effort = effort.explicit.map(String::from);
+        b.curator.effort_model = effort_model;
+        // Свой уровень действует с этого процесса: конец его хода снимает разовый.
+        b.curator.effort_session = b.curator.effort.as_ref().map(|_| state.id.clone());
         if state.sdk_session_id.is_some() {
             b.curator.sdk_session_id = state.sdk_session_id.clone();
         }
@@ -124,7 +161,9 @@ pub async fn ensure_curator(desk: &Arc<Desk>, pid: &str, model: Option<String>) 
     } else {
         "новый разговор: прежней истории в нём нет"
     };
-    super::super::memory::mark_handoff(desk, pid, &super::super::memory::Agent::Curator, why);
+    if !quiet || state.rolled_from.is_some() {
+        super::super::memory::mark_handoff(desk, pid, &super::super::memory::Agent::Curator, why);
+    }
     watch_curator(desk, pid, &state.id);
     if let Some(p) = &previous {
         remember_closed(p, pid);
@@ -317,3 +356,58 @@ pub async fn restart_curator(desk: &Arc<Desk>, pid: &str, why: &str) -> anyhow::
     Ok(s)
 }
 
+
+/// Конец хода куратора (`curator_watch`): разовый уровень `next_effort` снимается после хода, в
+/// котором действовал; нужный уровень не тот, с которым запущен процесс, — тихий перезапуск с
+/// `--resume`, как только куратор свободен (тот же разговор и промпт, без передачи дел и заметок).
+pub(super) fn effort_turn_end(desk: &Arc<Desk>, pid: &str, sid: &str) {
+    let mut restart = false;
+    let _ = desk.board.update(pid, |b| {
+        let c = &mut b.curator;
+        if c.session_id.as_deref() != Some(sid) {
+            return;
+        }
+        if c.effort.is_some() && !c.effort_sticky && c.effort_session.as_deref() == Some(sid) {
+            c.effort = None;
+            c.effort_session = None;
+        }
+        restart = super::effort::differs(desk, c.model.as_deref(), c.effort.as_deref(), c.launched_effort.as_deref()) || (c.effort.is_none() && c.effort_model.is_some());
+        // Уровень совпал с тем, что уже действует (`next_effort high` при доске high): ходом с ним
+        // считается следующий.
+        if !restart && c.effort.is_some() && c.effort_session.is_none() {
+            c.effort_session = Some(sid.to_string());
+        }
+    });
+    if !restart || !effort_restarting().lock().unwrap_or_else(|e| e.into_inner()).insert(pid.to_string()) {
+        return;
+    }
+    let (desk, pid, sid) = (desk.clone(), pid.to_string(), sid.to_string());
+    tokio::spawn(async move {
+        let step = if cfg!(test) { std::time::Duration::from_millis(20) } else { std::time::Duration::from_secs(1) };
+        for _ in 0..1800 {
+            let cur = desk.board.get(&pid).curator.clone();
+            match alive(&desk, cur.session_id.as_deref()) {
+                Some(s) if s.id != sid => break,
+                None => break,
+                Some(s) if s.status == SessionStatus::Idle => {
+                    let sdk = s.sdk_session_id.clone().or(cur.sdk_session_id.clone());
+                    let r = async {
+                        release_curator(&desk, &pid, sdk).await?;
+                        ensure_curator_as(&desk, &pid, None, true).await
+                    };
+                    if let Err(e) = r.await {
+                        tracing::warn!("доска {pid}: куратор не перезапущен на другой уровень рассуждения: {e:#}");
+                    }
+                    break;
+                }
+                Some(_) => tokio::time::sleep(step).await,
+            }
+        }
+        effort_restarting().lock().unwrap_or_else(|e| e.into_inner()).remove(&pid);
+    });
+}
+
+fn effort_restarting() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}

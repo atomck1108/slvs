@@ -86,6 +86,12 @@ export interface AgtxTask {
   launchedModel?: string | null;
   /** Агент переключён на запасную модель (`failover.rs`): причина. */
   failoverReason?: string | null;
+  /** Свой уровень рассуждения задачи (`low`…`max`); нет — уровень доски. */
+  effort?: string | null;
+  /** Как уровень лёг на модель при последнем запуске: «--effort=high», «вариант модели …», «не применяется к …». */
+  effortNote?: string | null;
+  /** Пауза: своя модель недоступна, а модели не слабее нет — причина. */
+  failoverPause?: string | null;
   /** Своя доска: живая сессия агента (id панели). */
   sessionId?: string | null;
   /** Своя доска: у задачи была сессия (её можно открыть или продолжить). */
@@ -257,6 +263,8 @@ export interface BoardModels {
   claudeStopped: boolean;
   effectiveDefault: string | null;
   routerOn: boolean;
+  /** Уровень рассуждения доски (`board.effort`) — у задач без своего. */
+  effort?: string | null;
 }
 
 export interface BoardState {

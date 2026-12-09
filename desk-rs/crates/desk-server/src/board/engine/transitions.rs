@@ -239,6 +239,24 @@ pub async fn auto_advance(desk: Arc<Desk>, pid: String, id: String, report: Stri
         let (desk, pid, id) = (desk.clone(), pid.clone(), id.clone());
         async move { session::curator_note(&desk, &pid, &id, &what, false).await }
     };
+    // Сильная модель (`prompt_tier.rs`) заканчивает Running вердиктом сама: отдельного хода Review
+    // нет, единственная проверка готовности — ворота панели (независимое ревью по критериям).
+    // Вердикта нет — прежний путь через фазу Review (она его и попросит).
+    let verdict = super::super::prompts::review_verdict(&report);
+    if t.status == "running" && verdict.is_some() && skips_review(super::super::prompt_tier::for_task(&desk, &pid, &id)) {
+        if verdict == Some(Ok(())) {
+            {
+                let _g = desk.board.lock_for(&pid).await;
+                let _ = desk.board.update_task(&pid, &id, |t| t.status = "review".into());
+            }
+            desk.board.log(&pid, &id, "move", "running → review (ИТОГ в Running: без хода Review, сразу ворота качества)");
+            changed(&desk, &pid);
+            note("работа готова → ворота качества (сама, без хода Review)".into()).await;
+        }
+        on_verdict(&desk, &ctx, &t, verdict).await;
+        changed(&desk, &pid);
+        return;
+    }
     match t.status.as_str() {
         "planning" | "running" => {
             let (action, what) = if t.status == "planning" { ("move_to_running", "план готов → Running (сама)") } else { ("move_to_review", "работа готова → Review (сама)") };
@@ -247,18 +265,8 @@ pub async fn auto_advance(desk: Arc<Desk>, pid: String, id: String, report: Stri
                 Err(e) => stop_auto(&desk, &pid, &id, &format!("автопереход не удался: {e:#}")),
             }
         }
-        "review" => match super::super::prompts::review_verdict(&report) {
-            // «Готово» агента — ещё не слияние: синхронизация с базой, проверки и ревью панели (`quality/`).
-            Some(Ok(())) => {
-                if super::super::quality::gate_auto(&desk, &ctx, &id).await {
-                    auto_merge(&desk, &ctx, &t).await;
-                }
-            }
-            Some(Err(why)) => {
-                desk.board.metrics.ret(&pid, &id, super::super::metrics::RET_SELF_REVIEW, &why);
-                let _ = desk.board.update_task(&pid, &id, |t| t.review_rounds += 1);
-                super::super::quality::send_back(&desk, &ctx, &id, "auto", &format!("ревью: не готово — {why}"), &format!("Ревью: не готово — {why}. Доделай это, закоммить и снова доведи задачу до Review.")).await;
-            }
+        "review" => match verdict {
+            Some(v) => on_verdict(&desk, &ctx, &t, Some(v)).await,
             None if t.review_rounds == 0 => {
                 // Вердикта нет — попросить его в той же сессии (один раз).
                 let _ = desk.board.update_task(&pid, &id, |t| t.review_rounds = 1);
@@ -272,6 +280,31 @@ pub async fn auto_advance(desk: Arc<Desk>, pid: String, id: String, report: Stri
         _ => {}
     }
     changed(&desk, &pid);
+}
+
+/// Класс модели без отдельного хода Review: сильная (короткие промпты). `promptProfile: full`
+/// делает класс `Detailed` — прежний путь Running → Review.
+pub(in super::super) fn skips_review(tier: super::super::prompt_tier::Tier) -> bool {
+    tier == super::super::prompt_tier::Tier::Short
+}
+
+/// Вердикт агента «ИТОГ: …»: «готово» — ещё не слияние (синхронизация с базой, проверки и
+/// независимое ревью панели, `quality/`); «не готово» — обратно в Running с причиной.
+async fn on_verdict(desk: &Arc<Desk>, ctx: &ProjectCtx, t: &Task, verdict: Option<Result<(), String>>) {
+    let (pid, id) = (ctx.id.as_str(), t.id.as_str());
+    match verdict {
+        Some(Ok(())) => {
+            if super::super::quality::gate_auto(desk, ctx, id).await {
+                auto_merge(desk, ctx, t).await;
+            }
+        }
+        Some(Err(why)) => {
+            desk.board.metrics.ret(pid, id, super::super::metrics::RET_SELF_REVIEW, &why);
+            let _ = desk.board.update_task(pid, id, |t| t.review_rounds += 1);
+            super::super::quality::send_back(desk, ctx, id, "auto", &format!("самопроверка: не готово — {why}"), &format!("Твой вердикт «ИТОГ: не готово — {why}». Доделай это и закоммить.")).await;
+        }
+        None => {}
+    }
 }
 
 /// Удалить задачу: агент закрывается, чистый worktree убирается, ветка остаётся.

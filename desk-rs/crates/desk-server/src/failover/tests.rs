@@ -137,6 +137,7 @@ struct FakeEnv {
     restarts: StdMutex<Vec<Restart>>,
     tasks: StdMutex<Vec<TaskMark>>,
     curator: StdMutex<Vec<String>>,
+    paused: StdMutex<Vec<(String, Option<String>)>>,
     touched: StdMutex<Vec<String>>,
     pushes: StdMutex<Vec<PushMessage>>,
     n: AtomicUsize,
@@ -156,6 +157,7 @@ impl FakeEnv {
             restarts: Default::default(),
             tasks: Default::default(),
             curator: Default::default(),
+            paused: Default::default(),
             touched: Default::default(),
             pushes: Default::default(),
             n: AtomicUsize::new(0),
@@ -210,6 +212,9 @@ impl FailoverEnv for FakeEnv {
     }
     async fn task_switched(&self, _p: &str, task: &str, model: Option<&str>, reason: Option<&str>) {
         self.tasks.lock().unwrap().push((task.into(), model.map(String::from), reason.map(String::from)));
+    }
+    async fn task_paused(&self, _p: &str, task: &str, reason: Option<&str>) {
+        self.paused.lock().unwrap().push((task.into(), reason.map(String::from)));
     }
     async fn curator_note(&self, _p: &str, _t: &str, text: &str) {
         self.curator.lock().unwrap().push(text.into());
@@ -706,8 +711,8 @@ async fn switches_are_capped_per_hour() {
 
 #[tokio::test]
 async fn board_task_switch_notes_curator_and_card() {
-    let env = FakeEnv::new(&[("opus", true), ("cursor/text-embedding-3", true), ("cursor/gpt-5", true)]);
-    let (_tmp, f) = engine(FailoverConfig { chains: Chains { task: Some(vec!["cursor/text-embedding-3".into(), "cursor/gpt-5".into()]), ..Default::default() }, ..Default::default() });
+    let env = FakeEnv::new(&[("opus", true), ("cursor/text-embedding-3", true), ("gpt-5", true)]);
+    let (_tmp, f) = engine(FailoverConfig { chains: Chains { task: Some(vec!["cursor/text-embedding-3".into(), "gpt-5".into()]), ..Default::default() }, ..Default::default() });
     let mut s = session("a", "opus");
     s.task_key = Some("board:t1".into());
     env.backend.add(s);
@@ -715,13 +720,13 @@ async fn board_task_switch_notes_curator_and_card() {
     let out = f.on_trigger(env.dyn_env(), "a", trig("rate_limit", "claude")).await;
     // Модель без инструментов агенту не годится; через границу подписки — перезапуск задачи.
     let Outcome::Switched { to, restarted: true, .. } = out else { panic!("{out:?}") };
-    assert_eq!(to.as_deref(), Some("cursor/gpt-5"));
+    assert_eq!(to.as_deref(), Some("gpt-5"));
     assert_eq!(env.restarts.lock().unwrap()[0].1, Role::Task);
     let tasks = env.tasks.lock().unwrap().clone();
     assert_eq!(tasks[0].0, "t1");
-    assert_eq!(tasks[0].1.as_deref(), Some("cursor/gpt-5"));
+    assert_eq!(tasks[0].1.as_deref(), Some("gpt-5"));
     assert!(tasks[0].2.as_deref().unwrap().starts_with("Claude недоступен (лимит до 17:40)"));
-    assert_eq!(env.curator.lock().unwrap()[0], "агент переключён на модель cursor/gpt-5: Claude недоступен (лимит до 17:40)");
+    assert_eq!(env.curator.lock().unwrap()[0], "агент переключён на модель gpt-5: Claude недоступен (лимит до 17:40)");
     assert_eq!(f.snapshot().events[0].task_id.as_deref(), Some("t1"));
 }
 
@@ -1167,4 +1172,25 @@ fn task_switch_record_matches_restarted_session_of_same_task() {
     chat.role = Role::Default;
     chat.task_key = None;
     assert!(!chat.matches(&fresh), "чат — только по сессии или разговору");
+}
+
+#[tokio::test]
+async fn board_task_pauses_instead_of_weak_fallback() {
+    let weak = ["cursor/claude-4.5-sonnet", "cursor/grok-4", "bothub/claude-haiku-4-5", "bothub/gemini-2.5-flash"];
+    let mut cat: Vec<(&str, bool)> = vec![("opus", true)];
+    cat.extend(weak.iter().map(|m| (*m, true)));
+    let env = FakeEnv::new(&cat);
+    let (_tmp, f) = engine(FailoverConfig { chains: Chains { task: Some(weak.iter().map(|m| m.to_string()).collect()), ..Default::default() }, ..Default::default() });
+    let mut s = session("a", "opus");
+    s.task_key = Some("board:t1".into());
+    env.backend.add(s);
+    assert_eq!(f.on_trigger(env.dyn_env(), "a", trig("rate_limit", "claude")).await, Outcome::NoTarget);
+    assert!(env.restarts.lock().unwrap().is_empty() && env.tasks.lock().unwrap().is_empty(), "на слабую не ушла");
+    let paused = env.paused.lock().unwrap().clone();
+    assert_eq!(paused[0].0, "t1");
+    assert!(paused[0].1.as_deref().unwrap().contains("нет модели не слабее opus"), "{paused:?}");
+    assert!(env.backend.notices("a")[0].contains("задача на паузе"));
+    assert_eq!(f.snapshot().parked.len(), 1);
+    // Классы силы: маршрутные Opus — сильные, прочие — средние, Haiku/Grok/Flash/Cursor — слабые.
+    assert!(strength("bothub/claude-opus-5-5") == 2 && strength("gemini-2.5-pro") == 1 && weak.iter().all(|m| strength(m) == 0));
 }

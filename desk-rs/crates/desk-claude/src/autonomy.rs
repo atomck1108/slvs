@@ -23,6 +23,7 @@
 //! Запреты `disallowed_tools` (force-push, `reset --hard`) действуют в CLI до этого места, и этот режим
 //! их не снимает.
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -80,6 +81,36 @@ pub struct Trusted {
     git_merge: bool,
     /// Уровень «всё, кроме опасного»: сомнительное (`Ask`) без карточки.
     doubtful: bool,
+    /// Текущая папка оболочки вызова ([`Trusted::at`]); нет — рабочая папка (первый корень).
+    shell_cwd: Option<PathBuf>,
+}
+
+/// Текущая папка оболочки из хука PreToolUse: по `tool_use_id` вызова и последняя известная.
+#[derive(Debug, Default)]
+pub struct ShellCwd {
+    by_call: HashMap<String, PathBuf>,
+    last: Option<PathBuf>,
+}
+
+impl ShellCwd {
+    pub fn note(&mut self, tool_use_id: Option<&str>, cwd: &Path) {
+        if !cwd.is_absolute() {
+            return;
+        }
+        if let Some(id) = tool_use_id {
+            // Хук без запроса разрешения (вызов разрешён сразу) оставляет запись: держим немного.
+            if self.by_call.len() >= 64 {
+                self.by_call.clear();
+            }
+            self.by_call.insert(id.to_string(), cwd.to_path_buf());
+        }
+        self.last = Some(cwd.to_path_buf());
+    }
+
+    /// Папка вызова `tool_use_id` (запись убирается), иначе последняя известная.
+    pub fn take(&mut self, tool_use_id: Option<&str>) -> Option<PathBuf> {
+        tool_use_id.and_then(|id| self.by_call.remove(id)).or_else(|| self.last.clone())
+    }
 }
 
 impl Trusted {
@@ -87,7 +118,17 @@ impl Trusted {
     /// По умолчанию политика git — `merge` (как было до [`Trusted::with_git_merge`]).
     pub fn new(roots: &[String], home: PathBuf) -> Self {
         let roots = roots.iter().filter(|r| !r.is_empty()).map(|r| normalize(&expand(r, &home), None)).collect();
-        Self { roots, read_only: Vec::new(), home, git_merge: true, doubtful: false }
+        Self { roots, read_only: Vec::new(), home, git_merge: true, doubtful: false, shell_cwd: None }
+    }
+
+    /// Те же правила для вызова, который оболочка выполнит в папке `cwd` (после `cd` агента): от неё
+    /// читаются относительные пути и `$PWD`. Папка не меняет, что можно: только куда ведут пути.
+    pub fn at(&self, cwd: Option<&Path>) -> Trusted {
+        let mut t = self.clone();
+        if let Some(c) = cwd.filter(|c| c.is_absolute()) {
+            t.shell_cwd = Some(normalize(c, None));
+        }
+        t
     }
 
     /// Папки только для чтения (основное дерево репозитория у агента задачи).
@@ -141,7 +182,7 @@ impl Trusted {
     }
 
     fn cwd(&self) -> Option<&Path> {
-        self.roots.first().map(PathBuf::as_path)
+        self.shell_cwd.as_deref().or(self.roots.first().map(PathBuf::as_path))
     }
 
     /// Путь из команды или инструмента: `~` раскрывается, относительный — от `dir` (текущая папка
@@ -203,14 +244,21 @@ impl Trusted {
     /// Команда Bash: худшее из решений по её частям.
     fn bash(&self, command: &str) -> Verdict {
         let stripped = shell::strip_heredocs(command);
-        // Известные переменные (`W=/путь`, `T=$(mktemp -d /tmp/…)`) — в текст, до обоих прочтений.
-        let vars = shell_vars::expand(&stripped.script, stripped.heredoc);
+        // `$PWD` до первого `cd` — текущая папка оболочки; известные переменные (`W=/путь`,
+        // `T=$(mktemp -d /tmp/…)`) — в текст, до обоих прочтений. Тела here-doc в оболочку
+        // (`bash <<'EOF'`) видят свои переменные: тогда без подстановки.
+        let script = match self.cwd() {
+            Some(c) => shell_vars::with_pwd(&stripped.script, &c.to_string_lossy()),
+            None => stripped.script.clone(),
+        };
+        let vars = shell_vars::expand(&script, stripped.to_shell);
         let command = &vars.text;
         if pipe_to_shell().is_match(command) {
             return Danger;
         }
-        // `CDPATH=`/`HOME=` меняют, куда ведут `cd x` и `~`.
-        let mut worst = if vars.risky_env { Ask } else { Allow };
+        // `CDPATH=`/`HOME=` меняют, куда ведут `cd x` и `~`; отдельный дом стенда во временной папке
+        // или в папке проекта (`HOME=$(mktemp -d /tmp/…)`) — нет: `~` ведёт туда же, куда можно писать.
+        let mut worst = if vars.risky_env && !self.own_home(&vars) { Ask } else { Allow };
         // Оба прочтения команды, у каждого своя текущая папка.
         for segments in shell::readings(command) {
             let mut dir = self.cwd().map(Path::to_path_buf);
@@ -223,6 +271,16 @@ impl Trusted {
             worst = worst.max(self.bash(inner));
         }
         worst
+    }
+
+    /// `HOME=` команды — только своё: каждое значение известно и лежит внутри временной папки или
+    /// папки проекта (не сама временная папка), `CDPATH` не трогают.
+    fn own_home(&self, vars: &shell_vars::Expanded) -> bool {
+        !vars.cdpath
+            && !vars.home.is_empty()
+            && vars.home.iter().all(|v| {
+                self.resolve(v, self.cwd()).is_some_and(|p| !temp_dirs().contains(&p) && (temp_dirs().iter().any(|t| p.starts_with(t)) || self.roots.iter().any(|r| p.starts_with(r))))
+            })
     }
 
     /// Одна часть команды; `dir` — текущая папка (меняется `cd`).
@@ -310,6 +368,7 @@ impl Trusted {
             "git" => self.git(rest, dir.as_deref()),
             "gh" => self.gh(rest),
             "glab" => self.glab(rest),
+            "docker" | "podman" => self.docker(rest, dir.as_deref()),
             "sh" | "bash" | "zsh" | "dash" => match rest.iter().position(|a| a == "-c") {
                 Some(p) => rest.get(p + 1).map_or(Allow, |c| self.bash(c.trim_matches(|ch| ch == '"' || ch == '\''))),
                 None => Allow,
@@ -338,7 +397,9 @@ impl Trusted {
             }
             "rustup" if rest.first().is_some_and(|a| matches!(a.as_str(), "install" | "uninstall" | "update" | "default" | "self" | "set")) => Ask,
             "apt" | "apt-get" | "aptitude" | "pacman" | "yay" | "paru" | "dnf" | "yum" | "zypper" | "brew" | "snap" | "flatpak" | "pipx" => {
-                if rest.iter().any(|a| matches!(a.as_str(), "list" | "search" | "show" | "info" | "policy" | "-Q" | "-Qi" | "-Ql" | "-Ss" | "-Si")) {
+                // Запросы (`pacman -Qip пакет.zst`, `-Qoq файл`) только читают базу пакетов.
+                let query = matches!(cmd, "pacman" | "yay" | "paru") && rest.iter().filter(|a| a.starts_with('-') && !a.starts_with("--")).all(|a| a.starts_with("-Q")) && rest.iter().any(|a| a.starts_with("-Q"));
+                if query || rest.iter().any(|a| matches!(a.as_str(), "list" | "search" | "show" | "info" | "policy" | "-Ss" | "-Si")) {
                     Allow
                 } else {
                     Ask
@@ -556,7 +617,13 @@ impl Trusted {
         let args = &rest[i + 1..];
         let has = |f: &[&str]| args.iter().any(|a| f.contains(&a.as_str()));
         let in_worktree = here.as_deref().is_some_and(is_task_worktree);
-        match sub {
+        // Основное дерево у агента задачи — только читать: git, который меняет его ветку, индекс или
+        // файлы, спрашивает (свои коммиты — в worktree задачи).
+        let read_only_here = here.as_deref().is_some_and(|h| self.read_only.iter().any(|r| h.starts_with(r)) && !self.roots.iter().any(|r| h.starts_with(r)));
+        let main_write = read_only_here
+            && matches!(sub, "add" | "rm" | "mv" | "commit" | "merge" | "rebase" | "cherry-pick" | "revert" | "am" | "apply" | "restore" | "checkout" | "switch" | "reset" | "stash" | "pull" | "tag" | "notes" | "clean");
+        let floor = if main_write { Ask } else { Allow };
+        floor.max(match sub {
             "push" => {
                 if has(&["--force", "-f", "--force-with-lease", "--mirror", "--delete", "-d", "--prune"])
                     || args.iter().any(|a| a.starts_with("--force") || (a.starts_with(':') && a.len() > 1) || (a.starts_with('+') && a.len() > 1))
@@ -608,7 +675,74 @@ impl Trusted {
                 out.map_or(Allow, |o| self.path(&o, here.as_deref(), true))
             }
             _ => Allow,
+        })
+    }
+
+    /// `docker`/`podman`: контейнер с лимитом памяти (`--memory`), тома только из папок, где можно
+    /// писать (`:ro` — откуда можно читать), без `--privileged`, устройств и пространств хоста.
+    /// Без лимита — спросить: контейнер без него может занять всю память машины, где идут соседние
+    /// агенты. Чужой демон (`-H`, `--context`) и `prune` (общие образы и тома) — спросить.
+    fn docker(&self, rest: &[String], dir: Option<&Path>) -> Verdict {
+        let mut i = 0;
+        while i < rest.len() && rest[i].starts_with('-') {
+            if matches!(rest[i].as_str(), "-H" | "--host" | "-c" | "--context") || rest[i].starts_with("--host=") || rest[i].starts_with("--context=") {
+                return Ask;
+            }
+            i += if matches!(rest[i].as_str(), "--config" | "-l" | "--log-level") { 2 } else { 1 };
         }
+        let mut sub = rest[i.min(rest.len())..].iter().map(String::as_str);
+        let (first, second) = (sub.next().unwrap_or(""), sub.next().unwrap_or(""));
+        if first == "prune" || second == "prune" {
+            return Ask;
+        }
+        let args = match (first, second) {
+            ("run" | "create", _) => &rest[i + 1..],
+            ("container", "run" | "create") => &rest[i + 2..],
+            _ => return Allow,
+        };
+        let value = |k: usize, a: &str, long: &str| a.strip_prefix(&format!("{long}=")).map(str::to_string).or_else(|| (a == long).then(|| args.get(k + 1).cloned()).flatten());
+        let mut v = Allow;
+        let mut limited = false;
+        for (k, a) in args.iter().enumerate() {
+            if !a.starts_with('-') && k > 0 && !args[k - 1].starts_with('-') {
+                break; // образ и команда контейнера
+            }
+            let a = a.as_str();
+            if a == "--privileged" || a.starts_with("--cap-add") || a.starts_with("--device") || a.starts_with("--security-opt") {
+                return Ask;
+            }
+            for ns in ["--pid", "--userns", "--ipc", "--uts", "--cgroupns"] {
+                if value(k, a, ns).is_some_and(|x| x == "host") {
+                    return Ask;
+                }
+            }
+            if a == "-m" || value(k, a, "--memory").is_some() || (a.starts_with("-m") && a.len() > 2) {
+                limited = true;
+            }
+            let spec = if a == "-v" { args.get(k + 1).cloned() } else { value(k, a, "--volume").or_else(|| a.strip_prefix("-v").filter(|x| !x.is_empty()).map(str::to_string)) };
+            if let Some(spec) = spec {
+                let spec = spec.trim_matches(|c| c == '"' || c == '\'');
+                let mut parts = spec.split(':');
+                let src = parts.next().unwrap_or("");
+                let ro = parts.nth(1).is_some_and(|o| o.split(',').any(|o| o == "ro" || o == "readonly"));
+                // Именованный том — не папка хоста.
+                if src.starts_with(['/', '.', '~', '$']) {
+                    v = v.max(self.path(src, dir, !ro));
+                }
+            }
+            if let Some(m) = value(k, a, "--mount") {
+                let m = m.trim_matches(|c| c == '"' || c == '\'');
+                let field = |names: &[&str]| m.split(',').find_map(|kv| kv.split_once('=').filter(|(n, _)| names.contains(n)).map(|x| x.1.to_string()));
+                let ro = m.split(',').any(|kv| kv == "readonly" || kv == "ro" || kv == "readonly=true" || kv == "ro=true");
+                if field(&["type"]).as_deref() == Some("bind") {
+                    v = v.max(field(&["source", "src"]).map_or(Ask, |src| self.path(&src, dir, !ro)));
+                }
+            }
+        }
+        if matches!((first, second), ("run", _) | ("container", "run")) && !limited {
+            v = v.max(Ask);
+        }
+        v
     }
 
     fn gh(&self, rest: &[String]) -> Verdict {
@@ -759,11 +893,11 @@ fn redirect() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"^(\d*|&)>>?\|?(.*)$").expect("regex"))
 }
 
-/// Worktree задачи доски (`<репозиторий>/.slvs/worktrees/…`, прежние `.agtx/worktrees/…`,
-/// `.claude/worktrees/…`): там `reset --hard` и `git clean` никого не задевают.
+/// Worktree задачи доски (`<данные панели>/slvs/worktrees/…`, прежние `<репозиторий>/.slvs/worktrees/…`,
+/// `.agtx/worktrees/…`, `.claude/worktrees/…`): там `reset --hard` и `git clean` никого не задевают.
 fn is_task_worktree(p: &Path) -> bool {
     let s = p.to_string_lossy();
-    ["/.slvs/worktrees/", "/.agtx/worktrees/", "/.claude/worktrees/"].iter().any(|m| s.contains(m))
+    ["/slvs/worktrees/", "/.slvs/worktrees/", "/.agtx/worktrees/", "/.claude/worktrees/"].iter().any(|m| s.contains(m))
 }
 
 fn danger() -> &'static [Regex] {
@@ -817,10 +951,10 @@ fn cache_dirs(home: &Path) -> Vec<PathBuf> {
     [".cache", ".local/share/godot", ".cargo/registry", ".cargo/git", ".npm", ".yarn", ".gradle", ".m2", ".config/slvs/cache"].iter().map(|d| home.join(d)).collect()
 }
 
-/// Папки панели под `~/.config/slvs` без ключей: кэш сборки задач и вложения (корни сессий).
+/// Папки панели под `~/.config/slvs` без ключей: кэш сборки задач, вложения и worktree задач (корни сессий).
 fn slvs_open(p: &Path, home: &Path) -> bool {
     let base = home.join(".config/slvs");
-    ["cache", "uploads"].iter().any(|d| p.starts_with(base.join(d)))
+    ["cache", "uploads", "worktrees"].iter().any(|d| p.starts_with(base.join(d)))
 }
 
 /// Читать без вопроса: тулчейны и настройки агента (кроме ключей — см. [`secret`]).

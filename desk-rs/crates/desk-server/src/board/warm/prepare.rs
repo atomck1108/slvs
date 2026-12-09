@@ -103,6 +103,8 @@ pub async fn prepare_worktree(desk: &crate::Desk, pid: &str, task: &str, repo_na
     }
     let mut notes = execute(&p, wt, &cache, &s).await;
     let task_cache = cache.join("tasks").join(wt.file_name().unwrap_or_default());
+    let setup = super::setup::setup_for(&desk.paths.data_dir, pid, repo_name);
+    notes.extend(super::setup::apply(&setup, repo, wt, &task_cache, &s, &p.env).await);
     notes.extend(run_prepare(wt, &task_cache, &s, &p.env).await);
     if let Some(w) = legacy.filter(|w| !w.env.is_empty()) {
         legacy_settings_env(repo, wt, &w.env).await;

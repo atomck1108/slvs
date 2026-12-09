@@ -255,10 +255,14 @@ impl Plan {
                 agent.cap()
             ));
         } else {
+            let done = self.done();
             if !self.goal.trim().is_empty() {
                 out.push(format!("Goal: {}", store::clip(self.goal.trim(), 300)));
+                // Все пункты сделаны — цель устарела: куратор ставит новую (plan_set goal) или убирает.
+                if *agent == Agent::Curator && self.active().is_empty() && !done.is_empty() {
+                    out.push("All items are done, so this goal is stale: set the current goal with plan_set(goal: …).".into());
+                }
             }
-            let done = self.done();
             if let Some(last) = done.last() {
                 out.push(format!("Done: {} (last: «{}»)", done.len(), store::clip(&last.text, 100)));
             }

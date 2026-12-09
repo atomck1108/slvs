@@ -164,7 +164,12 @@ pub async fn send_back(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str, kind: &str,
         session::curator_note(desk, pid, id, &summary, true).await;
         return;
     }
-    let mut extra = format!("{extra}{}", super::super::qa::on_return(desk, pid, id, super::super::qa::kind_of(kind), why).await);
+    // Предел возвратов агенту виден (иначе он не может по нему планировать): после него задача встаёт.
+    let mut extra = format!(
+        "{extra}{}\n\nReturn {returns} of {}: past the limit the task stops and goes to the curator.",
+        super::super::qa::on_return(desk, pid, id, super::super::qa::kind_of(kind), why).await,
+        q.max_returns
+    );
     if q.retry_other_model_after > 0 && returns % q.retry_other_model_after == 0 {
         let cur = current_model(desk, pid, &t);
         match other_model(desk, pid, id, Some(&cur), &q, true).await {

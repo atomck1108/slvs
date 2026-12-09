@@ -55,6 +55,7 @@ pub(super) fn watch_curator(desk: &Arc<Desk>, pid: &str, sid: &str) {
                         }
                         tools = 0;
                         last_text.clear();
+                        super::curator::effort_turn_end(&desk, &pid, &sid);
                     }
                     _ => {}
                 }

@@ -168,7 +168,7 @@ pub async fn answer(desk: &Arc<Desk>, pid: &str, id: &str, files: &[String], all
     let why = if text.trim().is_empty() { String::new() } else { format!(" Владелец: {}", text.trim()) };
     let base = t.base_branch.clone().unwrap_or_else(|| "базовой ветки".into());
     let extra = format!(
-        "Владелец не одобрил правки защищённых путей проекта (они влияют на все проекты):\n{}\n{why}\nВерни эти файлы как в {base} (`git checkout {base} -- <файл>`), закоммить и снова доведи задачу до Review.",
+        "Владелец не одобрил правки защищённых путей проекта (они влияют на все проекты):\n{}\n{why}\nВерни эти файлы как в {base} (`git checkout {base} -- <файл>`), закоммить и снова доведи работу до вердикта «ИТОГ».",
         list(files)
     );
     desk.board.log(pid, id, "protected", &format!("владелец отклонил правки защищённых путей{why}"));

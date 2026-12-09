@@ -7,8 +7,10 @@
 //!   `origin/<ветка>` («новое в origin») и с HEAD клона («локальные изменения, не установлены»: их
 //!   вливает в клон доска, когда S.L.V.S. — её проект, `board/selfproj.rs`) — при старте, раз в 30
 //!   минут, после слияния задачи в клон и по `POST /api/update/check`.
-//! * Обновление: origin вливается в клон — fast-forward или, если ветки разошлись, `merge --no-edit`
-//!   (никогда rebase/reset; конфликт — слияние отменяется, «конфликт — нужна задача на слияние»), затем
+//! * Обновление: своих коммитов нет — origin вливается в клон fast-forward (никогда rebase/reset).
+//!   Свои коммиты есть, а origin ушёл вперёд — рабочее дерево клона не трогается: заводится задача
+//!   доски «Обновление до …» со слиянием в её worktree (`merge_task.rs`), ставится влитое потом той
+//!   же кнопкой. Затем
 //!   `install-linux.sh` собирает HEAD клона в отдельной сессии (`setsid -f`),
 //!   вывод — в `DATA_DIR/logs/update-*.log`. Скрипт (`set -e`) сначала собирает и только потом
 //!   закрывает приложение: не собралось — работает прежняя версия, ошибка и журнал — в плашке. Скрипт закрывает это приложение и запускает новое,
@@ -16,7 +18,10 @@
 //!   `Compiling …` cargo и итог обёртки `##SLVS-EXIT код время`.
 //! * Два обновления сразу не идут: флаг [`Updater`] в процессе (второе нажатие — в панели или в
 //!   Telegram — сразу «Обновление уже идёт», без `git fetch`) и `DATA_DIR/update.lock` с pid обёртки.
-//! * Запуск из панели и из Telegram — одна функция [`start`].
+//! * Запуск из панели и из Telegram — одна функция [`start`]. Само ничего не вливается и не ставится:
+//!   в фоне — только проверка (`git fetch`), слияние и установка — по нажатию человека.
+//! * Откат: `install-linux.sh` хранит прежнюю сборку (`<AppImage>.prev`, `install.prev.json`),
+//!   [`Updater::rollback`] меняет их местами тем же скриптом (`--rollback`).
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -48,8 +53,8 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(30 * 60);
 const UPDATED_FRESH_SECS: i64 = 15 * 60;
 const MAX_COMMITS: usize = 20;
 
-/// Метка ошибки обновления при конфликте с origin (по ней заводится задача на слияние).
-pub const CONFLICT: &str = "конфликт — нужна задача на слияние";
+/// Прежний `install.json` (пишет `install-linux.sh` перед новым): откат возвращает его.
+pub const PREV_INSTALL_FILE: &str = "install.prev.json";
 const LOG_TAIL: usize = 12;
 
 /// Этапы: ключ, подпись, доля времени по умолчанию (без истории прошлых сборок), секунды по умолчанию.
@@ -65,11 +70,11 @@ const STAGES: [(&str, &str, f64); 6] = [
 const DEFAULT_TOTAL_SECS: f64 = 10.0 * 60.0;
 
 /// Обёртка вокруг скрипта: pid — в замок, код выхода — в журнал, замок снимается на выходе.
-const WRAPPER: &str = r###"lock="$1"; script="$2"
+const WRAPPER: &str = r###"lock="$1"; script="$2"; shift 2
 echo "$$" > "$lock"
 trap 'rc=$?; echo "##SLVS-EXIT $rc $(date +%s)"; rm -f "$lock"' EXIT
 echo "== S.L.V.S.: сборка и установка ($(date '+%F %T'))"
-bash "$script""###;
+bash "$script" "$@""###;
 
 // ---------- данные ----------
 
@@ -81,6 +86,9 @@ pub struct InstallInfo {
     pub commit: String,
     #[serde(default)]
     pub time: String,
+    /// Куда поставлено приложение (AppImage); рядом `<app>.prev` — прежняя сборка для отката.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub app: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -145,6 +153,9 @@ struct RunInfo {
     /// Pull закончился, секунды Unix.
     #[serde(default)]
     pulled: Option<i64>,
+    /// Откат на прежнюю сборку, а не обновление.
+    #[serde(default)]
+    rollback: bool,
 }
 
 /// Прошлые сборки: длительность этапов и число собранных крейтов — для полосы и «осталось».
@@ -168,6 +179,17 @@ pub struct Updated {
     pub to: String,
     /// Секунды Unix.
     pub at: i64,
+    /// Это был откат на прежнюю сборку.
+    #[serde(default)]
+    pub rollback: bool,
+}
+
+/// Прежняя сборка, на которую можно откатиться.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RollbackInfo {
+    pub commit: String,
+    pub time: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -210,15 +232,22 @@ pub struct UpdateStatus {
     /// Проект панели с клоном установки (`board/selfproj.rs`): там веб предлагает подключить свой репозиторий.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_project: Option<String>,
+    /// Задача обновления поверх своих правок (`merge_task.rs`); заполняет `app/update.rs` по доске.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_task: Option<UpdateTaskView>,
+    /// Прежняя сборка для отката (`None` — нечем откатываться).
+    pub rollback: Option<RollbackInfo>,
 }
 mod check;
 mod env;
+mod merge_task;
 mod progress;
 #[cfg(test)]
 pub(crate) mod tests;
 
 pub use check::*;
 pub use env::*;
+pub use merge_task::*;
 pub use progress::*;
 
 // ---------- обновлятор ----------
@@ -384,7 +413,17 @@ impl Updater {
         }
         let history = self.history();
         s.updated = history.updated.filter(|u| now_secs() - u.at < UPDATED_FRESH_SECS);
+        s.rollback = self.rollback_info(&info);
         s
+    }
+
+    /// Прежняя сборка: `install.prev.json` и `<app>.prev` рядом с приложением (только Linux).
+    pub fn rollback_info(&self, info: &InstallInfo) -> Option<RollbackInfo> {
+        if !cfg!(target_os = "linux") || info.app.is_empty() || !Path::new(&format!("{}.prev", info.app)).is_file() {
+            return None;
+        }
+        let prev: InstallInfo = self.read_json(PREV_INSTALL_FILE)?;
+        (!prev.commit.is_empty()).then_some(RollbackInfo { commit: prev.commit, time: prev.time })
     }
 
     /// Подключение своего репозитория к клону установки: `git remote add origin <url>` (или
@@ -506,7 +545,7 @@ impl Updater {
             stages: if complete { stages } else { old.stages.clone() },
             crates: if log.compiled > 0 { log.compiled } else { old.crates },
             total,
-            updated: Some(Updated { from: run.from.clone(), to: run.to.clone(), at: now_secs() }),
+            updated: Some(Updated { from: run.from.clone(), to: run.to.clone(), at: now_secs(), rollback: run.rollback }),
         };
         self.write_json(HISTORY_FILE, &history);
         let _ = std::fs::remove_file(self.data_dir.join(RUN_FILE));
@@ -514,9 +553,9 @@ impl Updater {
         self.inner.lock().unwrap().check = None;
     }
 
-    /// Запуск обновления. Слияние с origin (локальное, после `fetch` проверки) — сразу: конфликт
-    /// возвращается ошибкой с [`CONFLICT`]; сборка идёт в фоне.
-    pub async fn apply(self: &Arc<Self>) -> Result<(), String> {
+    /// Запуск обновления. Свои коммиты и новое в origin — [`Applied::Task`]: клон не трогается,
+    /// задачу заводит [`start`]. Иначе fast-forward (после `fetch` проверки) сразу, сборка — в фоне.
+    pub async fn apply(self: &Arc<Self>) -> Result<Applied, String> {
         if cfg!(windows) {
             return Err(WINDOWS_MANUAL.into());
         }
@@ -538,7 +577,23 @@ impl Updater {
         if let Some(b) = self.blocked(&info, &check) {
             return Err(b);
         }
+        if check.diverged {
+            let preview = preview_merge(Path::new(&info.repo), &info.branch).await;
+            return Ok(Applied::Task(UpdatePlan {
+                branch: info.branch.clone(),
+                repo: info.repo.clone(),
+                target: check.latest.clone(),
+                current: check.current.clone(),
+                commits: check.commits.clone(),
+                count: check.count,
+                local_commits: check.local_commits.clone(),
+                local_count: check.local_count,
+                preview,
+            }));
+        }
         self.acquire_lock()?;
+        // Влитая задача обновления дошла до сборки — её запись больше не нужна.
+        self.set_update_task(None);
         let logs = self.data_dir.join("logs");
         let _ = std::fs::create_dir_all(&logs);
         let log = logs.join(format!("update-{}.log", chrono::Local::now().format("%Y%m%d-%H%M%S")));
@@ -564,11 +619,39 @@ impl Updater {
         }
         let me = self.clone();
         tokio::spawn(async move {
-            if let Err(e) = me.spawn_build(&info, run.clone()).await {
+            if let Err(e) = me.spawn_script(&info, run.clone(), &[]).await {
                 me.fail_run(run, e);
             }
             me.bus.emit(DeskEvent::UpdateChanged { manual: false });
         });
+        Ok(Applied::Build)
+    }
+
+    /// Откат на прежнюю сборку: `install-linux.sh --rollback` (в отдельной сессии, как обновление)
+    /// меняет местами `<app>` и `<app>.prev`, `install.json` и `install.prev.json`, перезапускает панель.
+    pub async fn rollback(self: &Arc<Self>) -> Result<(), String> {
+        let info = self.install_info().ok_or("Нет install.json: откатываться не от чего")?;
+        let prev = self.rollback_info(&info).ok_or("Прежней сборки нет: откат возможен после обновления, поставленного этой версией скрипта (только Linux)")?;
+        if !Path::new(&info.repo).join(SCRIPT).is_file() {
+            return Err(format!("В клоне нет {SCRIPT}"));
+        }
+        if self.applying.swap(true, Ordering::SeqCst) {
+            return Err(ALREADY.into());
+        }
+        let _applying = Applying(&self.applying);
+        self.acquire_lock()?;
+        let logs = self.data_dir.join("logs");
+        let _ = std::fs::create_dir_all(&logs);
+        let log = logs.join(format!("rollback-{}.log", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+        let current = self.current_commit(&info).await;
+        let run = RunInfo { started: now_secs(), from: current, to: prev.commit, log: log.to_string_lossy().into_owned(), rollback: true, ..Default::default() };
+        append(&log, &format!("##SLVS-STAGE 1/6 pull {}\n== Откат на прежнюю сборку {}\n", run.started, &run.to[..run.to.len().min(10)]));
+        self.write_json(RUN_FILE, &run);
+        self.bus.emit(DeskEvent::UpdateChanged { manual: false });
+        if let Err(e) = self.spawn_script(&info, run.clone(), &["--rollback"]).await {
+            self.fail_run(run, e.clone());
+            return Err(e);
+        }
         Ok(())
     }
 
@@ -580,7 +663,7 @@ impl Updater {
         self.bus.emit(DeskEvent::UpdateChanged { manual: false });
     }
 
-    async fn spawn_build(&self, info: &InstallInfo, mut run: RunInfo) -> Result<(), String> {
+    async fn spawn_script(&self, info: &InstallInfo, mut run: RunInfo, args: &[&str]) -> Result<(), String> {
         let repo = Path::new(&info.repo);
         let log = PathBuf::from(&run.log);
         let env = build_env(std::env::vars(), None, &dirs::home_dir().unwrap_or_default());
@@ -591,39 +674,39 @@ impl Updater {
         // Отметка до запуска: быстрый скрипт может закончиться раньше, чем мы её запишем.
         run.spawned = true;
         self.write_json(RUN_FILE, &run);
-        spawn_detached(&repo.join(SCRIPT), repo, &self.lock_path(), &log, &env).map_err(|e| format!("Не запустить сборку: {e}"))
+        spawn_detached(&repo.join(SCRIPT), args, repo, &self.lock_path(), &log, &env).map_err(|e| format!("Не запустить сборку: {e}"))
     }
 }
 
-/// Запуск обновления из панели или Telegram: [`Updater::apply`]; конфликт с origin — задача на
-/// слияние в проекте с клоном установки (`board/selfproj.rs`).
-pub async fn start(desk: &Arc<crate::Desk>) -> Result<(), String> {
-    let r = desk.updater.apply().await;
-    if let Err(e) = &r {
-        if e.contains(CONFLICT) {
-            crate::board::selfproj::on_update_conflict(desk, e).await;
-        }
-    }
-    r
+/// Что сделало «Обновить».
+#[derive(Debug, Clone, PartialEq)]
+pub enum Started {
+    /// Идёт сборка и установка.
+    Build,
+    /// Заведена задача обновления (свои правки + новое в origin).
+    Task { project: String, id: String, number: u64 },
 }
 
-/// Влить origin в клон: ничего нового — ничего; иначе fast-forward, а если ветки разошлись —
-/// `merge --no-edit` (не rebase и не reset: локальные коммиты доски остаются). Конфликт — слияние
-/// отменяется (`merge --abort`), ошибка с [`CONFLICT`]. Возвращает HEAD, который пойдёт в сборку.
+/// Запуск обновления из панели, Telegram или куратором: [`Updater::apply`]; свои правки и новое в
+/// origin — задача обновления в проекте с клоном установки (`board/selfproj.rs`). Пока она не
+/// закрыта, второй не заводится.
+pub async fn start(desk: &Arc<crate::Desk>) -> Result<Started, String> {
+    if let Some(v) = crate::board::selfproj::update_task_view(desk).await.filter(|v| matches!(v.state, "running" | "blocked")) {
+        return Err(format!("Уже идёт задача обновления #{} «{}»", v.number, v.title));
+    }
+    match desk.updater.apply().await? {
+        Applied::Build => Ok(Started::Build),
+        Applied::Task(plan) => crate::board::selfproj::create_update_task(desk, &plan).await,
+    }
+}
+
+/// Влить origin в клон: ничего нового — ничего; иначе fast-forward (не rebase и не reset).
+/// Разошедшиеся ветки сюда не попадают — для них задача обновления. Возвращает HEAD для сборки.
 pub async fn sync_with_origin(repo: &Path, branch: &str, check: &CheckResult, log: &Path) -> Result<String, String> {
     let started = now_secs();
     let remote = format!("refs/remotes/origin/{branch}");
     if check.behind_local == 0 {
         append(log, &format!("##SLVS-STAGE 1/6 pull {started}\n== origin/{branch} уже в клоне — собираю локальный HEAD\n"));
-    } else if check.diverged {
-        append(log, &format!("##SLVS-STAGE 1/6 pull {started}\n== git merge --no-edit origin/{branch} (локальные изменения и origin разошлись)\n"));
-        match git(repo, &["merge", "--no-edit", &remote], Duration::from_secs(120)).await {
-            Ok(out) => append(log, &format!("{out}\n")),
-            Err(e) => {
-                let _ = git(repo, &["merge", "--abort"], SHORT).await;
-                return Err(format!("{CONFLICT}: origin/{branch} не сливается с локальными изменениями, слияние отменено ({e:#})"));
-            }
-        }
     } else {
         append(log, &format!("##SLVS-STAGE 1/6 pull {started}\n== git merge --ff-only origin/{branch}\n"));
         match git(repo, &["merge", "--ff-only", &remote], Duration::from_secs(120)).await {
@@ -668,7 +751,7 @@ fn first_lines(text: &str, n: usize) -> String {
 /// `setsid -f bash -c WRAPPER`: своя сессия, без терминала и stdin, вывод — в журнал. Процесс
 /// переживает закрытие приложения (его закрывает сам скрипт) и не остаётся у нас зомби.
 #[cfg(target_os = "macos")]
-pub fn spawn_detached(script: &Path, cwd: &Path, lock: &Path, log: &Path, env: &[(String, String)]) -> std::io::Result<()> {
+pub fn spawn_detached(script: &Path, args: &[&str], cwd: &Path, lock: &Path, log: &Path, env: &[(String, String)]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     // На macOS нет программы setsid: та же своя сессия — через setsid(2) в ребёнке; ждём его в
     // отдельной нити, чтобы не оставался зомби, если сборка упала и приложение живёт дальше.
@@ -680,6 +763,7 @@ pub fn spawn_detached(script: &Path, cwd: &Path, lock: &Path, log: &Path, env: &
     cmd.args(["-c", WRAPPER, "slvs-update"])
         .arg(lock)
         .arg(script)
+        .args(args)
         .current_dir(cwd)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -698,13 +782,14 @@ pub fn spawn_detached(script: &Path, cwd: &Path, lock: &Path, log: &Path, env: &
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn spawn_detached(script: &Path, cwd: &Path, lock: &Path, log: &Path, env: &[(String, String)]) -> std::io::Result<()> {
+pub fn spawn_detached(script: &Path, args: &[&str], cwd: &Path, lock: &Path, log: &Path, env: &[(String, String)]) -> std::io::Result<()> {
     let out = std::fs::OpenOptions::new().create(true).append(true).open(log)?;
     let status = desk_claude::command::std_command("setsid")
         .arg("-f")
         .args(["bash", "-c", WRAPPER, "slvs-update"])
         .arg(lock)
         .arg(script)
+        .args(args)
         .current_dir(cwd)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))

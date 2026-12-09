@@ -183,6 +183,10 @@ struct Inner {
     owner_interrupted: bool,
     /// Сколько раз подряд ход продолжен сам после обрыва (`[ede_diagnostic]`, сбой прокси); предел — 1.
     auto_continued: u32,
+    /// Текущая папка оболочки из хука PreToolUse (`cwd` CLI: после `cd` в подпапку она другая, чем
+    /// папка запуска): по `tool_use_id` вызова Bash и последняя. Относительные пути команды правила
+    /// автономии читают от неё (`autonomy::Trusted::at`).
+    shell_cwd: crate::autonomy::ShellCwd,
 }
 
 struct TurnTrack {

@@ -1,0 +1,291 @@
+/* Настройки → «Траты» (SpendView.tsx). Цвета рядов — проверенная категориальная палитра, у тёмной темы свои шаги. */
+.sp-card {
+  --sp-1: #257de0;
+  --sp-2: #f47230;
+  --sp-3: #00b894;
+  --sp-4: #f2a600;
+  --sp-5: #ee7fac;
+  --sp-6: #008a17;
+  --sp-7: #6a4ce2;
+  --sp-other: #9a92a6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) .sp-card {
+    --sp-1: #338ced;
+    --sp-2: #e76624;
+    --sp-3: #00a888;
+    --sp-4: #d28e05;
+    --sp-5: #e24d8b;
+    --sp-6: #0aac23;
+    --sp-7: #9887ef;
+    --sp-other: #7a7287;
+  }
+}
+
+:root[data-theme='dark'] .sp-card {
+  --sp-1: #338ced;
+  --sp-2: #e76624;
+  --sp-3: #00a888;
+  --sp-4: #d28e05;
+  --sp-5: #e24d8b;
+  --sp-6: #0aac23;
+  --sp-7: #9887ef;
+  --sp-other: #7a7287;
+}
+
+.sp-head,
+.sp-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sp-h {
+  margin: 18px 0 6px;
+}
+
+.sp-h h3,
+.sp-h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.sp-h3 {
+  margin: 18px 0 6px;
+}
+
+.sp-periods {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.sp-periods button {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.sp-periods button.on {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.sp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sp-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.sp-big {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.sp-rub {
+  font-weight: 400;
+}
+
+.sp-warn {
+  color: var(--pink-text);
+}
+
+.sp-chart {
+  position: relative;
+  width: 100%;
+}
+
+.sp-chart svg {
+  display: block;
+}
+
+.sp-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.sp-axis {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.sp-tick {
+  fill: var(--muted);
+  font-size: 10.5px;
+}
+
+.sp-dim path {
+  opacity: 0.45;
+}
+
+.sp-tip {
+  position: absolute;
+  top: 4px;
+  z-index: 2;
+  min-width: 160px;
+  max-width: 260px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.sp-tip-row,
+.sp-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sp-tip-row span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-tip-row i,
+.sp-legend i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.sp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  color: var(--text-2);
+}
+
+.sp-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 4px 20px;
+}
+
+.sp-share {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sp-share-row {
+  display: grid;
+  grid-template-columns: minmax(70px, 34%) 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.sp-share-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-share-track {
+  height: 10px;
+}
+
+.sp-share-bar {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+}
+
+.sp-share-val {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sp-scroll {
+  overflow-x: auto;
+}
+
+.sp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-table th,
+.sp-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sp-table th:first-child,
+.sp-table td:first-child {
+  text-align: left;
+}
+
+.sp-table th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.sp-row {
+  cursor: pointer;
+}
+
+.sp-row:hover {
+  background: var(--surface-2);
+}
+
+.sp-sub td {
+  color: var(--text-2);
+}
+
+.sp-sub td:first-child {
+  padding-left: 26px;
+}
+
+.sp-caret {
+  display: inline-block;
+  width: 12px;
+  color: var(--muted);
+}
+
+.sp-notes {
+  margin-top: 18px;
+}
+
+.sp-notes ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}

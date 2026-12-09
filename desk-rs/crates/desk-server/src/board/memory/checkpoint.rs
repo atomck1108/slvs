@@ -61,7 +61,8 @@ async fn recent_turns(desk: &Desk, pid: &str, agent: &Agent) -> String {
     clip_tail(&lines.join("\n"), 9000)
 }
 
-/// Модели для снимка: `board.memory.summarizer` или доступные из цепочки роли.
+/// Модели для снимка: `board.memory.summarizer` или доступные из цепочки роли — без Cursor и Grok
+/// (пустые ответы и HTTP 429 на снимках куратора).
 pub(super) async fn summarizer_models(desk: &Arc<Desk>, pid: &str, agent: &Agent) -> Vec<String> {
     let cfg = &desk.config().board.memory.summarizer;
     if !cfg.is_empty() {
@@ -69,7 +70,12 @@ pub(super) async fn summarizer_models(desk: &Arc<Desk>, pid: &str, agent: &Agent
     }
     let role = if *agent == Agent::Curator { crate::failover::Role::Curator } else { crate::failover::Role::Task };
     let env = crate::failover_desk::DeskFailoverEnv::shared(desk);
-    desk.failover.usable(&*env, pid, role).await.into_iter().take(3).collect()
+    desk.failover.usable(&*env, pid, role).await.into_iter().filter(|m| summarizer_ok(m)).take(3).collect()
+}
+
+/// Модель годится для снимка и сжатия: не маршрут Cursor и не Grok.
+pub fn summarizer_ok(model: &str) -> bool {
+    crate::models::route_of(model) != Some("cursor") && !model.to_ascii_lowercase().contains("grok")
 }
 
 /// Освежить состояние по последним ходам дешёвым вызовом модели через CLIProxy. Не блокирует
@@ -139,7 +145,7 @@ async fn checkpoint_inner(desk: &Arc<Desk>, pid: &str, agent: &Agent, why: &str)
             "max_tokens": 1500,
             "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
         });
-        match crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, Duration::from_secs(60)).await {
+        match crate::model_router::spend_as(pid, "service/checkpoint", crate::model_router::ask(&desk.http, &target.base_url, &target.token, &body, Duration::from_secs(60))).await {
             Ok(text) => {
                 let fresh = parse(&text);
                 if fresh.is_empty() {

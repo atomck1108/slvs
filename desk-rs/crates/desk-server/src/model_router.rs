@@ -348,6 +348,71 @@ pub fn parse_decision(text: &str, available: &[String]) -> anyhow::Result<Decisi
     Ok(Decision { model: Some(model), reason, refusal_risk_claude: risk, alternatives, ..Decision::default() })
 }
 
+// ---------- траты служебных вызовов ----------
+
+/// Метка трат служебного вызова: проект (`""` — без проекта) и вид (этап хода в журнале трат вне доски).
+#[derive(Debug, Clone)]
+pub struct SpendTag {
+    pub pid: String,
+    pub kind: String,
+}
+
+tokio::task_local! {
+    static SPEND: SpendTag;
+}
+
+/// Панель, в журнал которой пишутся траты служебных вызовов (последняя созданная).
+static SPEND_DESK: std::sync::RwLock<std::sync::Weak<crate::Desk>> = std::sync::RwLock::new(std::sync::Weak::new());
+
+/// Куда писать траты служебных вызовов ([`ask_json`]).
+pub fn set_spend_desk(desk: &Arc<crate::Desk>) {
+    *SPEND_DESK.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(desk);
+}
+
+/// Вызовы модели внутри `f` записываются в траты проекта `pid` с видом `kind`
+/// (`service/<что>`; без метки — [`crate::board::metrics::PHASE_SERVICE`] без проекта).
+pub async fn spend_as<F: std::future::Future>(pid: &str, kind: &str, f: F) -> F::Output {
+    SPEND.scope(SpendTag { pid: pid.to_string(), kind: kind.to_string() }, f).await
+}
+
+/// Ход журнала трат из `usage` ответа: Chat Completions (`prompt_tokens`, `completion_tokens`,
+/// `prompt_tokens_details.cached_tokens`) или Anthropic (`input_tokens`, `cache_read_input_tokens`,
+/// `cache_creation_input_tokens`). Стоимость — по таблице цен при сводке. `None` — токенов нет.
+pub fn usage_turn(model: &str, usage: &Value, phase: &str, ms: u64) -> Option<crate::board::metrics::Turn> {
+    let n = |k: &str| usage.pointer(k).and_then(Value::as_u64).unwrap_or(0);
+    let (input, output, cache_read, cache_write) = if usage.get("prompt_tokens").is_some() {
+        let cached = n("/prompt_tokens_details/cached_tokens");
+        (n("/prompt_tokens").saturating_sub(cached), n("/completion_tokens"), cached, 0)
+    } else {
+        (n("/input_tokens"), n("/output_tokens"), n("/cache_read_input_tokens"), n("/cache_creation_input_tokens"))
+    };
+    (input + output + cache_read + cache_write > 0).then(|| crate::board::metrics::Turn {
+        phase: phase.to_string(),
+        model: model.to_string(),
+        input,
+        output,
+        cache_read,
+        cache_write,
+        ms,
+        ..Default::default()
+    })
+}
+
+/// Записать траты удачного вызова в журнал трат вне доски.
+fn record_spend(body: &Value, resp: &Value, ms: u64) {
+    // Тесты создают много панелей сразу: их вызовы не должны попадать в журнал чужой.
+    if cfg!(test) {
+        return;
+    }
+    let Some(desk) = SPEND_DESK.read().unwrap_or_else(|e| e.into_inner()).upgrade() else { return };
+    let tag = SPEND.try_with(Clone::clone).unwrap_or(SpendTag { pid: String::new(), kind: crate::board::metrics::PHASE_SERVICE.into() });
+    let model = resp.get("model").or_else(|| body.get("model")).and_then(Value::as_str).unwrap_or("").trim();
+    if let Some(turn) = resp.get("usage").and_then(|u| usage_turn(if model.is_empty() { "default" } else { model }, u, &tag.kind, ms)) {
+        let pid = if tag.pid.is_empty() { crate::board::metrics::APP_PID } else { tag.pid.as_str() };
+        desk.board.metrics.record_other(pid, turn);
+    }
+}
+
 /// Текст ответа Chat Completions.
 pub(crate) async fn ask(http: &reqwest::Client, base_url: &str, token: &str, body: &Value, timeout: Duration) -> anyhow::Result<String> {
     ask_full(http, base_url, token, body, timeout).await.map(|(text, _)| text)
@@ -367,6 +432,7 @@ pub(crate) async fn ask_full(http: &reqwest::Client, base_url: &str, token: &str
 /// Весь ответ Chat Completions (с `logprobs`, если модель их дала); ошибка — `HTTP <код>: …`.
 pub(crate) async fn ask_json(http: &reqwest::Client, base_url: &str, token: &str, body: &Value, timeout: Duration) -> anyhow::Result<Value> {
     let url = format!("{}/v1/chat/completions", base_url.trim_end_matches('/'));
+    let started = std::time::Instant::now();
     let send = http.post(&url).bearer_auth(token).json(body).timeout(timeout).send();
     let secs = timeout.as_secs();
     let net = |e: reqwest::Error| if e.is_timeout() { anyhow::anyhow!("таймаут {secs} с") } else { anyhow::anyhow!("CLIProxy: {e}") };
@@ -383,6 +449,7 @@ pub(crate) async fn ask_json(http: &reqwest::Client, base_url: &str, token: &str
         let msg = v.pointer("/error/message").and_then(Value::as_str).map(String::from).unwrap_or_else(|| v.to_string());
         anyhow::bail!("HTTP {status}: {}", msg.chars().take(300).collect::<String>());
     }
+    record_spend(body, &v, started.elapsed().as_millis() as u64);
     Ok(v)
 }
 

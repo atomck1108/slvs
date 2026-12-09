@@ -199,6 +199,13 @@ export function ProjectStatsDialog({ projectId, onClose }: { projectId: string; 
       onClose={onClose}
     >
       <h2>Статистика доски</h2>
+      <a
+        className="small"
+        href="#/p/_spend/settings"
+        onClick={onClose}
+      >
+        Траты всех проектов в $ и экономия кэша →
+      </a>
       {res.error && <div className="banner error">{res.error}</div>}
       {s && !s.hasData && <p className="muted">Данных пока нет: они копятся с ходами агентов и куратора.</p>}
       {s && s.hasData && (

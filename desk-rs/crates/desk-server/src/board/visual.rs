@@ -262,7 +262,7 @@ async fn render(tree: &Path, c: &ShotCheck, out: &Path, env: &[(String, String)]
     }
     let mut env = env.to_vec();
     env.push(("VISUAL_OUT".into(), out.to_string_lossy().into_owned()));
-    let check = Check { name: c.name.clone(), command: c.command.clone(), timeout: c.timeout, only_if: vec![] };
+    let check = Check { name: c.name.clone(), command: c.command.clone(), timeout: c.timeout, ..Default::default() };
     let r = quality::run_check(tree, &check, &env).await;
     if !r.ok {
         let why = if r.timed_out { "таймаут".to_string() } else { format!("код {}", r.exit.map_or("—".into(), |x| x.to_string())) };
@@ -441,7 +441,7 @@ pub async fn run(desk: &Desk, pid: &str, t: &Task, wt: &Path, base: &str, change
     if !fails.is_empty() {
         out.fail = Some((
             format!("визуальная проверка: снимки не получились ({})", run.checks.iter().filter(|c| c.error.is_some()).map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")),
-            format!("Визуальная проверка панели перед слиянием не прошла — снимки «после» не получились:\n\n{}\n\nПочини, проверь команду снимков сама (папка снимков — переменная VISUAL_OUT), закоммить и снова доведи задачу до Review.", fails.join("\n\n")),
+            format!("Визуальная проверка панели перед слиянием не прошла — снимки «после» не получились:\n\n{}\n\nПочини, проверь команду снимков сама (папка снимков — переменная VISUAL_OUT), закоммить и снова доведи работу до вердикта «ИТОГ».", fails.join("\n\n")),
         ));
     } else if out.over && cfg.fail_on_diff {
         out.fail = Some((

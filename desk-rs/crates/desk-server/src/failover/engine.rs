@@ -110,14 +110,24 @@ impl Failover {
         }
     }
 
+    /// Кандидаты переключения: своя (`preferred`) первой, затем раскрытая цепочка. Задаче доски — только
+    /// модели не слабее своей ([`strong_enough`]): нет таких — задача ждёт, а не уходит на Haiku/Grok.
+    pub(super) fn candidates(chain: &[String], preferred: Option<&str>, models: &[ModelEntry], role: Role) -> Vec<String> {
+        let mut full: Vec<String> = preferred.map(String::from).into_iter().collect();
+        full.extend(expand(chain, preferred, models));
+        if role == Role::Task {
+            full.retain(|m| Some(m.as_str()) == preferred || strong_enough(m, preferred));
+        }
+        full
+    }
+
     /// Доступные сейчас модели цепочки роли (своя первой), только из списка CLIProxy.
     pub async fn usable(&self, env: &dyn FailoverEnv, project_id: &str, role: Role) -> Vec<String> {
         let models = env.models().await;
         let stopped = env.claude_stopped().await;
         let preferred = env.default_model(project_id, role);
         let (chain, _) = self.chain(Some(project_id), role);
-        let mut full: Vec<String> = preferred.iter().cloned().collect();
-        full.extend(expand(&chain, preferred.as_deref(), &models));
+        let full = Self::candidates(&chain, preferred.as_deref(), &models, role);
         let cooldowns = self.state.lock().unwrap().cooldowns.clone();
         let av = self.availability(&models, stopped, env.allow_paid(), &cooldowns);
         let mut out: Vec<String> = Vec::new();

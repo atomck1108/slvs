@@ -56,7 +56,7 @@ pub const STATE_BUDGET: usize = 6000;
 pub const ARCHIVE_MAX: usize = 20_000;
 
 /// Правило про новые сообщения: в каждом блоке плана и в промптах.
-pub const CLASSIFY_RULE: &str = "New message below. First decide what it is: (a) an answer or a quick question — answer and return to the current item; (b) new work — plan_insert (after the current item by default; earlier only if the owner said «срочно» or «сейчас») or add it to a fitting item (plan_update); (c) a change of direction — rewrite the plan (plan_set) and tell the owner plainly what was dropped. Never silently abandon the current item. Small steps go to TodoWrite, not the plan.";
+pub const CLASSIFY_RULE: &str = "New message below. First decide what it is: (a) an answer or a quick question — answer and return to the current item; (b) new work — plan_insert (after the current item by default; earlier only if the owner said «срочно» or «сейчас») or add it to a fitting item (plan_update); (c) a change of direction — rewrite the plan (plan_set) and tell the owner plainly what was dropped. Small steps go to TodoWrite, not the plan.";
 
 /// Правила плана для промптов куратора и агента задачи.
 pub fn plan_rules(cap: usize) -> String {
@@ -65,7 +65,7 @@ pub fn plan_rules(cap: usize) -> String {
 The plan holds task- or milestone-level work directions, at most {cap} active: «Починить зависание доски на сортировке», «Довести PR #350 до слияния», «Разобрать жалобу на ветки релиза». Do not put trivial actions in the plan («запустить cargo test», «прочитать файл», «сделать коммит») — keep them in TodoWrite.\n\
 Gather similar work into one item and update it as you go: «Выполнить последовательно задачи #1 #2 #3 #5» → plan_update(id, text: \"Выполнить последовательно задачи #1 ✓ #2 ● #3 ○ #5 ○\"), not an item per task (the panel updates the #N marks from the board itself).\n\
 Mark items: plan_step(id, doing|done|waiting|paused|dropped, note); waiting — the item waits for the owner or an agent (note says what for). A done item leaves the plan for «Сделано» at once and takes no slot: close what is finished (done) or unneeded (dropped) and add new ones. {CLASSIFY_RULE}\n\
-STATE (get_state, update_state(section, content)) — your notes: the owner's goal, decisions and agreements, what we wait for, next step, important facts and paths. Update them after every significant step: after a model switch or context compaction it is still you who continues from the plan and state."
+STATE (get_state, update_state(section, content)) — your notes: the owner's goal, decisions and agreements, what we wait for, next step, important facts and paths. Keep them current as decisions are made: after a model switch or context compaction it is still you who continues from the plan and state."
     )
 }
 

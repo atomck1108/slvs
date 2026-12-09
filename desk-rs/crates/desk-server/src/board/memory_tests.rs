@@ -596,3 +596,18 @@ async fn rewind_restart_drops_owner_message_and_handoff() {
     let sent = last_sent(&e, &st.id);
     assert!(!sent.contains(HANDOFF_OPEN) && !sent.contains("лишнее"), "{sent}");
 }
+
+#[test]
+fn curator_snapshots_skip_cursor_and_grok() {
+    assert!(!memory::summarizer_ok("cursor/gpt-5") && !memory::summarizer_ok("cursor/grok-4") && !memory::summarizer_ok("grok-4-fast"));
+    assert!(memory::summarizer_ok("claude-sonnet-5-5") && memory::summarizer_ok("bothub/gpt-5"));
+}
+
+#[test]
+fn curator_sees_stale_goal_when_plan_is_done() {
+    let done = memory::Step { id: 1, text: "Перевести файлы на S3".into(), status: "done".into(), ..Default::default() };
+    let p = memory::Plan { goal: "Миграция на S3".into(), archive: vec![done], ..Default::default() };
+    assert!(p.block(&Agent::Curator).contains("this goal is stale"));
+    let open = memory::Step { id: 2, text: "Ещё".into(), status: "todo".into(), ..Default::default() };
+    assert!(!memory::Plan { steps: vec![open], ..p.clone() }.block(&Agent::Curator).contains("stale"));
+}

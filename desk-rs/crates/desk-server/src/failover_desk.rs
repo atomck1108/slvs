@@ -134,6 +134,11 @@ impl FailoverEnv for DeskFailoverEnv {
         });
         crate::board::session::changed(&d, project_id);
     }
+    async fn task_paused(&self, project_id: &str, task_id: &str, reason: Option<&str>) {
+        let Ok(d) = self.desk() else { return };
+        let _ = d.board.update_task(project_id, task_id, |t| t.failover_pause = reason.map(String::from));
+        crate::board::session::changed(&d, project_id);
+    }
     async fn curator_note(&self, project_id: &str, task_id: &str, text: &str) {
         if let Ok(d) = self.desk() {
             crate::board::session::curator_note(&d, project_id, task_id, text, false).await;

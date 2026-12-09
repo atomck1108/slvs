@@ -31,18 +31,60 @@ pub(crate) struct Expanded {
     pub text: String,
     /// Команда меняет `CDPATH`/`HOME` — куда ведут `cd x` и `~`, по тексту не узнать.
     pub risky_env: bool,
+    /// Значения `HOME=` после подстановки (`HOME+=` — `$`): если все они во временной папке или в
+    /// папке проекта, `~` ведёт туда же, и подмена не опасна (стенд с отдельным домом).
+    pub home: Vec<String>,
+    /// Есть `CDPATH=`: `cd x` ведёт неизвестно куда.
+    pub cdpath: bool,
 }
 
+/// `heredoc` — тело here-doc идёт в оболочку ([`crate::shell::Stripped::to_shell`]).
 pub(crate) fn expand(script: &str, heredoc: bool) -> Expanded {
-    let risky_env = risky_env(script);
-    let text = if heredoc || risky_env || evaluates(script) { None } else { substitute(script) };
-    Expanded { text: text.unwrap_or_else(|| script.to_string()), risky_env }
+    let cdpath = env_re(&CDPATH_RE, r"(?:CDPATH|cdpath)\+?=").is_match(script);
+    let home_set = env_re(&HOME_RE, r"HOME\+?=").is_match(script);
+    let text = if heredoc || cdpath || evaluates(script) { None } else { substitute(script) };
+    let text = text.unwrap_or_else(|| script.to_string());
+    let home = if home_set { home_values(&text) } else { Vec::new() };
+    Expanded { text, risky_env: cdpath || home_set, home, cdpath }
 }
 
-fn risky_env(script: &str) -> bool {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"(?:^|[^A-Za-z0-9_$\{])(?:CDPATH|cdpath|HOME)\+?=").expect("regex")).is_match(script)
+static CDPATH_RE: OnceLock<Regex> = OnceLock::new();
+static HOME_RE: OnceLock<Regex> = OnceLock::new();
+
+fn env_re(cell: &'static OnceLock<Regex>, name: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(&format!(r"(?:^|[^A-Za-z0-9_$\{{]){name}")).expect("regex"))
 }
+
+/// Значения присваиваний `HOME=` (кавычки сняты); `HOME+=` — `$` (неизвестно).
+fn home_values(text: &str) -> Vec<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let re = R.get_or_init(|| Regex::new(r#"(?:^|[^A-Za-z0-9_$\{])HOME(\+?)=("[^"]*"|'[^']*'|[^\s;&|)]*)"#).expect("regex"));
+    re.captures_iter(text)
+        .map(|c| if c[1].is_empty() { c[2].trim_matches(|q| q == '"' || q == '\'').to_string() } else { "$".into() })
+        .collect()
+}
+
+/// `$PWD` и `${PWD}` до первого `cd`/`pushd`/`popd` — текущая папка оболочки `pwd` (после них уже
+/// другая). Нет подстановки, если `PWD` присваивают или папка не литерал.
+pub(crate) fn with_pwd(script: &str, pwd: &str) -> String {
+    static CD: OnceLock<Regex> = OnceLock::new();
+    if !literal(pwd) || env_re(&PWD_RE, r"PWD\+?=").is_match(script) {
+        return script.to_string();
+    }
+    let cut = CD.get_or_init(|| Regex::new(r"(?:^|[\s;&|({`])(?:cd|pushd|popd)(?:[\s;&|)`]|$)").expect("regex")).find(script).map_or(script.len(), |m| m.start());
+    let Some(w) = walk(script) else { return script.to_string() };
+    let mut out = String::with_capacity(script.len());
+    let mut at = 0;
+    for u in w.uses.iter().filter(|u| u.name == "PWD" && u.end <= cut) {
+        out.push_str(&script[at..u.start]);
+        out.push_str(pwd);
+        at = u.end;
+    }
+    out.push_str(&script[at..]);
+    out
+}
+
+static PWD_RE: OnceLock<Regex> = OnceLock::new();
 
 /// Есть `eval`, `source` или `.`: текст дальше читает сама оболочка.
 fn evaluates(script: &str) -> bool {
@@ -440,7 +482,6 @@ mod tests {
             "T=$(mktemp -d); rm -rf $T",
             "T=$(mktemp -d /tmp/a834/x-XXXX); rm -rf $T/*",
             "T=$(mktemp -d -t x.XXXX); rm -rf $T",
-            "HOME=/tmp/h; T=/tmp/x; rm -rf $T",
             "PWD=/tmp/x; rm -rf $PWD",
             "T=/tmp/x; eval rm -rf $T",
             "T=/tmp/x; cat <<EOF\n$T\nEOF",
@@ -450,6 +491,11 @@ mod tests {
             assert_eq!(ex(src), src, "{src}");
         }
         assert!(expand("CDPATH=/home/u cd other", false).risky_env);
+        // Свой дом стенда: подстановка идёт, значения `HOME=` видны правилам автономии.
+        let e = expand("HOME=/tmp/h; T=/tmp/x; rm -rf $T", false);
+        assert_eq!((e.text.as_str(), e.home.as_slice(), e.risky_env), ("HOME=/tmp/h; T=/tmp/x; rm -rf /tmp/x", &["/tmp/h".to_string()][..], true));
+        assert_eq!(expand("HOME+=/x; ls", false).home, vec!["$".to_string()]);
+        assert_eq!(with_pwd("W=$PWD/a; cd /tmp && echo \"${PWD}\" '$PWD'", "/w"), "W=/w/a; cd /tmp && echo \"${PWD}\" '$PWD'");
         assert!(!expand("echo $HOME", false).risky_env);
     }
 }

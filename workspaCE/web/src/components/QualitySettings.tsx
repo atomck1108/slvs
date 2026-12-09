@@ -13,7 +13,7 @@ import { VisualChecksSettings } from './VisualChecks.tsx';
  */
 
 interface Draft {
-  checks: { name: string; command: string; timeout: string; onlyIf: string }[];
+  checks: { name: string; command: string; timeout: string; onlyIf: string; repo: string }[];
   presync: boolean;
   mode: 'off' | 'big' | 'always';
   bigLines: string;
@@ -24,6 +24,7 @@ interface Draft {
   maxReturns: string;
   retryModels: string;
   flakyRetries: string;
+  knownRed: string;
 }
 
 const num = (v: unknown): string => (typeof v === 'number' ? String(v) : '');
@@ -38,10 +39,29 @@ const int = (s: string): number | undefined => {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 };
 
+/** `knownRed` строками «репозиторий: тест, тест» (без «репозиторий:» — для всех). */
+function knownRedText(v: QualitySettings['knownRed']): string {
+  if (Array.isArray(v)) return v.join(', ');
+  return Object.entries(v ?? {})
+    .map(([repo, tests]) => (repo === '*' ? tests.join(', ') : `${repo}: ${tests.join(', ')}`))
+    .join('\n');
+}
+
+function knownRedValue(s: string): Record<string, string[]> | undefined {
+  const out: Record<string, string[]> = {};
+  for (const line of s.split('\n')) {
+    const m = /^\s*([\w.-]+)\s*:\s*(.*)$/.exec(line);
+    const [repo, rest] = m ? [m[1], m[2]] : ['*', line];
+    const tests = list(rest);
+    if (tests.length) out[repo] = [...(out[repo] ?? []), ...tests];
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function toDraft(q: QualitySettings): Draft {
   const r = q.independentReview ?? {};
   return {
-    checks: (q.checks ?? []).map((c) => ({ name: c.name ?? '', command: c.command ?? '', timeout: num(c.timeout), onlyIf: c.onlyIf ?? '' })),
+    checks: (q.checks ?? []).map((c) => ({ name: c.name ?? '', command: c.command ?? '', timeout: num(c.timeout), onlyIf: c.onlyIf ?? '', repo: c.repo ?? '' })),
     presync: q.presync !== false,
     mode: r.mode === 'big' || r.mode === 'always' ? r.mode : 'off',
     bigLines: num(r.bigLines),
@@ -52,6 +72,7 @@ function toDraft(q: QualitySettings): Draft {
     maxReturns: num(q.maxReturns),
     retryModels: csv(q.retryModels),
     flakyRetries: num(q.flakyRetries),
+    knownRed: knownRedText(q.knownRed),
   };
 }
 
@@ -63,6 +84,7 @@ function fromDraft(d: Draft, orig: QualitySettings): QualitySettings {
       const t = int(c.timeout);
       if (t) o.timeout = t;
       if (c.onlyIf.trim()) o.onlyIf = c.onlyIf.trim();
+      if (c.repo.trim()) o.repo = c.repo.trim();
       return o;
     });
   return {
@@ -81,6 +103,7 @@ function fromDraft(d: Draft, orig: QualitySettings): QualitySettings {
     maxReturns: int(d.maxReturns),
     retryModels: list(d.retryModels),
     flakyRetries: int(d.flakyRetries),
+    knownRed: knownRedValue(d.knownRed),
   };
 }
 
@@ -166,6 +189,12 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
               value={c.onlyIf}
               onChange={(e) => setCheck(i, { onlyIf: e.target.value })}
             />
+            <input
+              aria-label="Репозиторий"
+              placeholder="репозиторий: все"
+              value={c.repo}
+              onChange={(e) => setCheck(i, { repo: e.target.value })}
+            />
             <button
               type="button"
               className="btn small ghost"
@@ -201,10 +230,23 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
       <button
         type="button"
         className="btn small"
-        onClick={() => set('checks', [...d.checks, { name: '', command: '', timeout: '', onlyIf: '' }])}
+        onClick={() => set('checks', [...d.checks, { name: '', command: '', timeout: '', onlyIf: '', repo: '' }])}
       >
         + Проверка
       </button>
+      <label className="field wide">
+        <span>Известные красные тесты (красные на базе)</span>
+        <textarea
+          rows={3}
+          placeholder="server: src/old.test.ts, **/proxied-fetch*"
+          value={d.knownRed}
+          onChange={(e) => set('knownRed', e.target.value)}
+        />
+        <small className="muted">
+          Строка на репозиторий: «имя: файлы тестов через запятую» (без имени — для всех). Проверка, упавшая только на них, слияние не держит, новое падение держит; агент видит список в
+          сообщении задачи.
+        </small>
+      </label>
       {sugg.data && !sugg.data.connected && <p className="small muted">У проекта нет своей доски — не подключено.</p>}
       {suggestions.length > 0 && (
         <>
@@ -215,7 +257,7 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
                 <button
                   type="button"
                   className="btn small"
-                  onClick={() => set('checks', [...d.checks, { name: s.name, command: s.command, timeout: String(s.timeout), onlyIf: s.onlyIf ?? '' }])}
+                  onClick={() => set('checks', [...d.checks, { name: s.name, command: s.command, timeout: String(s.timeout), onlyIf: s.onlyIf ?? '', repo: '' }])}
                 >
                   Добавить
                 </button>
