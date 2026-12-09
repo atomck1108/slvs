@@ -35,6 +35,7 @@ impl ClaudeHost for TestHost {
             non_claude_disallowed_tools: vec![],
             env: vec![],
             settings: None,
+            limits: None,
         })
     }
 }

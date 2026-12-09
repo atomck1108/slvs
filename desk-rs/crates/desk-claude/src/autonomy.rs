@@ -382,7 +382,7 @@ impl Trusted {
             .iter()
             .map(|a| {
                 let a = a.trim_matches(|c| c == '"' || c == '\'');
-                if a == "/" || a == "/*" || (a.starts_with('/') && a.contains('*') && a.matches('/').count() < 3) {
+                if a == "/" || a == "/*" || (a.starts_with('/') && a.contains('*') && a.matches('/').count() < 3 && !own_temp_glob(a)) {
                     return Danger;
                 }
                 match self.resolve(a, dir) {
@@ -399,7 +399,10 @@ impl Trusted {
                             Danger
                         }
                     }
-                    Some(p) if p.file_name().is_some_and(|n| n.to_string_lossy().contains(['*', '?', '['])) && p.parent().is_some_and(|d| temp_dirs().iter().any(|t| t == d)) => Danger,
+                    // Глоб прямо во временной папке — опасно, кроме своего префикса (`/tmp/ba26-stand-*`).
+                    Some(p) if p.file_name().is_some_and(|n| n.to_string_lossy().contains(['*', '?', '['])) && p.parent().is_some_and(|d| temp_dirs().iter().any(|t| t == d)) && !own_temp_glob(&p.to_string_lossy()) => Danger,
+                    // Весь кэш задач панели разом — не своя сборка.
+                    Some(p) if !contents_only && self.home.join(".config/slvs/cache").starts_with(&p) => Danger,
                     Some(p) if self.writable(&p) => Allow,
                     Some(p) if self.read_only.iter().any(|r| p.starts_with(r)) => Ask,
                     Some(_) => Danger,
@@ -799,9 +802,25 @@ fn temp_dirs() -> &'static [PathBuf] {
     })
 }
 
-/// Кэши сборки: читать и писать без вопроса (Godot, cargo, npm, yarn, pip).
+/// Глоб в самой временной папке со своим буквальным префиксом от 3 знаков (`/tmp/ba26-home-*`):
+/// это свои стенды и сборки задачи, а не `/tmp/*` или `/tmp/.*`.
+fn own_temp_glob(a: &str) -> bool {
+    temp_dirs().iter().any(|t| {
+        let Some(name) = a.strip_prefix(&*t.to_string_lossy()).and_then(|r| r.strip_prefix('/')) else { return false };
+        let prefix = name.split(['*', '?', '[']).next().unwrap_or("");
+        !name.contains('/') && !prefix.starts_with('.') && prefix.chars().count() >= 3
+    })
+}
+
+/// Кэши сборки: читать и писать без вопроса (Godot, cargo, npm, yarn, pip, кэш задач панели).
 fn cache_dirs(home: &Path) -> Vec<PathBuf> {
-    [".cache", ".local/share/godot", ".cargo/registry", ".cargo/git", ".npm", ".yarn", ".gradle", ".m2"].iter().map(|d| home.join(d)).collect()
+    [".cache", ".local/share/godot", ".cargo/registry", ".cargo/git", ".npm", ".yarn", ".gradle", ".m2", ".config/slvs/cache"].iter().map(|d| home.join(d)).collect()
+}
+
+/// Папки панели под `~/.config/slvs` без ключей: кэш сборки задач и вложения (корни сессий).
+fn slvs_open(p: &Path, home: &Path) -> bool {
+    let base = home.join(".config/slvs");
+    ["cache", "uploads"].iter().any(|d| p.starts_with(base.join(d)))
 }
 
 /// Читать без вопроса: тулчейны и настройки агента (кроме ключей — см. [`secret`]).
@@ -813,9 +832,10 @@ fn readable_dirs(home: &Path) -> Vec<PathBuf> {
 
 /// Ключи и пароли: ни читать, ни писать без владельца.
 fn secret(p: &Path, home: &Path) -> bool {
-    [".ssh", ".gnupg", ".aws", ".netrc", ".git-credentials", ".config/gh", ".kube", ".password-store", ".docker/config.json", ".claude/.credentials.json", ".pgpass", ".config/slvs"]
+    let keys = [".ssh", ".gnupg", ".aws", ".netrc", ".git-credentials", ".config/gh", ".kube", ".password-store", ".docker/config.json", ".claude/.credentials.json", ".pgpass", ".config/slvs"]
         .iter()
-        .any(|d| p.starts_with(home.join(d)))
+        .any(|d| p.starts_with(home.join(d)));
+    (keys && !slvs_open(p, home))
         || p.starts_with("/etc/shadow")
         || p.starts_with("/etc/sudoers")
 }

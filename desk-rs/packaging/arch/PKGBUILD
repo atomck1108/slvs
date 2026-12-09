@@ -1,0 +1,28 @@
+# Пакет S.L.V.S. для Arch/Manjaro из уже собранного бинарника: собирает и кладёт рядом build.sh
+# (бинарник slvs, ярлык, иконки), версию и адрес репозитория подставляет он же. Отдельно makepkg не запускается.
+pkgname=slvs
+pkgver=0
+pkgrel=1
+pkgdesc='S.L.V.S. — панель проектов с агентами Claude Code'
+arch=('x86_64')
+url=''
+license=('unknown')
+# Системные библиотеки: прямые NEEDED бинарника (readelf -d) плюс значок в трее (libayatana-appindicator,
+# грузится через dlopen) и SVG-иконки GTK (librsvg).
+depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'libayatana-appindicator'
+         'librsvg' 'dbus' 'openssl' 'libgcc' 'glibc' 'hicolor-icon-theme')
+optdepends=('git: задачи доски в ветках репозиториев проектов'
+            'nodejs: Claude Code через npm, если его установщик не сработал'
+            'xdg-utils: открытие ссылок в браузере')
+options=('!debug')
+
+package() {
+  install -Dm755 "$startdir/slvs" "$pkgdir/usr/bin/slvs"
+  install -Dm644 "$startdir/slvs.desktop" "$pkgdir/usr/share/applications/slvs.desktop"
+  local s
+  for s in 32 48 64 128 256; do
+    install -Dm644 "$startdir/icons/${s}x${s}.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/slvs.png"
+  done
+  install -Dm644 "$startdir/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/slvs.png"
+  install -Dm644 "$startdir/icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/slvs.svg"
+}

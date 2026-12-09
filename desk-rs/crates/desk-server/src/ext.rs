@@ -177,24 +177,14 @@ pub fn notes_merged(_old: &str, content: &str, _append: bool) -> Result<String, 
 /// Раздел [`NOTES`] записан.
 pub fn notes_changed(_desk: &Desk) {}
 
-/// Блок в сообщение куратору после плана.
-pub fn curator_turn_block(_desk: &Desk, _pid: &str) -> Option<String> {
-    None
-}
-
 /// Стиль общения владельца в промпте куратора: (стиль для чата, добавка к промпту).
 pub fn curator_style(_desk: &Desk, style: &str) -> (String, String) {
     (style.to_string(), String::new())
 }
 
-/// Ход куратора: готовые ответы (каждый один раз) и конец хода.
-#[derive(Default)]
-pub struct CuratorTurn {}
-
-impl CuratorTurn {
-    pub fn reply(&mut self, _desk: &Desk, _text: &str) {}
-    pub fn end(&mut self, _desk: &Desk) {}
-}
+/// Ход куратора кончился: `reply` — последний ответ хода; сообщения владельца этого хода ещё не
+/// отмечены отвеченными (`memory::on_turn_end` — после).
+pub fn curator_turn_end(_desk: &Arc<Desk>, _pid: &str, _reply: &str, _is_error: bool) {}
 
 /// Ответ куратора для Telegram: без разметки сборки.
 pub fn clean_reply(text: &str) -> String {

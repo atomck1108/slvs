@@ -210,7 +210,8 @@ async fn enabled_entry_auto_allows_before_routing() {
     assert!(t.history.iter().any(|h| h.kind == "permit-rule" && h.text.contains("Bash(cargo test:*)")), "в журнале — permit-rule");
     // Опасное не разрешается и включённой записью.
     permits::on_new(&d, req("r2", &agent, Some(&tid), "Bash", "cargo test", true), "Mega".into()).await;
-    assert!(d.approvals.get("r2").is_some(), "опасное — владельцу");
+    assert!(d.board.permits.lock().unwrap().contains_key("r2"), "опасное — куратору, не записью");
+    assert_eq!(e.fake.answers.lock().unwrap().len(), 1, "опасному никто не ответил");
 }
 
 #[tokio::test]
@@ -270,7 +271,7 @@ async fn curator_allows_become_rule_after_n_and_rule_auto_allows() {
         permits::on_new(&d, req(&id, &agent, Some(&tid), "Bash", &format!("cargo bench --bench b{i}"), false), "Mega".into()).await;
         assert!(d.board.permits.lock().unwrap().contains_key(&id), "к куратору");
         assert!(d.approvals.get(&card).is_none(), "после {i} разрешений — рано");
-        permits::answer(&d, "mega", &tid, &id, "allow", "").await.unwrap();
+        permits::answer(&d, "mega", &tid, &id, "allow", "", None).await.unwrap();
     }
     let a = d.approvals.get(&card).expect("после 3 разрешений — карточка владельцу");
     assert_eq!((a.kind, a.summary.as_str()), (crate::approvals::ApprovalKind::Rule, "Bash(cargo bench:*)"));
@@ -278,14 +279,14 @@ async fn curator_allows_become_rule_after_n_and_rule_auto_allows() {
     for i in 0..4 {
         let id = format!("n{i}");
         permits::on_new(&d, req(&id, &agent, Some(&tid), "Bash", "npm run deploy", false), "Mega".into()).await;
-        permits::answer(&d, "mega", &tid, &id, if i == 0 { "deny" } else { "allow" }, "").await.unwrap();
+        permits::answer(&d, "mega", &tid, &id, if i == 0 { "deny" } else { "allow" }, "", None).await.unwrap();
     }
     assert!(d.approvals.get(&permit_learn::card_id("mega", "Bash(npm run deploy)")).is_none());
     // Публикация не выучивается (merge: куратору, но правила нет).
     for i in 0..3 {
         let id = format!("g{i}");
         permits::on_new(&d, req(&id, &agent, Some(&tid), "Bash", "git push origin task/x", false), "Mega".into()).await;
-        permits::answer(&d, "mega", &tid, &id, "allow", "").await.unwrap();
+        permits::answer(&d, "mega", &tid, &id, "allow", "", None).await.unwrap();
     }
     assert!(!d.approvals.pending().iter().any(|a| a.summary.contains("push")));
     // Владелец принял — правило работает до маршрута.

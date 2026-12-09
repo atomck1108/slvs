@@ -14,3 +14,11 @@ S.L.V.S. @VERSION@.
     scoop update slvs
 
 или установщик `slvs-@VERSION@-x64-setup.exe` ниже.
+
+**Manjaro / Arch Linux (x86_64)**, пакет `slvs-@VERSION@-x86_64.pkg.tar.zst` ниже (без FUSE; WebKitGTK и
+прочие зависимости pacman поставит сам):
+
+    curl -fLO https://github.com/@REPO@/releases/download/v@VERSION@/slvs-@VERSION@-x86_64.pkg.tar.zst
+    sudo pacman -U ./slvs-@VERSION@-x86_64.pkg.tar.zst
+
+Обновление — те же две команды с новым пакетом, удаление — `sudo pacman -R slvs`.

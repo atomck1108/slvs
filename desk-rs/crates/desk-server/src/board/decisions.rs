@@ -326,7 +326,8 @@ pub fn permit_text(req: &ApprovalRequest) -> String {
 /// Разрешение, которое уходит владельцу не срочно: вопросом в окно (карточки в «Ждут решения» нет —
 /// ответ из карточки «Нужны решения»). `false` — срочное, пусть идёт как раньше.
 pub fn permit_escalated(desk: &Arc<Desk>, task: &str, req: &ApprovalRequest, project_name: &str) -> bool {
-    if req.dangerous || super::permits::publishes(req) || window(desk, &req.project_id).is_zero() {
+    // Вопрос и план — своей карточкой: в пачке на варианты не ответить.
+    if req.dangerous || super::permits::publishes(req) || matches!(req.tool_name.as_str(), "AskUserQuestion" | "ExitPlanMode") || window(desk, &req.project_id).is_zero() {
         return false;
     }
     let number = desk.board.task(&req.project_id, task).map(|t| format!("#{} «{}» · ", t.number, store::clip(t.title.trim(), 60))).unwrap_or_default();

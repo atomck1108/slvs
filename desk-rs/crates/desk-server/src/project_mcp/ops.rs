@@ -31,15 +31,15 @@ fn def_props() -> serde_json::Map<String, Value> {
     let arr = |d: &str| json!({ "type": "array", "items": { "type": "string" }, "description": d });
     let obj = |d: &str| json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": d });
     let v = json!({
-        "name": s("server name: latin letters, digits, - and _ (tools become mcp__<name>__…)"),
-        "command": s("stdio: program (name from PATH or full path), no shell strings"),
+        "name": s("latin letters, digits, - and _"),
+        "command": s("stdio: program from PATH or full path, no shell"),
         "args": arr("stdio: arguments"),
-        "env": obj("stdio: variables; secrets as a ${env:NAME} reference, the owner puts the value in keys.env"),
+        "env": obj("stdio: variables; secrets as ${env:NAME}"),
         "url": s("http/sse: URL (https or http://localhost)"),
         "type": s("http (default) or sse"),
         "headers": obj("http/sse: headers; secrets as ${env:NAME}"),
-        "readonly_tools": arr("read-only tools — no permission card after the owner approves"),
-        "required_env": arr("names of variables the server needs and you do not know: the owner fills them in"),
+        "readonly_tools": arr("read-only tools (no permission cards)"),
+        "required_env": arr("variables the owner must fill in"),
         "note": s("why the project needs this server"),
     });
     v.as_object().cloned().unwrap_or_default()
@@ -48,19 +48,19 @@ fn def_props() -> serde_json::Map<String, Value> {
 pub fn curator_tools() -> Vec<Value> {
     let s = |d: &str| json!({ "type": "string", "description": d });
     vec![
-        tool("list_mcp", "MCP servers of this project: name, kind, check state, tool count, read-only tools, cards pending with the owner. No secret values.", json!({}), &[]),
+        tool("list_mcp", "Project MCP servers: kind, check state, tools, pending owner cards (no secrets).", json!({}), &[]),
         tool(
             "add_mcp",
-            "Add an MCP server to the project: {command,args,env} or {url,headers}. First a security check, then a card to the owner; after approval you restart between turns with the new tools. Do not write secrets — use ${env:NAME} and required_env.",
+            "Add a project MCP server ({command,args,env} or {url,headers}): security check, then an owner card; after approval you restart with its tools. Secrets only as ${env:NAME} + required_env.",
             Value::Object(def_props()),
             &["name"],
         ),
-        tool("update_mcp", "Change a project server (same fields as add_mcp; omitted ones stay as they were). Also via a card to the owner.", Value::Object(def_props()), &["name"]),
-        tool("remove_mcp", "Remove a project server (via a card to the owner).", json!({ "name": s("server name") }), &["name"]),
-        tool("probe_mcp", "Probe a server: start, initialize, tools/list — tools and errors (secrets redacted).", json!({ "name": s("server name") }), &["name"]),
+        tool("update_mcp", "Change a project server (add_mcp fields; omitted stay), via an owner card.", Value::Object(def_props()), &["name"]),
+        tool("remove_mcp", "Remove a project server (owner card).", json!({ "name": s("server name") }), &["name"]),
+        tool("probe_mcp", "Start a server and list its tools or errors.", json!({ "name": s("server name") }), &["name"]),
         tool(
             "import_mcp_from",
-            "Import servers from Cursor or Claude Code settings (without names — from the project folders' settings). Each via its own card to the owner.",
+            "Import servers from Cursor or Claude Code settings (no names: all from the project folders), an owner card each.",
             json!({ "source": s("cursor | claude"), "names": { "type": "array", "items": { "type": "string" }, "description": "server names" } }),
             &["source"],
         ),

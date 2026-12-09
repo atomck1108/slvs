@@ -55,18 +55,37 @@ async fn prompt_size_report() {
     let d = &e.desk;
     println!("| вид | символов | кириллицы | ~токенов |\n|---|---|---|---|");
 
-    // Агент задачи: системный промпт и сообщение фазы Planning.
-    let mut t = new_task("Починить зависание доски на сортировке");
-    t.acceptance = "сортировка не вешает доску; тесты зелёные".into();
-    let a = engine::create_task(d, "mega", t).await.unwrap();
-    engine::move_task(d, "mega", &a.id, "move_to_planning", true).await.unwrap();
-    let task_sys = e.fake.created.lock().unwrap()[0].setup.append.clone();
-    let task_msg = e.fake.sent_to("s0")[0].clone();
-    dump("task_system", &task_sys);
-    dump("task_planning", &task_msg);
-    row("агент задачи: системный промпт", &task_sys);
-    row("агент задачи: сообщение Planning", &task_msg);
-    row("агент задачи: всего", &format!("{task_sys}{task_msg}"));
+    // Знания проекта как у живого: `LIVE_BRIEF=…/projects/<проект>/brief.json` — уроки и заметки
+    // (карта строится заново по тестовому репозиторию).
+    if let Ok(src) = std::env::var("LIVE_BRIEF") {
+        let dir = d.board.knowledge_dir("mega");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(src, dir.join("brief.json")).unwrap();
+    }
+
+    // Агент задачи: системный промпт и сообщения фаз — сильная модель (по умолчанию opus) и слабая.
+    let mut a = None;
+    for (tier, model) in [("сильная", None), ("подробная", Some("claude-sonnet-5-5"))] {
+        let mut t = new_task("Починить зависание доски на сортировке");
+        t.acceptance = "сортировка не вешает доску; тесты зелёные".into();
+        t.model = model.map(String::from);
+        let task = engine::create_task(d, "mega", t).await.unwrap();
+        engine::move_task(d, "mega", &task.id, "move_to_planning", true).await.unwrap();
+        let task_sys = e.fake.created.lock().unwrap().last().unwrap().setup.append.clone();
+        let sid = d.board.task("mega", &task.id).unwrap().session_id.unwrap();
+        let task_msg = e.fake.sent_to(&sid)[0].clone();
+        dump(&format!("task_system_{tier}"), &task_sys);
+        dump(&format!("task_planning_{tier}"), &task_msg);
+        row(&format!("агент задачи ({tier}): системный промпт"), &task_sys);
+        row(&format!("агент задачи ({tier}): сообщение Planning"), &task_msg);
+        for phase in ["running", "review"] {
+            let p = if model.is_none() { &d.config().board.short_prompts } else { &d.config().board.prompts };
+            row(&format!("агент задачи ({tier}): текст фазы {phase} (без заметок)"), p.for_phase(phase));
+        }
+        row(&format!("агент задачи ({tier}): всего"), &format!("{task_sys}{task_msg}"));
+        a.get_or_insert(task);
+    }
+    let a = a.unwrap();
 
     // Куратор: системный промпт и первое пробуждение по плану (блок плана).
     let cur = session::ensure_curator(d, "mega", None).await.unwrap();

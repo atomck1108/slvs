@@ -20,7 +20,9 @@ pub mod efficiency;
 pub mod context;
 pub mod conventions;
 pub mod gitops;
+pub mod limits;
 pub mod mcp;
+pub mod mcp_out;
 pub mod mcp_pick;
 pub mod memory;
 pub mod metrics;
@@ -33,6 +35,7 @@ pub mod phase_model;
 pub mod prices;
 pub mod progress;
 pub mod protected;
+pub mod prompt_tier;
 pub mod prompts;
 pub mod pulse;
 pub use pulse::PulseKind;
@@ -115,6 +118,10 @@ pub struct BoardConfig {
     /// Сообщений между двумя агентами за 10 минут.
     pub peer_rate: usize,
     pub prompts: prompts::PhasePrompts,
+    /// Короткие промпты фаз сильным моделям (`board.phasePromptsShort`, см. `prompt_tier.rs`).
+    pub short_prompts: prompts::PhasePrompts,
+    /// Префиксы id сильных моделей (`board.strongModels`, см. `prompt_tier.rs`).
+    pub strong_models: Vec<String>,
     /// `--effort` куратора и агентов (`claude.effort` или `board.effort`, по умолчанию `high`).
     pub effort: String,
     /// Модель агентов, если ни задача, ни доска её не выбрали (по умолчанию `opus`).
@@ -142,6 +149,8 @@ pub struct BoardConfig {
     pub auto: autopilot::AutoConfig,
     /// Сжатие контекста (`board.context`, см. `context.rs`).
     pub context: context::ContextConfig,
+    /// Пределы ресурсов агентов задач (`board.agentLimits`, см. `limits.rs`), как в конфиге.
+    pub agent_limits: Value,
 }
 
 /// `board.memory`: `{ "enabled": true, "checkpointTurns": 3, "checkpointWaitSecs": 15, "summarizer": [] }`.
@@ -189,6 +198,8 @@ impl Default for BoardConfig {
             autonomy: true,
             peer_rate: 6,
             prompts: prompts::PhasePrompts::default(),
+            short_prompts: prompts::PhasePrompts::short(),
+            strong_models: prompt_tier::DEFAULT_STRONG.iter().map(|s| s.to_string()).collect(),
             effort: "high".into(),
             default_model: "opus".into(),
             warmup: HashMap::new(),
@@ -201,6 +212,7 @@ impl Default for BoardConfig {
             memory: MemoryConfig::default(),
             auto: autopilot::AutoConfig::default(),
             context: context::ContextConfig::default(),
+            agent_limits: Value::Null,
         }
     }
 }
@@ -210,19 +222,19 @@ impl BoardConfig {
     pub fn from_config(v: &Value, claude: &Value, home: &Path) -> BoardConfig {
         let d = BoardConfig::default();
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
-        let p = &v["phasePrompts"];
-        let ps = |k: &str, def: &str| p.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(def).to_string();
+        let phases = |key: &str, d: &prompts::PhasePrompts| {
+            let p = &v[key];
+            let ps = |k: &str, def: &str| p.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(def).to_string();
+            prompts::PhasePrompts { planning: ps("planning", &d.planning), running: ps("running", &d.running), review: ps("review", &d.review), resume: ps("resume", &d.resume) }
+        };
         BoardConfig {
             max_parallel: v.get("maxParallel").and_then(Value::as_u64).map(|n| n.clamp(1, 32) as usize).unwrap_or(d.max_parallel),
             wake_curator: v.get("wakeCurator").and_then(Value::as_bool).unwrap_or(d.wake_curator),
             autonomy: v.get("autonomy").and_then(Value::as_bool).unwrap_or(d.autonomy),
             peer_rate: v.get("peerRate").and_then(Value::as_u64).map(|n| n.clamp(1, 1000) as usize).unwrap_or(d.peer_rate),
-            prompts: prompts::PhasePrompts {
-                planning: ps("planning", &d.prompts.planning),
-                running: ps("running", &d.prompts.running),
-                review: ps("review", &d.prompts.review),
-                resume: ps("resume", &d.prompts.resume),
-            },
+            prompts: phases("phasePrompts", &d.prompts),
+            short_prompts: phases("phasePromptsShort", &d.short_prompts),
+            strong_models: prompt_tier::parse_strong(&v["strongModels"]),
             effort: s("effort").or_else(|| claude.get("effort").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from)).unwrap_or(d.effort),
             default_model: s("defaultModel").unwrap_or(d.default_model),
             warmup: v
@@ -256,6 +268,7 @@ impl BoardConfig {
             memory: MemoryConfig::from_value(&v["memory"]),
             auto: autopilot::AutoConfig::from_value(&v["curator"]),
             context: context::ContextConfig::from_value(&v["context"]),
+            agent_limits: v["agentLimits"].clone(),
         }
     }
 }

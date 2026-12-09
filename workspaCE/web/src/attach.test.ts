@@ -51,6 +51,12 @@ assert.ok(isFileDrag(['Files']) && isFileDrag(['text/uri-list']) && !isFileDrag(
 assert.deepEqual(classifyDrop({ files: [file], types: ['Files'], getData: () => '' }), { kind: 'files', files: [file] });
 assert.deepEqual(classifyDrop({ files: [], types: ['text/uri-list'], getData: () => 'file:///home/u/%D1%81%D0%BA%D1%80%D0%B8%D0%BD.png\r\n' }), { kind: 'paths', paths: ['/home/u/скрин.png'] });
 assert.deepEqual(classifyDrop({ files: [], types: ['text/uri-list'], getData: () => 'https://example.com/a.png' }), { kind: 'none' });
+// WebKitGTK 2.54: файл из другого окна — пустой text/uri-list, путь только в text/html.
+const wk = (html: string, types = ['text/uri-list', 'text/html']) => classifyDrop({ files: [], types, getData: (t) => (t === 'text/html' ? html : '') });
+assert.deepEqual(wk('<a >file:///tmp/a%20b/note.txt</a>'), { kind: 'paths', paths: ['/tmp/a b/note.txt'] });
+assert.deepEqual(wk('<a href="file:///x/1.png">file:///x/1.png</a><a>file:///x/R&amp;D.png</a>'), { kind: 'paths', paths: ['/x/1.png', '/x/R&D.png'] });
+assert.deepEqual(wk('<a>file:///x/1.png</a>', ['text/html']), { kind: 'none' }, 'простой бросок разметки (не ссылок) файлом не считается');
+assert.deepEqual(wk('<a href="https://example.com">site</a>'), { kind: 'none' });
 
 // Системный буфер: команда окна, затем сервер; ошибки обоих — в тексте.
 {

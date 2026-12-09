@@ -16,6 +16,22 @@ pub fn check(desk: &Arc<Desk>, pid: &str, b: &BoardFile, t: &Task, phase: &str) 
     g
 }
 
+/// Подсказка куратору при заведении задачи: такие же файлы уже правит активная задача — дописать
+/// работу в неё (`send_to_task`), а не заводить вторую, которая встанет в очередь и пройдёт свои
+/// Planning, ревью и ворота. `None` — пересечений нет.
+pub fn related_hint(desk: &Desk, pid: &str, t: &Task) -> Option<String> {
+    let cfg = SchedConfig::for_project(desk, pid);
+    let default_repo = super::project_ctx(&desk.config(), pid).and_then(|c| c.default_repo().map(|r| r.1.clone()));
+    let rel = related_active(&desk.board.get(pid), t, default_repo.as_deref(), &files_snapshot(), cfg.strictness);
+    let first = rel.first()?;
+    let nums = rel.iter().map(|(n, _)| format!("#{n}")).collect::<Vec<_>>().join(", ");
+    Some(format!(
+        "Overlaps active {nums} ({}). If this is related or small, add it to #{} with send_to_task and cancel/delete this one: a separate task waits in the queue and pays its own planning, review and gates.",
+        first.1.join(", "),
+        first.0
+    ))
+}
+
 /// Задача встала в очередь: видимая причина и начало ожидания из-за пересечения.
 pub fn on_queued(desk: &Arc<Desk>, pid: &str, t: &Task, phase: &str, gate: &Gate) {
     let wait = match gate {

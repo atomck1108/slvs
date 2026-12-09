@@ -15,6 +15,6 @@ async fn project_without_mr_gives_no_pr_links() {
     assert!(!cur.contains("merge_requests/new") && !cur.contains("expand=1"), "куратору не дают ссылку на MR: {cur}");
     assert!(cur.contains("This project has no MR/PR"), "{cur}");
     let t = engine::create_task(&e.desk, "mega", new_task("без PR")).await.unwrap();
-    let task = prompts::task_prompt(&ctx, &t, "main", "", "");
+    let task = prompts::task_prompt(&ctx, &t, "main", "", "", crate::board::prompt_tier::Tier::Detailed);
     assert!(task.contains("this project has no PR/MR") && !task.contains("opens PRs"), "{task}");
 }

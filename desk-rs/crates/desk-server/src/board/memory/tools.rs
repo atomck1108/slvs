@@ -46,6 +46,16 @@ fn plan_json(plan: &Plan, agent: &Agent) -> Value {
     json!({ "plan": p, "line": plan.line(), "cap": agent.cap(), "active": plan.active().len(), "done": done.len(), "lastDone": done.last().map(|s| s.text.clone()) })
 }
 
+/// Ответ правок плана: что изменилось и строка плана, без самого плана (он в блоке каждого хода).
+/// После `plan_set` — ещё номера пунктов: по ним сразу отмечают (`plan_step`).
+fn plan_brief(plan: &Plan, agent: &Agent, notes: Vec<String>, ids: bool) -> Value {
+    let mut out = json!({ "ok": true, "changes": notes, "line": plan.line(), "active": format!("{}/{}", plan.active().len(), agent.cap()) });
+    if ids {
+        out["items"] = json!(plan.active().iter().map(|s| format!("[{}]{} {}", s.id, mark(&s.status), store::clip(&s.text, 50))).collect::<Vec<_>>());
+    }
+    out
+}
+
 fn check_cap(plan: &Plan, agent: &Agent) -> anyhow::Result<()> {
     let n = plan.active().len();
     if n > agent.cap() {
@@ -73,55 +83,53 @@ pub const READ_HISTORY_MAX: usize = 20_000;
 pub fn tools() -> Vec<Value> {
     let t = |name: &str, d: &str, props: Value, req: &[&str]| json!({ "name": name, "description": d, "inputSchema": { "type": "object", "properties": props, "required": req } });
     let s = |d: &str| json!({ "type": "string", "description": d });
-    let id = || json!({ "type": "integer", "description": "plan item number ([3] in the plan block)" });
-    let ci_run = || {
-        s("the item waits for this GitHub Actions run: run URL (https://github.com/owner/repo/actions/runs/123), owner/repo#123 or the run id (project repository); implies status waiting; \"\" stops watching")
-    };
+    let id = || json!({ "type": "integer", "description": "item number ([3] in the plan block)" });
+    let ci_run = || s("GitHub Actions run the item waits for (URL, owner/repo#id, id): the panel posts its result; \"\" stops");
     let mut list = vec![
-        t("plan_get", "Your plan (work directions with statuses) and the current item.", json!({}), &[]),
+        t("plan_get", "Your plan with statuses and the current item.", json!({}), &[]),
         t(
             "plan_set",
-            "Rewrite the plan: goal — what for, steps — task- or milestone-level work directions (strings or {text, status: doing|todo|paused|done, why}). No commands or small steps (those go to TodoWrite). Curator — up to 7 active, task agent — up to 5.",
-            json!({ "goal": s("the goal of the plan"), "steps": { "type": "array", "items": {}, "description": "items in order" }, "reason": s("why the plan changes (for the owner)"),
-                "touches": { "type": "array", "items": { "type": "string" }, "description": "task agent: files and globs the task will change (the queue does not run tasks with shared files in parallel)" } }),
+            "Rewrite the plan: task- or milestone-level directions (strings or {text, status, why}). Small steps go to TodoWrite. Max active: curator 7, task agent 5.",
+            json!({ "goal": s("what the plan is for"), "steps": { "type": "array", "items": {}, "description": "items in order" }, "reason": s("why it changes (for the owner)"),
+                "touches": { "type": "array", "items": { "type": "string" }, "description": "task agent: files/globs the task changes (no parallel runs on shared files)" } }),
             &["steps"],
         ),
         t(
             "plan_update",
-            "Edit an item in place: text (e.g. «Выполнить последовательно задачи #1 ✓ #2 ● #3 ○»), status, note, why. Editing an item does not count as a new item. A question to the owner about an item: status waiting, waiting_for owner, question — the item waits, the others go on. Waiting for an external CI run: ci_run — the panel watches it (survives restarts), posts «[доска] CI <name> #<id>: <conclusion>, <url>» when it ends and wakes you; do not keep your own `gh run watch` loop.",
-            json!({ "id": id(), "text": s("new item text"), "status": s("doing | todo | waiting | paused | done | dropped"), "note": s("briefly, where you are in this item"), "why": s("why the item"),
-                "waiting_for": s("with waiting: owner, or #N / agent"), "question": s("with waiting_for owner: the question to the owner about this item — the other items go on"), "ci_run": ci_run() }),
+            "Edit an item in place (text like «задачи #1 ✓ #2 ● #3 ○», status, note, why). Owner question: status waiting + waiting_for owner + question; other items go on.",
+            json!({ "id": id(), "text": s("new text"), "status": s("doing | todo | waiting | paused | done | dropped"), "note": s("where you are"), "why": s("why the item"),
+                "waiting_for": s("with waiting: owner, #N or agent"), "question": s("with waiting_for owner: the question"), "ci_run": ci_run() }),
             &["id"],
         ),
         t(
             "plan_step",
-            "Mark an item: status doing (now) | done | waiting (waits for the owner or an agent) | paused | dropped | todo, note — brief. Waiting for an external CI run: status waiting with ci_run — the panel watches the run and posts the result as a [доска] note.",
-            json!({ "id": id(), "status": s("doing | done | waiting (note says what for) | paused | dropped | todo"), "note": s("note"), "ci_run": ci_run() }),
+            "Mark an item: doing | done | waiting (note: for what) | paused | dropped | todo.",
+            json!({ "id": id(), "status": s("status"), "note": s("brief note"), "ci_run": ci_run() }),
             &["id", "status"],
         ),
         t(
             "plan_insert",
-            "Add a direction to the plan. after: item id, \"current\" (default — after the current one), \"start\" or \"end\"; urgent: true — the owner said «срочно/сейчас»: the item becomes current, the previous one is paused.",
-            json!({ "text": s("a work direction, not a command"), "after": s("id | current | start | end"), "why": s("why"), "urgent": { "type": "boolean" }, "reason": s("where the item comes from (owner's request, task result…)") }),
+            "Add a direction (default: after the current item). urgent: the owner said «срочно/сейчас» — it becomes current, the current one is paused.",
+            json!({ "text": s("a direction, not a command"), "after": s("id | current | start | end"), "why": s("why"), "urgent": { "type": "boolean" }, "reason": s("where it comes from") }),
             &["text"],
         ),
         t(
             "get_state",
-            "Your notes (owner's goal, decisions, what we wait for, next step, facts and paths, board journal) and the plan. section: \"archive\" — what compaction removed from the notes and the notes of a task that went to Done.",
+            "Your notes (goal, decisions, waiting, next, facts, board journal) and the plan line. section archive — text removed by compaction and notes of tasks gone to Done.",
             json!({ "section": s("archive (optional)") }),
             &[],
         ),
         t(
             "update_state",
-            &format!("Update a notes section: section — goal | decisions | waiting | next | facts (or the heading), content — section text in English; mode: replace (default) or append.{}", crate::ext::NOTES_HINT),
+            &format!("Update a notes section, in English; mode replace (default) or append.{}", crate::ext::NOTES_HINT),
             json!({ "section": s(&format!("goal | decisions | waiting | next | facts{}", crate::ext::NOTES.map(|(k, _)| format!(" | {k} (curator)")).unwrap_or_default())), "content": s("text"), "mode": s("replace | append") }),
             &["section", "content"],
         ),
         t(
             "read_history",
-            "Read the earlier conversation that the handoff summarized (the part left out of «Последние ходы разговора»): turns by number (from, to) or by text search (query). Turn numbers match the summary. max_chars limits the reply (default 8000, max 20000); nextFrom — where to continue. part — id of another earlier conversation from `parts`.",
-            json!({ "from": { "type": "integer", "description": "first turn number (from 1)" }, "to": { "type": "integer", "description": "last turn number" }, "query": s("text to search for (case-insensitive)"),
-                "max_chars": { "type": "integer", "description": "reply size limit, bytes" }, "part": s("conversation id (default — the one before the handoff)") }),
+            "Read the earlier conversation the handoff summarized: turns by number (from, to) or text search (query); continue from nextFrom.",
+            json!({ "from": { "type": "integer", "description": "first turn (from 1)" }, "to": { "type": "integer", "description": "last turn" }, "query": s("case-insensitive text"),
+                "max_chars": { "type": "integer", "description": "reply limit, default 8000, max 20000" }, "part": s("conversation id from parts (default: the one before the handoff)") }),
             &[],
         ),
     ];
@@ -161,7 +169,8 @@ async fn run_tool(desk: &Arc<Desk>, pid: &str, agent: &Agent, by: &str, name: &s
                 return Ok(json!({ "archive": store.archive(pid, agent) }));
             }
             let m = store.get(pid, agent);
-            return Ok(json!({ "state": store.state(pid, agent), "updatedAt": m.state_updated_at, "updatedBy": m.state_updated_by, "plan": plan_json(&m.plan, agent) }));
+            // План целиком — в блоке каждого хода и в plan_get; здесь только строка.
+            return Ok(json!({ "state": store.state(pid, agent), "updatedAt": m.state_updated_at, "updatedBy": m.state_updated_by, "plan": m.plan.line() }));
         }
         "update_state" => {
             let section = str_arg(a, "section").ok_or_else(|| anyhow!("Parameter section is required"))?;
@@ -429,7 +438,7 @@ async fn run_tool(desk: &Arc<Desk>, pid: &str, agent: &Agent, by: &str, name: &s
     }
     notify_plan(desk, pid, agent, &notes).await;
     let plan = store.get(pid, agent).plan;
-    let mut out = json!({ "ok": true, "changes": notes, "plan": plan_json(&plan, agent) });
+    let mut out = plan_brief(&plan, agent, notes, name == "plan_set");
     crate::ext::plan_changed(desk, pid, agent, &plan, &mut out);
     Ok(out)
 }

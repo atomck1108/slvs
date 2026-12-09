@@ -361,7 +361,7 @@ pub fn guard_unfreeze(desk: &Desk, pid: &str, id: &str) -> anyhow::Result<()> {
 pub fn curator_tools() -> Vec<Value> {
     vec![json!({
         "name": "set_budget",
-        "description": "Task budget in $. Lowering is always allowed; raising only within the project setting (by default once, up to +50 % of the original); more — ask the owner in the chat. A task stopped by budget is resumed by the owner.",
+        "description": "Set a task budget in $: lower freely, raise within the project limit (default once, +50 %); more — ask the owner.",
         "inputSchema": { "type": "object", "properties": { "task_id": { "type": "string" }, "budget": { "type": "number", "description": "new budget, $" }, "why": { "type": "string" } }, "required": ["task_id", "budget"] }
     })]
 }

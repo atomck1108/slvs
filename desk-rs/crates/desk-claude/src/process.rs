@@ -32,6 +32,71 @@ pub struct SpawnOptions {
     pub env: Vec<(String, String)>,
     /// Журнал сессии: строки stdout кратко, stderr и выход — целиком.
     pub log: Arc<SessionLog>,
+    /// Пределы ресурсов (`cgroup.rs`): своя cgroup на Linux.
+    pub limits: Option<crate::cgroup::ScopeLimits>,
+}
+
+/// Программа и аргументы с пределами `opts.limits` и чем их держать после запуска (`cgroup.rs`).
+fn launch_argv(opts: &mut SpawnOptions) -> (std::ffi::OsString, Vec<std::ffi::OsString>, Option<crate::cgroup::Wrap>) {
+    use crate::cgroup::{self, Wrap};
+    let Some(l) = &opts.limits else { return (opts.executable.clone().into_os_string(), opts.args.iter().map(Into::into).collect(), None) };
+    let wrap = cgroup::detect();
+    let (program, args) = cgroup::wrap_argv(wrap, l, &opts.executable, &opts.args);
+    let mem = format!("память агента {} МиБ, всех агентов {} МиБ (0 — без предела)", l.memory_max_mb, l.total_memory_max_mb);
+    match wrap {
+        Wrap::Scope => {
+            for k in cgroup::USER_BUS_VARS {
+                if let (false, Ok(v)) = (opts.env.iter().any(|(n, _)| n == k), std::env::var(k)) {
+                    opts.env.push((k.into(), v));
+                }
+            }
+            let props = cgroup::slice_props(l);
+            // Свойства среза — до первого scope и при смене настроек (drop-in в /run, держится и на неактивном срезе).
+            static APPLIED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+            let mut applied = APPLIED.lock().unwrap();
+            if !props.is_empty() && *applied != props {
+                let ok = crate::command::std_command("systemctl")
+                    .args(["--user", "set-property", "--runtime", cgroup::SLICE])
+                    .args(&props)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if ok {
+                    *applied = props.clone();
+                } else {
+                    opts.log.write("spawn", &format!("срез {}: systemctl --user set-property не удался", cgroup::SLICE));
+                }
+            }
+            drop(applied);
+            let shown: Vec<String> = args.iter().take_while(|a| *a != "--").map(|a| a.to_string_lossy().into_owned()).collect();
+            opts.log.write("spawn", &format!("своя cgroup: systemd-run {}; срез {}: {}", shown.join(" "), cgroup::SLICE, props.join(" ")));
+        }
+        Wrap::Nice { ionice } => opts.log.write("spawn", &format!("пределы: nice -n 10{}, сторож памяти: {mem}", if ionice { ", ionice -c 2 -n 7" } else { "" })),
+        Wrap::Plain if cfg!(windows) => opts.log.write("spawn", &format!("пределы: Job Object, приоритет ниже обычного, {mem}")),
+        Wrap::Plain => opts.log.write("spawn", &format!("пределы: без nice, сторож памяти: {mem}")),
+    }
+    (program, args, Some(wrap))
+}
+
+/// После запуска: Job Object (Windows) или сторож памяти; держатель живёт, пока жив `CliProcess`.
+fn hold_limits(opts: &SpawnOptions, wrap: Option<crate::cgroup::Wrap>, pid: Option<u32>) -> Option<Box<dyn std::any::Any + Send + Sync>> {
+    let (Some(l), Some(wrap), Some(pid)) = (&opts.limits, wrap, pid) else { return None };
+    #[cfg(windows)]
+    let held: Option<Box<dyn std::any::Any + Send + Sync>> = match crate::job::attach(pid, l.memory_max_mb, l.total_memory_max_mb) {
+        Ok(job) => Some(Box::new(job)),
+        Err(e) => {
+            opts.log.write("spawn", &format!("Job Object не создан: {e}"));
+            None
+        }
+    };
+    #[cfg(not(windows))]
+    let held = None;
+    if wrap.needs_watchdog() {
+        crate::watchdog::register(pid, l.memory_max_mb, l.total_memory_max_mb, opts.log.clone());
+    }
+    held
 }
 
 /// Чем закончился процесс.
@@ -44,6 +109,8 @@ pub struct ExitInfo {
     pub stderr: String,
     /// Закрыт панелью (close), а не сам.
     pub closed_by_us: bool,
+    /// Остановлен сторожем памяти панели (`watchdog.rs`): почему.
+    pub reason: Option<String>,
 }
 
 impl ExitInfo {
@@ -51,6 +118,9 @@ impl ExitInfo {
     pub fn error(&self) -> Option<String> {
         if self.closed_by_us {
             return None;
+        }
+        if let Some(r) = &self.reason {
+            return Some(r.clone());
         }
         match (self.code, self.signal) {
             (Some(0), _) => None,
@@ -89,6 +159,8 @@ pub struct CliProcess {
     kill: Mutex<Option<oneshot::Sender<()>>>,
     pid: Option<u32>,
     log: Arc<SessionLog>,
+    /// Job Object агента (Windows): закрытие убивает дерево процессов.
+    _limits: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 
 fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
@@ -106,9 +178,10 @@ fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
 
 impl CliProcess {
     /// Запускает процесс; события идут в возвращённый канал до `Incoming::Exited` включительно.
-    pub fn spawn(opts: SpawnOptions) -> anyhow::Result<(CliProcess, mpsc::UnboundedReceiver<Incoming>)> {
-        let mut cmd = crate::command::tokio_command(&opts.executable);
-        cmd.args(&opts.args)
+    pub fn spawn(mut opts: SpawnOptions) -> anyhow::Result<(CliProcess, mpsc::UnboundedReceiver<Incoming>)> {
+        let (program, args, wrap) = launch_argv(&mut opts);
+        let mut cmd = crate::command::tokio_command(&program);
+        cmd.args(&args)
             .current_dir(&opts.cwd)
             .env_clear()
             .envs(opts.env.iter().map(|(k, v)| (k, v)))
@@ -120,6 +193,7 @@ impl CliProcess {
             .spawn()
             .with_context(|| format!("Не запустить Claude Code ({})", opts.executable.display()))?;
         let pid = child.id();
+        let limits_guard = hold_limits(&opts, wrap, pid);
         let mut stdin = child.stdin.take().context("нет stdin")?;
         let stdout = child.stdout.take().context("нет stdout")?;
         let mut stderr = child.stderr.take().context("нет stderr")?;
@@ -275,15 +349,16 @@ impl CliProcess {
                 signal: status.as_ref().and_then(exit_signal),
                 stderr: tail.lock().unwrap().clone(),
                 closed_by_us: closed_by_us.load(std::sync::atomic::Ordering::SeqCst),
+                reason: pid.and_then(crate::watchdog::unregister),
             };
             log.write(
                 "exit",
-                &format!("код {:?}, сигнал {:?}, закрыт панелью: {}", info.code, info.signal, info.closed_by_us),
+                &format!("код {:?}, сигнал {:?}, закрыт панелью: {}{}", info.code, info.signal, info.closed_by_us, info.reason.as_deref().map(|r| format!(", {r}")).unwrap_or_default()),
             );
             let _ = tx.send(Incoming::Exited(info));
         });
 
-        Ok((CliProcess { writer: wtx, pending, kill: Mutex::new(Some(kill_tx)), pid, log: opts.log }, rx))
+        Ok((CliProcess { writer: wtx, pending, kill: Mutex::new(Some(kill_tx)), pid, log: opts.log, _limits: limits_guard }, rx))
     }
 
     pub fn pid(&self) -> Option<u32> {

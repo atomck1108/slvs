@@ -21,6 +21,10 @@ dirs = "5"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Job Objects: пределы памяти и приоритет агентов на Windows (`job.rs`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_SystemInformation"] }
+
 [dev-dependencies]
 tempfile = "3"
 

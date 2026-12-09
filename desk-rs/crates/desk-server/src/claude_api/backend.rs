@@ -20,6 +20,11 @@ pub trait ClaudeBackend: Send + Sync {
     /// Состояние открытой сессии.
     fn session(&self, id: &str) -> Option<SessionState>;
 
+    /// PID процесса `claude` открытой сессии (память и CPU его cgroup, `board::limits`).
+    fn pid(&self, _id: &str) -> Option<u32> {
+        None
+    }
+
     /// Подписаться на события сессии (`/stream`). Первым событием — `snapshot`.
     fn subscribe(&self, id: &str) -> ClaudeResult<SessionEvents>;
 

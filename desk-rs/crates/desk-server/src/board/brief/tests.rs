@@ -98,9 +98,14 @@ async fn without_embeddings_all_lessons_and_word_duplicates_only() {
     assert_eq!(b.lessons.len(), 11);
     assert!(pick_lessons(d, "mega", &b.lessons, "скриншот окна Tauri").await.is_none());
     let ctx = project_ctx(&d.config(), "mega").unwrap();
-    let text = block(d, &ctx, true, "скриншот окна Tauri").await;
+    let text = block(d, &ctx, true, "скриншот окна Tauri", crate::board::prompt_tier::Tier::Detailed).await;
     assert!(TOPICS.iter().all(|t| text.contains(t)) && text.contains("Lessons from past tasks:\n"), "{text}");
     assert!(!vectors_path(d, "mega").exists(), "без эмбеддингов векторов нет");
+    // Сильной модели без эмбеддингов — не все, а LESSONS_SHORT самых повторяемых (при равенстве — новые).
+    update(d, "mega", |b| b.lessons[0].weight = 3).unwrap();
+    let short = block(d, &ctx, true, "скриншот окна Tauri", crate::board::prompt_tier::Tier::Short).await;
+    let shown: Vec<&str> = TOPICS.iter().copied().chain([PARAPHRASE]).filter(|t| short.contains(*t)).collect();
+    assert_eq!(shown, vec![TOPICS[0], TOPICS[8], TOPICS[9], PARAPHRASE], "{short}");
 }
 
 /// С эмбеддингами: в промпт — ближайшие по смыслу уроки, векторы кешируются, пересказ сливается с уроком.
@@ -125,29 +130,29 @@ async fn with_embeddings_top_k_lessons_cached_vectors_and_meaning_duplicates() {
     // Top-k к задаче.
     let ctx = project_ctx(&d.config(), "mega").unwrap();
     let query = "Сделать скриншот окна Tauri на Linux под Xvfb";
-    let text = block(d, &ctx, true, query).await;
+    let text = block(d, &ctx, true, query, crate::board::prompt_tier::Tier::Detailed).await;
     assert!(text.contains(TOPICS[0]), "ближайший урок в промпте: {text}");
     assert!(text.contains(&format!("the {LESSONS_TOP} of {} closest", TOPICS.len())), "{text}");
     let shown = TOPICS.iter().chain([&PARAPHRASE]).filter(|t| text.contains(**t)).count();
     assert_eq!(shown, LESSONS_TOP, "не весь список");
     // Повторный отбор: векторы уроков из кеша, считается только запрос.
     let before = bag.texts();
-    block(d, &ctx, true, query).await;
+    block(d, &ctx, true, query, crate::board::prompt_tier::Tier::Detailed).await;
     assert_eq!(bag.texts(), before + 1, "векторы уроков не пересчитываются без изменения текста");
     // Правка одного урока (перевод, #49) — один новый вектор (и запрос).
     update(d, "mega", |b| b.lessons[0].text = "The Tauri window on Linux is captured via WEBKIT_INSPECTOR_HTTP_SERVER".into()).unwrap();
     let before = bag.texts();
-    block(d, &ctx, true, query).await;
+    block(d, &ctx, true, query, crate::board::prompt_tier::Tier::Detailed).await;
     assert_eq!(bag.texts(), before + 2);
     // Куратору — по открытым задачам доски.
     engine::create_task(d, "mega", new_task("Починить ключи CLIProxy на стенде")).await.unwrap();
     let q = curator_query(d, "mega");
     assert!(q.contains("CLIProxy"), "{q}");
-    let cur = block(d, &ctx, false, &q).await;
+    let cur = block(d, &ctx, false, &q, crate::board::prompt_tier::Tier::Detailed).await;
     assert!(cur.contains(TOPICS[1]) && cur.contains("closest"), "{cur}");
     // BotHub не отвечает — снова все уроки.
     crate::embed::set_for_tests(&d.paths.data_dir, std::sync::Arc::new(crate::embed::fake::Broken));
-    let all = block(d, &ctx, true, query).await;
+    let all = block(d, &ctx, true, query, crate::board::prompt_tier::Tier::Detailed).await;
     assert!(all.contains("Lessons from past tasks:\n") && all.contains(TOPICS[9]), "{all}");
 }
 
@@ -173,7 +178,7 @@ async fn brief_goes_into_task_and_curator_prompts_and_can_be_off() {
     engine::move_task(&d, "mega", &t.id, "move_to_planning", true).await.unwrap();
     settle().await;
     let (with, msg) = first_turn(&e);
-    assert!(with.contains(OPEN) && with.contains("cd core && cargo build") && with.contains("final report pass lessons"), "{with}");
+    assert!(with.contains(OPEN) && with.contains("cd core && cargo build") && with.contains("Final report: 1–3 new project lessons"), "{with}");
     let cur = crate::board::session::ensure_curator(&d, "mega", None).await.unwrap();
     let cr = e.fake.created.lock().unwrap().iter().find(|r| r.coordinator).unwrap().setup.append.clone();
     assert!(cr.contains(OPEN) && !cr.contains("report передай lessons"));

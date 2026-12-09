@@ -252,6 +252,7 @@ fn apply_adds_config_tools_and_prompt() {
         non_claude_disallowed_tools: vec![],
         env: vec![],
         settings: None,
+        limits: None,
     };
     mcp.apply(&mut setup);
     assert_eq!(setup.mcp_configs, vec![f.paths.config_file().to_string_lossy().into_owned()]);

@@ -40,86 +40,76 @@ fn arr(d: &str) -> Value {
 }
 
 pub fn curator_tools() -> Vec<Value> {
-    let id = || s("task id or its number (12 or #12)");
+    let id = || s("task id or number (12, #12)");
     let mut tools = vec![
-        tool(
-            "list_tasks",
-            "Project board tasks by priority: active above idle, then priority (urgent → low), manual order, age. Fields: id, title, column, priority, frozen, dormant (why it stands), agent state, phase summary.",
-            json!({}),
-            &[],
-        ),
-        tool("get_task", "The whole task: description, files, branch, worktree, history, phase summary.", json!({ "task_id": id() }), &["task_id"]),
+        tool("list_tasks", "Board tasks in queue order (active first, then priority), one line each: #N id column/phase %, priority, size, title, why it stands, open deps, wait, touches, report.", super::mcp_out::list_props(), &[]),
+        tool("get_task", "One task: description, acceptance, branch, worktree, recent history, quality gates.", json!({ "task_id": id(), "verbose": { "type": "boolean", "description": "all fields and full texts" } }), &["task_id"]),
         tool(
             "create_task",
-            "Create a task in Backlog. start: planning|running — start at once. The agent gets the title, description and copies of files.",
+            "Create a task in Backlog; the agent gets title, description and file copies.",
             json!({
-                "title": s("briefly, what to do"), "description": s("what to do, data"),
-                "acceptance": s("acceptance criteria: «готово, когда…» — verifiable, item by item"),
-                "model": s("agent model: CLIProxy id, \"auto\" (the router picks) or empty — board default"),
-                "deps": arr("ids of tasks that must be in Done before start"), "repo": s("repository (for multi-repo projects)"),
-                "attachments": arr("absolute paths of files from the chat, attachments or project files"),
-                "peers": arr("ids of tasks the agent may message"), "start": s("planning | running"),
-                "priority": s("urgent | high | normal (default) | low — the queue starts important ones first"),
-                "redmine": { "type": "integer", "description": "Redmine issue number (projects with Redmine): the agent gets its description and comments from Redmine" },
-                "budget": { "type": "number", "description": "task budget in $ (optional; default — the project budget)" },
-                "size": s("size if clear: S | M | L (S — a small edit in 1–2 files: may go straight to Running without Planning)"),
-                "mcp": arr("MCP servers for the agent: names, \"auto\" (by task text, default) or \"all\"")
+                "title": s("what to do, briefly"), "description": s("details, data"),
+                "acceptance": s("«готово, когда…», verifiable items"),
+                "model": s("CLIProxy model id, \"auto\" (router) or empty (board default)"),
+                "deps": arr("tasks that must be Done first"), "repo": s("repository (multi-repo projects)"),
+                "attachments": arr("absolute file paths"),
+                "peers": arr("tasks the agent may message"), "start": s("planning | running: start at once"),
+                "priority": s("urgent | high | normal (default) | low"),
+                "redmine": { "type": "integer", "description": "Redmine issue: the agent gets its text and comments" },
+                "budget": { "type": "number", "description": "budget in $ (default: project budget)" },
+                "size": s("S | M | L; S (1–2 files) may skip Planning"),
+                "mcp": arr("agent MCP servers: names, \"auto\" (default) or \"all\"")
             }),
             &["title"],
         ),
-        tool("start_task", "Start a task from Backlog: phase planning (default) or running.", json!({ "task_id": id(), "phase": s("planning | running"), "model": s("model for this run") }), &["task_id"]),
+        tool("start_task", "Start a Backlog task.", json!({ "task_id": id(), "phase": s("planning (default) | running"), "model": s("model for this run") }), &["task_id"]),
         tool(
             "move_task",
-            "Transition (same as the card buttons): move_to_planning, move_to_running, move_to_review, move_forward, move_to_done, move_to_done_and_merge (per git policy, through quality gates; if the gates take longer than ~40 s the reply is pending: they keep running, the result comes as a [доска] note — do not call again), resume, escalate_to_user. skip_gate: true — merge without gates: the owner decides, a card goes to them.",
-            json!({ "task_id": id(), "action": s("action"), "model": s("model for the run (optional)"), "skip_gate": { "type": "boolean", "description": "merge without quality gates (owner only — a card to them)" } }),
+            "Card transition: move_to_planning, move_to_running, move_to_review, move_forward, move_to_done, move_to_done_and_merge (git policy + quality gates; a slow gate replies pending and posts the result as a [доска] note — do not repeat), resume, escalate_to_user.",
+            json!({ "task_id": id(), "action": s("action"), "model": s("model for the run"), "skip_gate": { "type": "boolean", "description": "merge without gates: the owner decides" } }),
             &["task_id", "action"],
         ),
-        tool("send_to_task", "Message to a task agent (arrives between its turns; if the agent waits in ask_curator — straight to it as the answer; a queued task gets it with its phase message when the queue starts it).", json!({ "task_id": id(), "message": s("text"), "attachments": arr("files for the agent") }), &["task_id", "message"]),
-        tool("read_task_output", "The agent's latest replies and phase summary.", json!({ "task_id": id(), "limit": { "type": "integer" } }), &["task_id"]),
+        tool("send_to_task", "Message a task agent: delivered between its turns, straight into a waiting ask_curator, or with the next phase if queued.", json!({ "task_id": id(), "message": s("text"), "attachments": arr("files") }), &["task_id", "message"]),
         tool(
-            "create_task_note",
-            "Obsidian note of a Redmine task per task-intake-workflow and a line in «План работ» — same as the «Создать заметку» button (projects with Redmine only).",
-            json!({ "redmine": { "type": "integer", "description": "Redmine issue number" }, "title": s("note title (default — the issue subject)"), "repos": arr("affected repositories"), "branch": s("task branch"), "add_to_plan": { "type": "boolean", "description": "add to «План работ» (default yes)" } }),
-            &["redmine"],
-        ),
-        tool("open_pr", "Task PR: push the branch and open a PR/MR (like the «PR» button). Publishing is the owner's decision: a card goes to them.", json!({ "task_id": id() }), &["task_id"]),
-        tool("cancel_task", "Stop the task agent (the turn is interrupted, the session closes).", json!({ "task_id": id() }), &["task_id"]),
-        tool("delete_task", "Delete the task from the board (the branch stays).", json!({ "task_id": id() }), &["task_id"]),
-        tool(
-            "allow_talk",
-            "Allow two tasks to talk: task_b — id or \"*\"; mode read (read output) or message; revoke: true — remove.",
-            json!({ "task_a": id(), "task_b": s("id or *"), "mode": s("read | message"), "revoke": { "type": "boolean" } }),
-            &["task_a", "task_b"],
-        ),
-        tool(
-            "set_priority",
-            "Task priority and queue place: level urgent|high|normal|low; before — id of a same-level task to go before (without it — end of the level).",
-            json!({ "task_id": id(), "level": s("urgent | high | normal | low"), "before": s("id of a same-level task") }),
-            &["task_id", "level"],
-        ),
-        tool(
-            "freeze_task",
-            "Freeze a task (the agent stops, the queue does not start it) or unfreeze it (frozen: false — the waiting phase is queued again).",
-            json!({ "task_id": id(), "frozen": { "type": "boolean" } }),
+            "read_task_output",
+            "The agent's last replies (tail, clipped) and phase status.",
+            json!({ "task_id": id(), "limit": { "type": "integer", "description": "items, default 6" }, "full": { "type": "boolean", "description": "unclipped texts" } }),
             &["task_id"],
         ),
         tool(
+            "create_task_note",
+            "Obsidian note of a Redmine task and a «План работ» line, like the «Создать заметку» button.",
+            json!({ "redmine": { "type": "integer", "description": "Redmine issue" }, "title": s("default: issue subject"), "repos": arr("affected repositories"), "branch": s("task branch"), "add_to_plan": { "type": "boolean", "description": "default true" } }),
+            &["redmine"],
+        ),
+        tool("open_pr", "Push the task branch and open a PR/MR; the owner confirms via a card.", json!({ "task_id": id() }), &["task_id"]),
+        tool("cancel_task", "Stop the task agent (turn interrupted, session closed).", json!({ "task_id": id() }), &["task_id"]),
+        tool("delete_task", "Delete the task (the branch stays).", json!({ "task_id": id() }), &["task_id"]),
+        tool("allow_talk", "Let two tasks talk (read output or message); revoke removes.", json!({ "task_a": id(), "task_b": s("id or *"), "mode": s("read | message"), "revoke": { "type": "boolean" } }), &["task_a", "task_b"]),
+        tool(
+            "set_priority",
+            "Set priority and queue place.",
+            json!({ "task_id": id(), "level": s("urgent | high | normal | low"), "before": s("same-level task to go before (default: end of level)") }),
+            &["task_id", "level"],
+        ),
+        tool("freeze_task", "Freeze (agent stops, not queued) or unfreeze (frozen: false re-queues).", json!({ "task_id": id(), "frozen": { "type": "boolean" } }), &["task_id"]),
+        tool(
             "take_task",
-            "Take a task on yourself (status «делает куратор»): the agent stops, the queue does not start it, the board shows the curator does it. Finish with move_task move_to_done; take: false — hand it back to the agent (the waiting phase is queued again).",
+            "Do the task yourself: the agent stops and is not queued; finish with move_to_done. take: false hands it back.",
             json!({ "task_id": id(), "take": { "type": "boolean" } }),
             &["task_id"],
         ),
-        tool("get_notifications", "Board notes that did not wake you (and clears them).", json!({}), &[]),
+        tool("get_notifications", "Board notes that did not wake you (clears them).", json!({}), &[]),
         tool(
             "send_telegram",
-            "Message the owner in the panel's Telegram bot (prefixed with the project name; quiet hours are respected). text — Markdown; path — optional image or file (same folders as show_image). The owner's reply-to comes back to this chat marked «[из Telegram]». Returns message_id; an error if the bot is not set up or paired.",
-            json!({ "text": s("message, Markdown"), "path": s("absolute path of an image or file to attach (optional)") }),
+            "Message the owner in Telegram (project prefix, quiet hours respected); replies come back marked «[из Telegram]».",
+            json!({ "text": s("Markdown"), "path": s("image or file to attach") }),
             &["text"],
         ),
         tool(
             "answer_permission",
-            "Answer a task agent's permission request from the note «[доска] … агент просит разрешение (запрос <id>)». decision: allow, deny (reason goes to the agent), escalate — hand to the owner. Unanswered, the request goes to the owner after board.curatorPermitMinutes.",
-            json!({ "task_id": id(), "request_id": s("request id from the note"), "decision": s("allow | deny | escalate"), "reason": s("why (to the agent on deny, to the owner on escalate)") }),
+            "Answer an agent's permission request («запрос <id>» note); unanswered ones go to the owner. Dangerous (ОПАСНО): allow only with a reason. Agent question (AskUserQuestion): allow with answers.",
+            json!({ "task_id": id(), "request_id": s("from the note"), "decision": s("allow | deny | escalate (to the owner)"), "reason": s("for the agent or the owner; required to allow a dangerous request"), "answers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "AskUserQuestion: question text → answer" } }),
             &["task_id", "request_id", "decision"],
         ),
     ];
@@ -147,7 +137,7 @@ pub fn chat_tools(desk: &Desk, pid: &str) -> Vec<Value> {
         let shown = |n: &str| CHAT_BOARD_TOOLS.contains(&n) && (redmine || n != "create_task_note");
         tools.extend(curator_tools().into_iter().filter(|t| t["name"].as_str().is_some_and(shown)).map(|mut t| {
             if t["name"] == "create_task" {
-                t["description"] = json!("Create a task on the project board in Backlog (the agent gets the title, description and copies of files). It is not started: the owner or the curator starts it.");
+                t["description"] = json!("Create a task in Backlog; the owner or the curator starts it.");
                 if let Some(p) = t["inputSchema"]["properties"].as_object_mut() {
                     p.remove("start");
                     p.remove("peers");
@@ -202,14 +192,24 @@ pub fn task_tools() -> Vec<Value> {
     let mut tools = vec![
         tool(
             "ask_curator",
-            "A question to the curator, in English. wait_secs > 0 — wait for the answer in this call (up to 600 s), otherwise the answer comes as a message.",
-            json!({ "text": s("question"), "attachments": arr("files for the curator"), "wait_secs": { "type": "integer" } }),
+            "Question to the curator, in English. wait_secs > 0 waits for the answer here (max 600), otherwise it comes as a message.",
+            json!({ "text": s("question"), "attachments": arr("files"), "wait_secs": { "type": "integer" } }),
             &["text"],
         ),
-        tool("report", "News or summary to the curator, in English (no answer awaited). The curator sees screenshots in files as images and can show them to the owner.", json!({ "text": s("what is done, what is next"), "files": arr("files for the curator: absolute paths (screenshots, logs)"), "lessons": arr("in the final report: 1–3 lessons about the project for future agents, in English (optional)") }), &["text"]),
-        tool("list_peers", "Tasks you are allowed to talk to.", json!({}), &[]),
-        tool("message_peer", "Message to another task's agent (if the curator allowed).", json!({ "task_id": s("task id"), "text": s("text"), "files": arr("files") }), &["task_id", "text"]),
-        tool("read_peer_output", "Summary and latest replies of another task's agent (if allowed).", json!({ "task_id": s("task id"), "limit": { "type": "integer" } }), &["task_id"]),
+        tool(
+            "report",
+            "News or summary to the curator, in English; no answer awaited.",
+            json!({ "text": s("done and next"), "files": arr("absolute paths: screenshots, logs (the curator sees images)"), "lessons": arr("final report: 1–3 project lessons for future agents") }),
+            &["text"],
+        ),
+        tool("list_peers", "Tasks you may talk to.", json!({}), &[]),
+        tool("message_peer", "Message another task's agent (if allowed).", json!({ "task_id": s("task id"), "text": s("text"), "files": arr("files") }), &["task_id", "text"]),
+        tool(
+            "read_peer_output",
+            "Another task's last replies (if allowed).",
+            json!({ "task_id": s("task id"), "limit": { "type": "integer", "description": "items, default 6" }, "full": { "type": "boolean", "description": "unclipped texts" } }),
+            &["task_id"],
+        ),
     ];
     tools.extend(super::memory::tools());
     tools.extend(crate::shared_files::tools());
@@ -267,13 +267,18 @@ pub(crate) fn task_summary(b: &store::BoardFile, t: &store::Task) -> Value {
     })
 }
 
-/// `list_tasks`: задачи доски по приоритету (куратор, чат, внешний агент).
-pub(crate) fn list_tasks(desk: &Desk, pid: &str) -> Value {
+/// `list_tasks`: задачи доски по приоритету (куратор, чат, внешний агент). По умолчанию — строка на
+/// задачу без Done (`mcp_out::list_text`); `verbose` — прежний JSON с полями задач под тот же фильтр.
+pub(crate) fn list_tasks(desk: &Desk, pid: &str, a: &Value) -> anyhow::Result<Value> {
+    let o = super::mcp_out::ListOpts::parse(a)?;
     let b = desk.board.get(pid);
     // Процент — тот же, что на карточке и странице задач (`engine::progress`).
     let progress = super::engine::progress(desk, pid);
-    let tasks: Vec<Value> = b
-        .sorted()
+    if !o.verbose {
+        return Ok(Value::String(super::mcp_out::list_text(&b, &o, |id| progress.get(id).map(|p| p.percent))));
+    }
+    let (shown, cut) = super::mcp_out::pick(b.sorted(), &o);
+    let tasks: Vec<Value> = shown
         .into_iter()
         .map(|t| {
             let mut v = task_summary(&b, t);
@@ -282,21 +287,82 @@ pub(crate) fn list_tasks(desk: &Desk, pid: &str) -> Value {
             v
         })
         .collect();
-    json!({ "tasks": tasks })
+    Ok(json!({ "tasks": tasks, "more": cut }))
 }
 
-/// `get_task`: задача целиком, история — последние 30 записей.
-pub(crate) fn get_task(desk: &Desk, pid: &str, id: &str) -> anyhow::Result<Value> {
+/// `get_task`: задача целиком. По умолчанию без служебных полей сессии, история — последние 10
+/// записей, тексты и итог проверок обрезаны; `verbose` — всё, история — последние 30.
+pub(crate) fn get_task(desk: &Desk, pid: &str, id: &str, verbose: bool) -> anyhow::Result<Value> {
     let t = desk.board.task(pid, id)?;
     let mut v = serde_json::to_value(&t)?;
     let p = super::engine::progress(desk, pid).remove(&t.id);
     v["percent"] = json!(p.as_ref().map(|p| p.percent));
     v["progressSource"] = json!(p.as_ref().map(|p| p.source.clone()));
+    // Память и CPU живого агента: cgroup на Linux, иначе — память дерева по сторожу (`desk_claude::watchdog`).
+    if let Some(pid) = t.session_id.as_deref().and_then(|s| desk.claude().pid(s)) {
+        if let Some(u) = desk_claude::cgroup::usage(pid).filter(|u| u.cgroup.contains("slvs-task-")) {
+            v["resources"] = json!(u);
+        } else if let Some(mb) = desk_claude::watchdog::used_mb(pid) {
+            v["resources"] = json!({ "memoryMb": mb });
+        }
+    }
     if let Some(h) = v.get_mut("history").and_then(Value::as_array_mut) {
         let n = h.len();
-        h.drain(..n.saturating_sub(30));
+        h.drain(..n.saturating_sub(if verbose { 30 } else { 10 }));
+        if !verbose {
+            for e in h.iter_mut() {
+                if let Some(s) = e["text"].as_str() {
+                    e["text"] = json!(store::clip(s, 300));
+                }
+            }
+        }
+    }
+    if !verbose {
+        compact_task(&mut v);
     }
     Ok(v)
+}
+
+/// `get_task` без `verbose`: служебное — прочь, длинное — короче (полное — `verbose: true`).
+fn compact_task(v: &mut Value) {
+    let Some(o) = v.as_object_mut() else { return };
+    for k in ["sessionId", "sdkSessionId", "sdkModel", "launchedModel", "mcpSet", "agtx", "agtxRef", "order", "heldMessages"] {
+        o.remove(k);
+    }
+    o.retain(|_, x| !x.is_null());
+    if let Some(r) = o.get("lastReport").and_then(Value::as_str) {
+        let r = store::clip(r, 1500);
+        o.insert("lastReport".into(), json!(r));
+    }
+    for k in ["touched", "touches"] {
+        if let Some(list) = o.get_mut("sched").and_then(|s| s.get_mut(k)).and_then(Value::as_array_mut) {
+            if list.len() > 20 {
+                let n = list.len();
+                list.truncate(20);
+                list.push(json!(format!("… ещё {}", n - 20)));
+            }
+        }
+    }
+    // Проверки качества: без команд, хвост вывода — только у упавших.
+    if let Some(checks) = o.get_mut("quality").and_then(|q| q.get_mut("checks")).and_then(Value::as_array_mut) {
+        for c in checks.iter_mut() {
+            if let Some(c) = c.as_object_mut() {
+                let ok = c.get("ok").and_then(Value::as_bool).unwrap_or(true);
+                c.remove("command");
+                c.remove("timedOut");
+                match c.get("tail").and_then(Value::as_str).filter(|_| !ok) {
+                    Some(t) => {
+                        let t = super::mcp_out::clip_tail(t, 600);
+                        c.insert("tail".into(), json!(t));
+                    }
+                    None => {
+                        c.remove("tail");
+                    }
+                }
+            }
+        }
+    }
+    o.insert("more".into(), json!("verbose: true — all fields, full texts, 30 history entries"));
 }
 
 /// Вызов инструмента от имени `caller`.
@@ -352,8 +418,8 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
     let resolved = resolve_refs(&desk.board.get(pid), a);
     let a = &resolved;
     match (&caller.role, name) {
-        (Role::Curator | Role::Chat, "list_tasks") => Ok(list_tasks(desk, pid)),
-        (Role::Curator | Role::Chat, "get_task") => get_task(desk, pid, need(a, "task_id")?),
+        (Role::Curator | Role::Chat, "list_tasks") => list_tasks(desk, pid, a),
+        (Role::Curator | Role::Chat, "get_task") => get_task(desk, pid, need(a, "task_id")?, flag(a, "verbose")),
         (Role::Chat, "create_task") => {
             // Из обычного чата проекта (задача Redmine, задача проекта): в Backlog, без
             // запуска — запускают владелец или куратор; куратор узнаёт заметкой.
@@ -368,11 +434,20 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
             let mut n = new_task(a, "curator")?;
             n.redmine = n.redmine.filter(|_| crate::redmine_brief::enabled(desk, pid));
             let t = engine::create_task(desk, pid, n).await?;
-            let started = match str_arg(a, "start") {
-                Some(phase) => Some(actions::start(desk, pid, &t.id, phase, None, actions::Who::Curator).await?),
-                None => None,
+            // Пересекается с активной задачей — не запускаем сразу: куратор решает, дописать ли
+            // работу в ту задачу (дешевле) или запустить эту отдельно (`start_task`).
+            let hint = super::schedule::related_hint(desk, pid, &t);
+            let started = match (str_arg(a, "start"), &hint) {
+                (Some(_), Some(_)) => None,
+                (Some(phase), None) => Some(actions::start(desk, pid, &t.id, phase, None, actions::Who::Curator).await?),
+                (None, _) => None,
             };
-            Ok(json!({ "id": t.id, "status": "backlog", "files": t.attachments, "started": started }))
+            let mut out = json!({ "id": t.id, "number": t.number, "status": "backlog", "files": t.attachments, "started": started });
+            if let Some(h) = hint {
+                let held = if str_arg(a, "start").is_some() { " Not started: call start_task if it really is separate work." } else { "" };
+                out["hint"] = json!(format!("{h}{held}"));
+            }
+            Ok(out)
         }
         // Те же действия, что кнопки доски (`actions.rs`): куратор и чат — с правами не владельца.
         (Role::Curator | Role::Chat, "start_task") => {
@@ -407,7 +482,7 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
             let text = str_arg(a, "text").unwrap_or("");
             desk.telegram.curator_send(desk, pid, text, str_arg(a, "path"), &roots).await
         }
-        (Role::Curator, "read_task_output") => engine::read_output(desk, pid, need(a, "task_id")?, limit(a)).await,
+        (Role::Curator, "read_task_output") => engine::read_output(desk, pid, need(a, "task_id")?, limit(a), flag(a, "full")).await,
         (Role::Curator | Role::Chat, "set_priority") => actions::set_priority(desk, pid, need(a, "task_id")?, need(a, "level")?, str_arg(a, "before")),
         (Role::Curator, "set_budget") => {
             let id = need(a, "task_id")?;
@@ -445,11 +520,14 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
         (Role::Curator, "answer_permission") => {
             let task = str_arg(a, "task_id").or_else(|| str_arg(a, "task")).ok_or_else(|| anyhow!("Нужен параметр task_id"))?;
             let task = desk.board.get(pid).resolve(task).map(|t| t.id.clone()).unwrap_or_else(|| task.to_string());
-            super::permits::answer(desk, pid, &task, need(a, "request_id")?, need(a, "decision")?, str_arg(a, "reason").unwrap_or("")).await
+            let answers = a.get("answers").and_then(Value::as_object).map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), String::from))).collect());
+            super::permits::answer(desk, pid, &task, need(a, "request_id")?, need(a, "decision")?, str_arg(a, "reason").unwrap_or(""), answers).await
         }
         (Role::Curator, "get_notifications") => {
             let inbox = desk.board.update(pid, |b| std::mem::take(&mut b.curator.inbox))?;
-            Ok(json!({ "notifications": inbox }))
+            // Строкой на заметку, длинные — обрезаны (подробности — get_task / read_task_output).
+            let lines: Vec<String> = inbox.iter().map(|h| format!("{} {}: {}", h.at, h.kind, store::clip(&h.text, 600))).collect();
+            Ok(Value::String(if lines.is_empty() { "Заметок нет.".into() } else { lines.join("\n") }))
         }
         (Role::Task(me), "report") => {
             let text = need(a, "text")?;
@@ -516,7 +594,7 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
             if !desk.board.get(pid).may_talk(me, to, "read") {
                 bail!("Куратор не разрешал тебе читать задачу {to}.");
             }
-            engine::read_output(desk, pid, to, limit(a)).await
+            engine::read_output(desk, pid, to, limit(a), flag(a, "full")).await
         }
         (Role::Curator, n) if crate::project_mcp::ops::is_tool(n) => crate::project_mcp::ops::curator_call(desk, pid, n, a).await,
         (Role::Curator, n) if crate::project_skills::is_tool(n) => crate::project_skills::curator_call(desk, pid, n, a).await,
@@ -524,8 +602,12 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
     }
 }
 
+/// `limit` ответов агента в `read_task_output`: по умолчанию 6, не больше 50.
 pub(crate) fn limit(a: &Value) -> usize {
-    a.get("limit").and_then(Value::as_u64).map(|n| n.clamp(1, 50) as usize).unwrap_or(10)
+    a.get("limit").and_then(Value::as_u64).map(|n| n.clamp(1, 50) as usize).unwrap_or(6)
+}
+pub(crate) fn flag(a: &Value, k: &str) -> bool {
+    a.get(k).and_then(Value::as_bool).unwrap_or(false)
 }
 
 fn who(caller: &Caller) -> actions::Who {
@@ -614,7 +696,9 @@ pub async fn handle(desk: &Arc<Desk>, caller: &Caller, msg: &Value) -> Option<Va
                     if let Some(list) = v.as_object_mut().and_then(|o| o.remove(IMAGES_KEY)) {
                         images = serde_json::from_value::<Vec<crate::claude_api::InlineImage>>(list).unwrap_or_default();
                     }
-                    (if let Value::String(s) = v { s } else { serde_json::to_string_pretty(&v).unwrap_or_default() }, false)
+                    // Плотный JSON (отступы pretty — до трети ответа); длинный ответ — в файл с путём.
+                    let text = if let Value::String(s) = v { s } else { serde_json::to_string(&v).unwrap_or_default() };
+                    (super::mcp_out::spill(desk, &caller.project, name, text), false)
                 }
                 Err(e) => (format!("{e:#}"), true),
             };

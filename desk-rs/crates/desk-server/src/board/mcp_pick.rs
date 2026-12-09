@@ -393,7 +393,7 @@ fn tool(name: &str, description: &str, props: Value, required: &[&str]) -> Value
 pub fn task_tools() -> Vec<Value> {
     vec![tool(
         "request_mcp",
-        "Request an MCP server missing from this session (the list is in the «MCP этой задачи» line). The curator decides; if approved, the session restarts between turns with the same conversation.",
+        "Ask for an MCP server missing here (see «MCP этой задачи»); if the curator approves, the session restarts between turns, same conversation.",
         json!({ "name": { "type": "string", "description": "server name" }, "why": { "type": "string", "description": "why the task needs it" } }),
         &["name", "why"],
     )]
@@ -403,8 +403,8 @@ pub fn task_tools() -> Vec<Value> {
 pub fn curator_tools() -> Vec<Value> {
     vec![tool(
         "grant_mcp",
-        "Answer an agent's request_mcp: grant the server (the agent restarts between turns with the same conversation and the server) or deny: true — refuse (reason goes to the agent).",
-        json!({ "task_id": { "type": "string", "description": "task id or its number" }, "name": { "type": "string", "description": "server name" }, "deny": { "type": "boolean" }, "reason": { "type": "string" } }),
+        "Answer an agent's request_mcp: grant (the agent restarts with the server, same conversation) or deny with a reason.",
+        json!({ "task_id": { "type": "string", "description": "task id or number" }, "name": { "type": "string", "description": "server name" }, "deny": { "type": "boolean" }, "reason": { "type": "string" } }),
         &["task_id", "name"],
     )]
 }

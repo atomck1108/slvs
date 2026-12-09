@@ -75,10 +75,17 @@ async fn launch_phase_now(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str, phase: &
         // Модель фазы из настроек проекта (`phaseModels`; по умолчанию не меняется).
         let sid = super::super::phase_model::apply(desk, &ctx.id, id, &sid, phase).await;
         let status = desk.board.task(&ctx.id, id).map(|t| t.status).unwrap_or_default();
+        // Текст фазы по классу текущей модели сессии (`prompt_tier.rs`).
+        let cfg = desk.config();
+        let model = desk.claude().session(&sid).and_then(|s| s.model);
+        let prompts = match super::super::prompt_tier::for_model(desk, &ctx.id, model.as_deref()) {
+            super::super::prompt_tier::Tier::Short => &cfg.board.short_prompts,
+            super::super::prompt_tier::Tier::Detailed => &cfg.board.prompts,
+        };
         let mut text = if phase == RESTART_PHASE || phase == RECOVER_PHASE {
-            restart_text(phase, &status, desk.config().board.prompts.for_phase(&status))
+            restart_text(phase, &status, prompts.for_phase(&status))
         } else {
-            desk.config().board.prompts.for_phase(phase).to_string()
+            prompts.for_phase(phase).to_string()
         };
         // Ревью: проверки проекта из его CLAUDE.md — до вердикта «готово».
         if phase == "review" || ((phase == RESTART_PHASE || phase == RECOVER_PHASE) && status == "review") {

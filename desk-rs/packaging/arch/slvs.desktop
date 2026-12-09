@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=S.L.V.S.
+Comment=Панель проектов
+Exec=slvs %U
+Icon=slvs
+Terminal=false
+Categories=Development;
+StartupWMClass=slvs

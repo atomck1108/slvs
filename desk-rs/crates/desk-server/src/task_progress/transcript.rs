@@ -44,6 +44,9 @@ pub struct TranscriptState {
     plan: Option<Vec<ProgressItem>>,
     pub markers: Vec<Marker>,
     pub last: Option<LastTurn>,
+    /// Вызовы инструментов без результата (id, имя): пока они есть, агент работает, а не простаивает —
+    /// в том числе когда из параллельных вызовов один уже вернулся, а долгий Bash ещё идёт.
+    running: Vec<(String, String)>,
     pub last_at: Option<DateTime<Utc>>,
     pub first_at: Option<DateTime<Utc>>,
     pub saw_instruction: bool,
@@ -83,17 +86,18 @@ impl TranscriptState {
         let content = message.and_then(|m| m.get("content"));
         let blocks: &[Value] = content.and_then(Value::as_array).map_or(&[], Vec::as_slice);
         if kind == "user" {
-            if v.get("isMeta").and_then(Value::as_bool) != Some(true) {
-                self.last = Some(LastTurn::Thinking);
-            }
             for b in blocks.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result")) {
                 let id = b.get("tool_use_id").and_then(Value::as_str).unwrap_or("");
+                self.running.retain(|(r, _)| r != id);
                 if let Some(item) = self.pending_create.remove(id) {
                     if let Some(n) = created_task_id(&v, b) {
                         self.tasks.insert(n, item);
                         self.tasks_seq = self.seq;
                     }
                 }
+            }
+            if v.get("isMeta").and_then(Value::as_bool) != Some(true) {
+                self.last = Some(self.busy_or(LastTurn::Thinking));
             }
             return;
         }
@@ -112,17 +116,24 @@ impl TranscriptState {
                     let name = b.get("name").and_then(Value::as_str).unwrap_or("");
                     self.tool_use(name, b.get("id").and_then(Value::as_str).unwrap_or(""), b.get("input").unwrap_or(&Value::Null));
                     has_tool = true;
+                    self.running.push((b.get("id").and_then(Value::as_str).unwrap_or("").to_string(), name.to_string()));
                     self.last = Some(LastTurn::Tool(name.to_string()));
                 }
                 _ => {}
             }
         }
         if stop == Some("end_turn") {
+            self.running.clear();
             self.last = Some(LastTurn::Waiting);
         } else if !has_tool {
-            // Мысль или текст посреди ответа — модель ещё думает.
-            self.last = Some(LastTurn::Thinking);
+            // Мысль или текст посреди ответа — модель ещё думает (или ждёт ещё идущий инструмент).
+            self.last = Some(self.busy_or(LastTurn::Thinking));
         }
+    }
+
+    /// Идущий инструмент (последний из вызванных без результата), иначе `idle`.
+    fn busy_or(&self, idle: LastTurn) -> LastTurn {
+        self.running.last().map_or(idle, |(_, name)| LastTurn::Tool(name.clone()))
     }
 
     fn tool_use(&mut self, name: &str, id: &str, input: &Value) {

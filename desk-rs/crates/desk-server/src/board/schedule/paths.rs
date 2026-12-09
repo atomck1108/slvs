@@ -116,9 +116,40 @@ fn static_dir(glob: &str) -> Option<String> {
     (!d.is_empty() && d != glob).then_some(d)
 }
 
+/// Документация (`*.md`) очередь не держит: правки в ней почти не конфликтуют, а конфликт решается
+/// при слиянии за минуту — задача не должна ждать другую 20 минут из-за общего README.
+fn is_doc(p: &str) -> bool {
+    p.to_ascii_lowercase().ends_with(".md")
+}
+
+/// Путь без шаблона опирается на репозиторий: есть такой файл или папка, или одна из папок над ним
+/// (новый файл, новая папка); голое имя (`Composer.tsx`) — есть файл с таким именем. Остальное —
+/// слова из описания («edit/delete», «Manjaro/Arch», «planning/review/gates»), они не держат
+/// очередь. Без списка файлов (`files` пуст) не судим — держим всё.
+fn grounded(p: &str, files: &[String]) -> bool {
+    if files.is_empty() {
+        return true;
+    }
+    if !p.contains('/') {
+        let tail = format!("/{p}");
+        return files.iter().any(|x| x == p || x.ends_with(&tail));
+    }
+    let dirs: Vec<String> = std::iter::successors(Some(p.to_string()), |d| parent(d)).map(|d| format!("{d}/")).collect();
+    files.iter().any(|x| x == p || dirs.iter().any(|d| x.starts_with(d.as_str())))
+}
+
 fn footprint(paths: &[String], files: &[String], strict: Strictness) -> Footprint {
     let mut f = Footprint::default();
-    for p in paths {
+    for p in paths.iter().filter(|p| !is_doc(p)) {
+        if !has_glob(p) && !grounded(p, files) {
+            continue;
+        }
+        if !has_glob(p) && !p.contains('/') && !files.is_empty() && !files.iter().any(|x| x == p) {
+            // Голое имя файла из описания — все файлы с этим именем.
+            let tail = format!("/{p}");
+            f.files.extend(files.iter().filter(|x| x.ends_with(&tail)).cloned());
+            continue;
+        }
         if has_glob(p) {
             if let Some(re) = super::quality::glob_regex(p) {
                 f.files.extend(files.iter().filter(|x| re.is_match(x)).cloned());

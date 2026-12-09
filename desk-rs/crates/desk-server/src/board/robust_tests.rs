@@ -411,6 +411,8 @@ async fn dangerous_and_publishing_permits_bypass_the_batch() {
     let d = e.desk.clone();
     assert!(!decisions::permit_escalated(&d, "t", &permit_req("r1", "t", true, "rm -rf /"), "Mega"), "опасное — сразу");
     assert!(!decisions::permit_escalated(&d, "t", &permit_req("r2", "t", false, "git push origin main"), "Mega"), "публикация — сразу");
+    let ask = ApprovalRequest { tool_name: "AskUserQuestion".into(), ..permit_req("r5", "t", false, "{}") };
+    assert!(!decisions::permit_escalated(&d, "t", &ask, "Mega"), "вопрос агента — своей карточкой");
     assert!(decisions::permit_escalated(&d, "t", &permit_req("r3", "t", false, "make lint"), "Mega"), "обычное — в пачку");
     assert_eq!(d.board.decisions.open().len(), 1);
     // Окно 0 — без пачек: разрешение идёт как раньше.
@@ -439,7 +441,7 @@ async fn answers_route_to_plan_item_agent_and_permit() {
         "r9".into(),
         super::permits::Pending { project: "mega".into(), task: t.id.clone(), request: permit_req("r9", &t.id, false, "make lint"), project_name: "Mega".into(), since: std::time::Instant::now() },
     );
-    super::permits::answer(&d, "mega", &t.id, "r9", "escalate", "не уверен").await.unwrap();
+    super::permits::answer(&d, "mega", &t.id, "r9", "escalate", "не уверен", None).await.unwrap();
     assert!(d.approvals.pending().iter().all(|a| a.kind != ApprovalKind::Tool), "отдельной карточки разрешения нет — оно в пачке");
     let card = decisions::flush(&d, "mega", None).await.expect("карточка");
     assert_eq!(card.tool_name, "Нужны решения (3)");

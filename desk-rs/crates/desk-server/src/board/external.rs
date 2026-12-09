@@ -292,14 +292,18 @@ pub fn tools(scope: Scope) -> Vec<Value> {
     let id = || s("task id or its number (12 or #12)");
     let mut list = vec![
         tool("list_projects", "S.L.V.S. projects with their own board: id, name, number of tasks.", json!({}), &[]),
+        tool("list_tasks", "Board tasks in queue order, one line each: #N id status/phase %, priority, size, title, why it stands, open deps, report.", {
+            let mut p = super::mcp_out::list_props();
+            p["project"] = project();
+            p
+        }, &["project"]),
+        tool("get_task", "One task: description, branch, worktree, recent history, quality gates.", json!({ "project": project(), "task_id": id(), "verbose": { "type": "boolean", "description": "all fields and full texts" } }), &["project", "task_id"]),
         tool(
-            "list_tasks",
-            "Project board tasks by priority: id, number, title, status (backlog|planning|running|review|done), phase_status, priority, frozen, last report.",
-            json!({ "project": project() }),
-            &["project"],
+            "read_task_output",
+            "The agent's last replies (tail, clipped) and phase status.",
+            json!({ "project": project(), "task_id": id(), "limit": { "type": "integer", "description": "items, default 6" }, "full": { "type": "boolean", "description": "unclipped texts" } }),
+            &["project", "task_id"],
         ),
-        tool("get_task", "The whole task: description, branch, worktree, history, phase summary.", json!({ "project": project(), "task_id": id() }), &["project", "task_id"]),
-        tool("read_task_output", "The task agent's latest replies and phase summary.", json!({ "project": project(), "task_id": id(), "limit": { "type": "integer" } }), &["project", "task_id"]),
         tool(
             "wait_task",
             "Wait until the task changes phase or state (until: phase, default) or reaches Done (until: done). Returns changed, from, now and the task. timeout_secs: up to 50 (default 50); on timeout (changed: false) call again to keep waiting. Pass status / phase_status you saw before (from start_task, list_tasks or the previous wait_task `now`), otherwise the state at call time is the baseline and a change that already happened is missed.",
@@ -419,9 +423,9 @@ pub async fn call(desk: &Arc<Desk>, agent: &Agent, name: &str, a: &Value) -> any
     let a = &resolved;
     let who = format!("внешний агент «{}»", agent.name);
     match name {
-        "list_tasks" => Ok(super::mcp::list_tasks(desk, pid)),
-        "get_task" => super::mcp::get_task(desk, pid, need(a, "task_id")?),
-        "read_task_output" => engine::read_output(desk, pid, need(a, "task_id")?, super::mcp::limit(a)).await,
+        "list_tasks" => super::mcp::list_tasks(desk, pid, a),
+        "get_task" => super::mcp::get_task(desk, pid, need(a, "task_id")?, super::mcp::flag(a, "verbose")),
+        "read_task_output" => engine::read_output(desk, pid, need(a, "task_id")?, super::mcp::limit(a), super::mcp::flag(a, "full")).await,
         "wait_task" => wait_task(desk, pid, need(a, "task_id")?, a).await,
         "create_task" => {
             let mut n = super::mcp::new_task(a, &source_of(&agent.name))?;
@@ -495,8 +499,15 @@ pub async fn handle(desk: &Arc<Desk>, agent: &Agent, msg: &Value) -> Option<Valu
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             tracing::info!("внешний агент «{}»: {name}", agent.name);
             let (text, is_error) = match call(desk, agent, name, &args).await {
-                Ok(Value::String(s)) => (s, false),
-                Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false),
+                Ok(v) => {
+                    let text = if let Value::String(s) = v { s } else { serde_json::to_string(&v).unwrap_or_default() };
+                    // Слишком длинный ответ — в файл проекта (если проект известен и доступен токену).
+                    let spill_to = project(desk, agent, &args).ok().filter(|_| text.len() > super::mcp_out::SPILL_AT);
+                    (match spill_to {
+                        Some(pid) => super::mcp_out::spill(desk, &pid, name, text),
+                        None => text,
+                    }, false)
+                }
                 Err(e) => (mask_in(&format!("{e:#}")), true),
             };
             rpc_result(&id, json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))

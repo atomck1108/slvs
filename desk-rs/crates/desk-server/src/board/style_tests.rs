@@ -39,10 +39,10 @@ async fn prompt_builders_add_style_only_when_set() {
     assert_eq!(styled, format!("{cur}{}", style::prompt_line("кратко и по делу, без воды")), "стиль — отдельный абзац в конце");
     assert!(styled.contains("кратко и по делу, без воды"));
 
-    let task = prompts::task_prompt(&ctx, &t, "main", "", "");
+    let task = prompts::task_prompt(&ctx, &t, "main", "", "", crate::board::prompt_tier::Tier::Detailed);
     assert!(!task.contains(LINE));
-    assert_eq!(prompts::task_prompt(&ctx, &t, "main", "", " "), task);
-    let styled = prompts::task_prompt(&ctx, &t, "main", "", "на ты");
+    assert_eq!(prompts::task_prompt(&ctx, &t, "main", "", " ", crate::board::prompt_tier::Tier::Detailed), task);
+    let styled = prompts::task_prompt(&ctx, &t, "main", "", "на ты", crate::board::prompt_tier::Tier::Detailed);
     assert!(styled.starts_with(&task) && styled.contains(LINE) && styled.contains("на ты"), "{styled}");
 }
 

@@ -107,6 +107,32 @@ fn overlap_by_glob_against_real_files() {
     assert!(overlap(&[], &v(&["a"]), &files, Strictness::Dir).is_empty(), "без оценки путей — не держим");
 }
 
+#[tokio::test]
+async fn related_active_finds_the_task_already_in_that_area() {
+    let e = env(2, false);
+    let a = with_touches(&e, "A", &["src/board/engine.rs"]).await;
+    let b = with_touches(&e, "B", &["src/board/engine.rs", "src/app.rs"]).await;
+    let rel = |e: &Env| related_active(&e.desk.board.get("mega"), &task(e, &b), None, &HashMap::new(), Strictness::File);
+    assert!(rel(&e).is_empty(), "в Backlog — не активна");
+    e.desk.board.update_task("mega", &a, |t| t.status = "running".into()).unwrap();
+    assert_eq!(rel(&e), vec![(task(&e, &a).number, vec!["src/board/engine.rs".to_string()])]);
+    e.desk.board.update_task("mega", &a, |t| t.frozen = true).unwrap();
+    assert!(rel(&e).is_empty(), "замороженная не в счёт");
+}
+
+#[test]
+fn overlap_ignores_docs_and_words_that_are_not_repo_paths() {
+    let files: Vec<String> = ["desk-rs/README.md", "desk-rs/src/render.rs", "web/claude-panel/Composer.tsx", "web/edit.ts"].iter().map(|s| s.to_string()).collect();
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // Общий README — не повод ждать (#152 ждал #145 18 минут).
+    assert!(overlap(&v(&["desk-rs/README.md", "desk-rs/src/render.rs"]), &v(&["desk-rs/README.md"]), &files, Strictness::File).is_empty());
+    // Слова из описания с «/» — не пути репозитория.
+    assert!(overlap(&v(&["edit/delete", "Manjaro/Arch"]), &v(&["edit/delete", "Manjaro/Arch"]), &files, Strictness::File).is_empty());
+    // Голое имя файла — файлы с этим именем; новый файл в существующей папке — держит.
+    assert_eq!(overlap(&v(&["Composer.tsx"]), &v(&["web/claude-panel/Composer.tsx"]), &files, Strictness::File), v(&["web/claude-panel/Composer.tsx"]));
+    assert_eq!(overlap(&v(&["desk-rs/src/new.rs"]), &v(&["desk-rs/src/new.rs"]), &files, Strictness::File), v(&["desk-rs/src/new.rs"]));
+}
+
 // ---------- очередь ----------
 
 #[tokio::test]
@@ -131,8 +157,10 @@ async fn overlapping_tasks_serialize_and_others_run_in_parallel() {
     // Куратор видит причину и пути в list_tasks.
     let caller = crate::board::Caller { project: "mega".into(), role: crate::board::Role::Curator, chat: None };
     let list = mcp::call(d, &caller, "list_tasks", &json!({})).await.unwrap();
+    let row = list.as_str().unwrap().lines().find(|l| l.contains(&format!(" {b} "))).unwrap().to_string();
+    assert!(row.contains(&format!("wait: ждёт #{na}: пересекаются файлы a.txt")) && row.contains("touches: a.txt, b.txt"), "{row}");
+    let list = mcp::call(d, &caller, "list_tasks", &json!({ "verbose": true })).await.unwrap();
     let row = list["tasks"].as_array().unwrap().iter().find(|t| t["id"] == b.as_str()).unwrap().clone();
-    assert!(row["wait"].as_str().unwrap().contains("пересекаются файлы a.txt"), "{row}");
     assert_eq!(row["touches"], json!(["a.txt", "b.txt"]));
     // Карточка доски — то же.
     let board = engine::board_json(d, "mega").await.unwrap();

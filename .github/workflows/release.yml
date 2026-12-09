@@ -1,4 +1,5 @@
-# Выпуск S.L.V.S.: DMG для macOS (Apple Silicon) и установщик NSIS для Windows из снимка исходников.
+# Выпуск S.L.V.S.: DMG для macOS (Apple Silicon), установщик NSIS для Windows и пакет для Arch/Manjaro
+# (.pkg.tar.zst) из снимка исходников.
 #
 # Запуск — только явно:
 #   - push тега vX.Y.Z (снимок с тегом приходит одним push) — сборка и публикация;
@@ -8,8 +9,8 @@
 #
 # Права: по умолчанию contents: read. Запись — только job release (релиз в этом репозитории, GITHUB_TOKEN)
 # и job tap: tap <владелец>/homebrew-slvs пишется ключом развёртывания TAP_DEPLOY_KEY (запись только в tap),
-# секрет есть только в шаге «Публикация в tap». Всё проверяется до него: смоук установщика Windows до
-# релиза; brew install cask и scoop install манифеста — из опубликованного релиза, до записи в tap.
+# секрет есть только в шаге «Публикация в tap». Всё проверяется до него: смоук установщика Windows и пакета
+# Arch (pacman -U в чистом контейнере) до релиза; brew install cask и scoop install манифеста — из опубликованного релиза, до записи в tap.
 name: Release
 
 on:
@@ -167,9 +168,121 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  # Контейнер Arch: пакет собирается против тех же системных библиотек, что у пользователя Manjaro/Arch.
+  # В контейнере ${{ github.workspace }} и ${{ runner.temp }} — пути хоста: только относительные пути и $GITHUB_WORKSPACE.
+  linux:
+    name: Linux (пакет Arch/Manjaro)
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_HOME: /opt/cargo
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - name: Инструменты сборки и библиотеки (pacman)
+        run: |
+          pacman -Syu --noconfirm --needed git rust nodejs npm yarn namcap \
+            webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg
+          rustc --version; node --version; yarn --version
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desk-rs -> target
+          shared-key: linux
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # makepkg не работает от root: сборка — от пользователя builder.
+      - name: Сборка пакета (desk-rs/packaging/arch/build.sh)
+        env:
+          SLVS_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          useradd -m -d /opt/builder builder
+          mkdir -p "$CARGO_HOME" linux-out
+          chown -R builder: "$GITHUB_WORKSPACE" "$CARGO_HOME"
+          runuser -u builder -- env HOME=/opt/builder CARGO_HOME="$CARGO_HOME" SLVS_URL="$SLVS_URL" \
+            bash desk-rs/packaging/arch/build.sh "$GITHUB_WORKSPACE/linux-out"
+      - name: Пакет — версия, файлы, sha256
+        run: |
+          pkg="linux-out/slvs-$VERSION-x86_64.pkg.tar.zst"
+          [ -f "$pkg" ] || { echo "::error::Нет $pkg"; ls -la linux-out; exit 1; }
+          pacman -Qip "$pkg"
+          got="$(pacman -Qip "$pkg" | sed -n 's/^Version *: //p')"
+          [ "$got" = "${VERSION//-/_}-1" ] || { echo "::error::В пакете версия $got, а снимок $VERSION"; exit 1; }
+          files="$(pacman -Qlpq "$pkg")"
+          echo "$files"
+          for f in /usr/bin/slvs /usr/share/applications/slvs.desktop /usr/share/icons/hicolor/512x512/apps/slvs.png \
+                   /usr/share/icons/hicolor/scalable/apps/slvs.svg; do
+            grep -qx "$f" <<<"$files" || { echo "::error::В пакете нет $f"; exit 1; }
+          done
+          namcap "$pkg" || true
+          (cd linux-out && sha256sum -c "$(basename "$pkg").sha256")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux
+          path: |
+            linux-out/*.pkg.tar.zst
+            linux-out/*.pkg.tar.zst.sha256
+          retention-days: 3
+          if-no-files-found: error
+
+  # Чистый Arch без сборочных пакетов: зависимости ставит сам pacman -U. Не прошло — ничего не публикуется.
+  linux-smoke:
+    name: Linux (смоук пакета, pacman -U)
+    needs: [meta, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: archlinux:base
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: linux
+          path: pkg
+      - name: pacman -U, библиотеки, запуск, удаление
+        run: |
+          set -euo pipefail
+          pkg="slvs-$VERSION-x86_64.pkg.tar.zst"
+          (cd pkg && sha256sum -c "$pkg.sha256")
+          pacman -Syu --noconfirm
+          pacman -U --noconfirm "pkg/$pkg"
+          pacman -Qi slvs
+          for f in /usr/bin/slvs /usr/share/applications/slvs.desktop /usr/share/icons/hicolor/256x256/apps/slvs.png; do
+            [ -e "$f" ] || { echo "::error::После pacman -U нет $f"; exit 1; }
+          done
+          if ldd /usr/bin/slvs | grep 'not found'; then echo "::error::Не хватает библиотек (depends в PKGBUILD)"; exit 1; fi
+          # Окно — на виртуальном экране, сессионная шина — своя; песочница WebKit в контейнере без user namespaces не стартует.
+          pacman -S --noconfirm --needed xorg-server-xvfb
+          DESK_DATA_DIR="$(mktemp -d)"
+          export DESK_DATA_DIR DESK_PORT=4399 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+          dbus-run-session -- xvfb-run -a /usr/bin/slvs > slvs.log 2>&1 &
+          app=$!
+          ok=0
+          for _ in $(seq 1 60); do
+            sleep 2
+            kill -0 "$app" 2>/dev/null || break
+            if curl -fsS -m 5 "http://127.0.0.1:$DESK_PORT/api/status" >/dev/null; then ok=1; break; fi
+          done
+          tail -40 slvs.log
+          [ "$ok" = 1 ] || { echo "::error::slvs из пакета не ответил на /api/status"; exit 1; }
+          echo "GET /api/status: ok"
+          pkill -TERM -x slvs || true
+          wait "$app" || true
+          pacman -R --noconfirm slvs
+          [ ! -e /usr/bin/slvs ] || { echo "::error::После pacman -R остался /usr/bin/slvs"; exit 1; }
+
   release:
     name: Релиз в этом репозитории
-    needs: [meta, macos, windows]
+    needs: [meta, macos, windows, linux, linux-smoke]
     if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -186,7 +299,7 @@ jobs:
           ref: ${{ needs.meta.outputs.sha }}
           persist-credentials: false
           sparse-checkout: desk-rs/packaging
-      # Пока здесь только артефакты macos и windows (tap выгружается ниже).
+      # Пока здесь только артефакты macos, windows и linux (пакет и его .sha256; tap выгружается ниже).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           merge-multiple: true
@@ -229,7 +342,7 @@ jobs:
           path: ${{ runner.temp }}/tap
           retention-days: 3
           if-no-files-found: error
-      - name: Релиз (DMG и установщик)
+      - name: Релиз (DMG, установщик Windows, пакет Arch)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

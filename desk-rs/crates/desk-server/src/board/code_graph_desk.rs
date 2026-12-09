@@ -89,13 +89,13 @@ pub fn is_tool(name: &str) -> bool {
 }
 
 pub fn tools() -> Vec<Value> {
-    let repo = json!({ "type": "string", "description": "repository (for multi-repo projects); empty — all" });
+    let repo = json!({ "type": "string", "description": "repository; empty — all" });
     vec![
-        json!({ "name": "find_symbol", "description": "Where a code symbol (function, method, type, class) is defined: file:lines and signature. Instead of grepping for the definition. query — name, part of a name, or Type::method / module::function.",
-            "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "kind": { "type": "string", "description": "fn, method, struct, enum, trait, class, interface, type, func…" }, "repo": repo, "limit": { "type": "integer" } }, "required": ["query"] } }),
-        json!({ "name": "symbol_context", "description": "A whole symbol within a token budget: definition body, its callers (one line per function) and what from the project it uses. Instead of reading whole files.",
+        json!({ "name": "find_symbol", "description": "Where a symbol is defined: file:lines and signature (instead of grep). query: name, part of it, Type::method or module::function.",
+            "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "kind": { "type": "string", "description": "fn, method, struct, enum, trait, class…" }, "repo": repo, "limit": { "type": "integer" } }, "required": ["query"] } }),
+        json!({ "name": "symbol_context", "description": "A symbol within a token budget: body, callers (a line each) and project symbols it uses (instead of reading whole files).",
             "inputSchema": { "type": "object", "properties": { "name": { "type": "string", "description": "name or Type::method / module::function" }, "budget": { "type": "integer", "description": "tokens, default 2000" }, "repo": repo }, "required": ["name"] } }),
-        json!({ "name": "file_outline", "description": "File outline: symbols with lines and signatures — to read only the needed part (Read with offset/limit).",
+        json!({ "name": "file_outline", "description": "File symbols with lines and signatures, to Read only the needed range.",
             "inputSchema": { "type": "object", "properties": { "path": { "type": "string", "description": "path from the repository root or absolute" }, "repo": repo }, "required": ["path"] } }),
     ]
 }

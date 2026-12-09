@@ -212,12 +212,7 @@ pub fn prepare(desk: &Desk, s: &SessionState, msg: OutgoingMessage) -> OutgoingM
 pub fn prepare_for(desk: &Desk, pid: &str, agent: &Agent, msg: OutgoingMessage) -> OutgoingMessage {
     // Подсказка об экономии вызовов (`efficiency/`) — строкой в конец сообщения, не в системный промпт.
     let mut msg = super::super::efficiency::nudge(desk, pid, agent, msg);
-    // Блок сборки для куратора — после плана.
-    let extra = if *agent == Agent::Curator { crate::ext::curator_turn_block(desk, pid) } else { None };
     if !desk.config().board.memory.enabled {
-        if let Some(c) = extra {
-            msg.prompt = format!("{c}\n\n{}", desk_claude::injected::strip(&msg.prompt));
-        }
         return msg;
     }
     let body = desk_claude::injected::strip(&msg.prompt).into_owned();
@@ -236,11 +231,13 @@ pub fn prepare_for(desk: &Desk, pid: &str, agent: &Agent, msg: OutgoingMessage) 
         }
     }
     let plan = desk.board.memory.get(pid, agent).plan;
-    head.push_str(&plan.block(agent));
-    if let Some(c) = extra {
-        head.push_str("\n\n");
-        head.push_str(&c);
-    }
+    // Сильной модели агента задачи (`prompt_tier.rs`) правило разбора сообщений не повторяется каждый раз.
+    let block = plan.block(agent);
+    let block = match agent {
+        Agent::Task(id) if super::super::prompt_tier::for_task(desk, pid, id) == super::super::prompt_tier::Tier::Short => block.replace(&format!("\n{}", super::CLASSIFY_RULE), ""),
+        _ => block,
+    };
+    head.push_str(&block);
     msg.prompt = format!("{head}\n\n{body}");
     msg
 }

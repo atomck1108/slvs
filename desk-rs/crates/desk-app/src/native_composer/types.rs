@@ -51,8 +51,11 @@ pub enum Op {
     Insert { id: String, text: String },
     /// Забрать текст (кнопка «Отправить»): поле очищается.
     Take { id: String },
+    /// Текст поля без очистки (черновик чата: страница хранит его между сессиями и перезагрузками).
+    Text { id: String },
     Focus { id: String },
     /// Выделить [start, end) в символах — если текст всё ещё `text` (ответ на Ctrl+W).
     Select { id: String, start: i32, end: i32, text: String },
+    /// Убрать поле; ответ — его текст (последний черновик).
     Close { id: String },
 }

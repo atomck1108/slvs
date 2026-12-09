@@ -19,18 +19,12 @@ pub(super) fn watch_curator(desk: &Arc<Desk>, pid: &str, sid: &str) {
         let mut auto_turn = false;
         // Ход начат сообщением владельца из Telegram: итог — реплаем на него.
         let mut telegram: Option<i64> = None;
-        // Готовые ответы хода (один раз на пункт) — сборке (`ext::CuratorTurn`).
-        let mut replied: std::collections::HashSet<String> = Default::default();
-        let mut turn = crate::ext::CuratorTurn::default();
         while let Some(ev) = rx.recv().await {
             if let SessionEvent::Item { item } = &ev {
                 match item {
                     ChatItem::Tool { .. } => tools += 1,
-                    ChatItem::Assistant { id, text, streaming, parent_id: None, .. } if !text.trim().is_empty() => {
+                    ChatItem::Assistant { text, parent_id: None, .. } if !text.trim().is_empty() => {
                         last_text = text.clone();
-                        if !*streaming && replied.insert(id.clone()) {
-                            turn.reply(&desk, text);
-                        }
                     }
                     ChatItem::User { text, queued, .. } => {
                         auto_turn = text.starts_with("▶ продолжаю по плану");
@@ -42,11 +36,9 @@ pub(super) fn watch_curator(desk: &Arc<Desk>, pid: &str, sid: &str) {
                         }
                     }
                     ChatItem::Result { is_error, .. } => {
-                        turn.end(&desk);
-                        if replied.len() > 500 {
-                            replied.clear();
-                        }
                         let is_error = *is_error;
+                        // До `memory::on_turn_end`: сообщения владельца этого хода ещё не отвечены.
+                        crate::ext::curator_turn_end(&desk, &pid, &last_text, is_error);
                         let st = desk.claude().session(&sid);
                         super::super::memory::on_turn_end(&desk, &pid, &agent, is_error, st.as_ref());
                         let mut busy = false;

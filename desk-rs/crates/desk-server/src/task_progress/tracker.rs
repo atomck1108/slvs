@@ -127,7 +127,8 @@ impl ProgressTracker {
                 let mut p = compute(t, &view, now);
                 let mem = g.memory.entry(format!("{project}:{}", t.id)).or_default();
                 mem.settle(&mut p);
-                let active = matches!(p.activity.as_str(), "thinking" | "tool");
+                // Пока идёт инструмент (долгий `cargo test`), самооценка не устаревает: агент работает.
+                let active = p.activity == "thinking";
                 p.self_estimate = mem.estimate(view.marker.as_ref(), active, now);
                 out.insert(t.id.clone(), p);
             }

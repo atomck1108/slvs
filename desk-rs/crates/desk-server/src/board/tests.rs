@@ -636,7 +636,7 @@ async fn mcp_curator_and_peer_permissions() {
     assert!(call(d, &curator, "create_task", json!({ "title": "Б", "attachments": [outside] })).await.is_err());
     let b = call(d, &curator, "create_task", json!({ "title": "Б" })).await.unwrap()["id"].as_str().unwrap().to_string();
     call(d, &curator, "start_task", json!({ "task_id": b })).await.unwrap();
-    let list = call(d, &curator, "list_tasks", json!({})).await.unwrap();
+    let list = call(d, &curator, "list_tasks", json!({ "verbose": true })).await.unwrap();
     assert_eq!(list["tasks"].as_array().unwrap().len(), 2);
 
     let agent_a = Caller { project: "mega".into(), role: Role::Task(a.clone()), chat: None };
@@ -1047,7 +1047,7 @@ async fn mcp_priority_tools_and_column_settings_persist() {
     let c = id(call(d, &curator, "create_task", json!({ "title": "В", "priority": "high" })).await.unwrap());
     assert!(call(d, &curator, "create_task", json!({ "title": "Г", "priority": "когда-нибудь" })).await.is_err());
     let ids = |v: &Value| v["tasks"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    let list = call(d, &curator, "list_tasks", json!({})).await.unwrap();
+    let list = call(d, &curator, "list_tasks", json!({ "verbose": true })).await.unwrap();
     assert_eq!(ids(&list), [b.clone(), c.clone(), a.clone()]);
     assert_eq!(list["tasks"][0]["priority"], "high");
     assert_eq!(list["tasks"][2]["priority"], "normal");
@@ -1055,11 +1055,11 @@ async fn mcp_priority_tools_and_column_settings_persist() {
     call(d, &curator, "set_priority", json!({ "task_id": c, "level": "high", "before": b })).await.unwrap();
     call(d, &curator, "set_priority", json!({ "task_id": a, "level": "urgent" })).await.unwrap();
     assert!(call(d, &curator, "set_priority", json!({ "task_id": a, "level": "мега" })).await.is_err());
-    let list = call(d, &curator, "list_tasks", json!({})).await.unwrap();
+    let list = call(d, &curator, "list_tasks", json!({ "verbose": true })).await.unwrap();
     assert_eq!(ids(&list), [a.clone(), c.clone(), b.clone()]);
     // Замороженная — внизу и с причиной.
     call(d, &curator, "freeze_task", json!({ "task_id": a })).await.unwrap();
-    let list = call(d, &curator, "list_tasks", json!({})).await.unwrap();
+    let list = call(d, &curator, "list_tasks", json!({ "verbose": true })).await.unwrap();
     assert_eq!(ids(&list), [c.clone(), b.clone(), a.clone()]);
     assert_eq!(list["tasks"][2]["frozen"], true);
     assert_eq!(list["tasks"][2]["dormant"], "заморожена");
@@ -1372,8 +1372,47 @@ async fn realistic_board_renders_without_panic() {
     let v = engine::board_json(&d, "mega").await.unwrap();
     assert_eq!(v["tasks"].as_array().unwrap().len(), 68);
     let _ = engine::progress(&d, "mega");
-    let r = call(&d, &Caller { project: "mega".into(), role: Role::Curator, chat: None }, "list_tasks", json!({})).await.unwrap();
+    let cur = Caller { project: "mega".into(), role: Role::Curator, chat: None };
+    let r = call(&d, &cur, "list_tasks", json!({ "verbose": true })).await.unwrap();
     assert!(r.to_string().contains("Высота этажа"));
+    assert_eq!(r["tasks"].as_array().unwrap().len(), 55, "verbose — тот же фильтр: без Done");
+    // По умолчанию — шапка и строка на незавершённую задачу; Done только счётом.
+    let text = call(&d, &cur, "list_tasks", json!({})).await.unwrap().as_str().unwrap().to_string();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 1 + 55, "{text}");
+    assert!(lines[0].contains("done 13") && lines[1..].iter().all(|l| l.starts_with('#') && !l.contains(" done")), "{text}");
+    // Длинные причины и отчёты обрезаны: строка короткая, ответ — тоже.
+    assert!(lines.iter().all(|l| l.chars().count() < 700), "{text}");
+    assert!(text.len() < 30_000, "{}", text.len());
+    assert!(lines.iter().any(|l| l.contains("[ЗАМОРОЖЕНО]") && l.contains("стоит: заморожена")), "{text}");
+    assert!(lines.iter().filter(|l| l.contains("[ЗАМОРОЖЕНО]")).all(|l| l.contains("длинный заг…")), "{text}");
+    // В deps — только незакрытые: у задачи 3 зависимость 4 уже в Done.
+    let deps = lines.iter().find(|l| l.contains(" 00000003 ")).unwrap();
+    assert!(deps.ends_with("| deps: пропала (нет на доске)"), "{deps}");
+    // Фильтры: колонка и предел.
+    let done = call(&d, &cur, "list_tasks", json!({ "column": "done", "limit": 5 })).await.unwrap().as_str().unwrap().to_string();
+    assert_eq!(done.lines().count(), 1 + 5, "{done}");
+    assert!(done.lines().next().unwrap().contains("ещё 8 за limit") && done.lines().skip(1).all(|l| l.contains(" done ")), "{done}");
+    let review = call(&d, &cur, "list_tasks", json!({ "column": "Review" })).await.unwrap().as_str().unwrap().to_string();
+    assert!(review.lines().skip(1).all(|l| l.contains(" review")) && review.lines().count() == 1 + 13, "{review}");
+    assert!(call(&d, &cur, "list_tasks", json!({ "column": "wip" })).await.is_err());
+}
+
+/// Длинный ответ инструмента — в файл: модели начало и путь, файлов не больше предела.
+#[test]
+fn long_tool_reply_spills_to_file() {
+    let e = env_with("merge", 3);
+    let short = "коротко".to_string();
+    assert_eq!(super::mcp_out::spill(&e.desk, "mega", "x", short.clone()), short);
+    let long: String = (0..3000).map(|i| format!("строка {i}\n")).collect();
+    let mut last = String::new();
+    for _ in 0..33 {
+        last = super::mcp_out::spill(&e.desk, "mega", "get_state", long.clone());
+    }
+    assert!(last.len() < 5_000 && last.starts_with("строка 0\n") && last.contains("КБ"), "{last}");
+    let path = last.rsplit("целиком: ").next().unwrap().trim_end_matches(" (Read/Grep)]");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), long);
+    assert_eq!(std::fs::read_dir(Path::new(path).parent().unwrap()).unwrap().count(), 30);
 }
 
 // ---------- заморозка по заголовку, номера, один куратор, очистка истории ----------
@@ -1452,7 +1491,7 @@ async fn task_numbers_backfill_stay_stable_and_resolve() {
     let dep = d.board.get("mega").task(r["id"].as_str().unwrap()).cloned().unwrap();
     assert_eq!(dep.deps, vec!["aa".to_string(), "mm".to_string()]);
     assert_eq!(dep.number, 6);
-    let list = call(&d, &cur, "list_tasks", json!({})).await.unwrap();
+    let list = call(&d, &cur, "list_tasks", json!({ "verbose": true })).await.unwrap();
     assert!(list["tasks"].as_array().unwrap().iter().all(|t| t["number"].as_u64().unwrap() > 0));
     let v = engine::board_json(&d, "mega").await.unwrap();
     assert!(v["tasks"].as_array().unwrap().iter().any(|t| t["number"] == 2 && t["id"] == "mm"));
@@ -1557,7 +1596,7 @@ async fn clear_history_switches_curator_and_task_slots() {
     assert_eq!(after.phase_status.as_deref(), Some("working"));
     let created = e.fake.created.lock().unwrap().last().cloned().unwrap();
     assert_eq!(created.resume, None, "новый разговор задачи");
-    assert!(e.fake.sent_to(&second).iter().any(|m| m.contains(&d.config().board.prompts.planning)), "фаза начата заново");
+    assert!(e.fake.sent_to(&second).iter().any(|m| m.contains(&d.config().board.short_prompts.planning)), "фаза начата заново");
 }
 
 /// Длинный прежний разговор: первая просьба, `n` ходов по ~2 КБ, последний ход оборвался на команде.
@@ -1633,7 +1672,7 @@ async fn clear_history_hands_over_digest_and_read_history() {
     let sent = e.fake.sent_to(&second);
     let m = sent.first().expect("первый ход");
     assert!(m.contains("[S.L.V.S. — передача дел]") && m.contains(desk_claude::oversize::TURNS_HEADING) && m.contains("ПЕРВАЯ ПРОСЬБА агента") && m.contains("ПОСЛЕДНЯЯ ПРОСЬБА агента"), "{m}");
-    assert!(m.contains(&d.config().board.prompts.planning), "фаза после выжимки");
+    assert!(m.contains(&d.config().board.short_prompts.planning), "фаза после выжимки");
     let agent = Caller { project: "mega".into(), role: Role::Task(t.id.clone()), chat: None };
     let r = call(&d, &agent, "read_history", json!({ "query": "МЕТКА-5-агента" })).await.unwrap();
     assert_eq!(r["turns"][0]["n"], 6);
@@ -2101,7 +2140,7 @@ async fn auto_path_goes_to_done_without_owner() {
     e.fake.finish_turn(&s, "план: шаги 1-2");
     settle().await;
     assert_eq!(task(&e, &t.id).status, "running", "план → Running сама");
-    assert!(e.fake.sent_to(&s).iter().any(|m| m.contains(&d.config().board.prompts.running)));
+    assert!(e.fake.sent_to(&s).iter().any(|m| m.contains(&d.config().board.short_prompts.running)));
     commit_in_worktree(&e, &t.id, "b.txt", "b\n");
     e.fake.finish_turn(&s, "сделано");
     settle().await;
@@ -2152,12 +2191,12 @@ async fn agent_compaction_at_phase_boundary_keeps_auto_path() {
     assert_eq!(tk.last_report.as_deref(), Some("план: шаги 1-2"));
     for _ in 0..50 {
         settle().await;
-        if e.fake.sent_to(&s).last().is_some_and(|m| m.contains(&d.config().board.prompts.running)) {
+        if e.fake.sent_to(&s).last().is_some_and(|m| m.contains(&d.config().board.short_prompts.running)) {
             break;
         }
     }
     let phase_msg = e.fake.sent_to(&s).last().cloned().unwrap();
-    assert!(phase_msg.contains(&d.config().board.prompts.running), "{phase_msg}");
+    assert!(phase_msg.contains(&d.config().board.short_prompts.running), "{phase_msg}");
     assert!(phase_msg.contains("[S.L.V.S. — передача дел]") && phase_msg.contains("контекст сжат"), "после сжатия — передача дел: {phase_msg}");
     assert!(phase_msg.contains("## Задача") || phase_msg.contains("#"), "{phase_msg}");
     // Дальше — снова сжатие перед Review, и автопуть доходит до Done.
@@ -2286,10 +2325,10 @@ fn permit_route_safe_task_requests_to_curator() {
     let ctx = engine::ctx(&e.desk, "mega").unwrap();
     let safe = permit("p1", "s0", Some("t1"), "Edit", "/home/u/Gearsmiths/scripts/main.gd", false);
     assert_eq!(route(cfg, Some(&ctx), &safe), Route::Curator { task: "t1".into() });
-    // Опасное, вопросы, план, сам куратор и чаты без задачи — владельцу.
-    assert_eq!(route(cfg, Some(&ctx), &permit("p2", "s0", Some("t1"), "Bash", "sudo ls", true)), Route::Owner);
-    assert_eq!(route(cfg, Some(&ctx), &permit("p3", "s0", Some("t1"), "AskUserQuestion", "?", false)), Route::Owner);
-    assert_eq!(route(cfg, Some(&ctx), &permit("p4", "s0", Some("t1"), "ExitPlanMode", "план", false)), Route::Owner);
+    // Опасное, вопросы и план агента задачи — тоже куратору; сам куратор и чаты без задачи — владельцу.
+    assert_eq!(route(cfg, Some(&ctx), &permit("p2", "s0", Some("t1"), "Bash", "sudo ls", true)), Route::Curator { task: "t1".into() });
+    assert_eq!(route(cfg, Some(&ctx), &permit("p3", "s0", Some("t1"), "AskUserQuestion", "?", false)), Route::Curator { task: "t1".into() });
+    assert_eq!(route(cfg, Some(&ctx), &permit("p4", "s0", Some("t1"), "ExitPlanMode", "план", false)), Route::Curator { task: "t1".into() });
     assert_eq!(route(cfg, Some(&ctx), &permit("p5", "s1", None, "Edit", "/x", false)), Route::Owner);
     // Git ask: команды — куратору, публикация в git — владельцу; имя проекта не важно.
     let mut ask = ctx.clone();
@@ -2358,18 +2397,30 @@ async fn curator_allows_and_denies_without_owner() {
 }
 
 #[tokio::test]
-async fn dangerous_escalated_and_timed_out_requests_reach_owner() {
+async fn dangerous_and_questions_go_to_curator_escalated_and_timed_out_to_owner() {
     // 0.005 мин = 300 мс.
     let (e, id, agent, cur) = permits_env("merge", 0.005).await;
     let d = e.desk.clone();
-    // Опасное — сразу владельцу, куратору только заметка без пробуждения.
+    // Опасное — куратору с пометкой «ОПАСНО»; allow без причины не проходит, запрос ждёт дальше.
     super::permits::on_new(&d, permit("d1", &agent, Some(&id), "Bash", "sudo rm -rf /", true), "Mega".into()).await;
-    assert!(d.approvals.get("d1").is_some(), "опасное — владельцу");
-    assert!(!e.fake.sent_to(&cur).iter().any(|m| m.contains("sudo")), "куратора не будим");
+    assert!(d.approvals.get("d1").is_none(), "опасное — не владельцу напрямую");
+    let note = e.fake.sent_to(&cur).into_iter().find(|m| m.contains("d1")).expect("куратор разбужен");
+    assert!(note.contains("ОПАСНО") && note.contains("sudo rm -rf /"), "{note}");
+    let curator = Caller { project: "mega".into(), role: Role::Curator, chat: None };
+    let err = call(&d, &curator, "answer_permission", json!({ "task_id": id, "request_id": "d1", "decision": "allow" })).await.unwrap_err();
+    assert!(err.to_string().contains("причин"), "{err}");
+    call(&d, &curator, "answer_permission", json!({ "task_id": id, "request_id": "d1", "decision": "deny", "reason": "нельзя" })).await.unwrap();
+    // Вопрос агента — куратору; allow только с ответами, они уходят агенту.
+    let q = ApprovalRequest { input: json!({ "questions": [{ "question": "Где хранить?", "options": [{ "label": "файл" }] }] }), ..permit("q1", &agent, Some(&id), "AskUserQuestion", "Где хранить?", false) };
+    super::permits::on_new(&d, q, "Mega".into()).await;
+    assert!(d.approvals.get("q1").is_none(), "вопрос — куратору");
+    assert!(call(&d, &curator, "answer_permission", json!({ "task_id": id, "request_id": "q1", "decision": "allow" })).await.is_err(), "без answers — нет");
+    call(&d, &curator, "answer_permission", json!({ "task_id": id, "request_id": "q1", "decision": "allow", "answers": { "Где хранить?": "файл" } })).await.unwrap();
+    assert!(matches!(&e.fake.answers.lock().unwrap()[1].2, PermissionAnswer::Allow { answers: Some(a), .. } if a.get("Где хранить?").map(String::as_str) == Some("файл")));
+    e.fake.answers.lock().unwrap().clear();
     // Куратор отдал владельцу.
     super::permits::on_new(&d, permit("e1", &agent, Some(&id), "Edit", "/x", false), "Mega".into()).await;
     assert!(d.approvals.get("e1").is_none());
-    let curator = Caller { project: "mega".into(), role: Role::Curator, chat: None };
     call(&d, &curator, "answer_permission", json!({ "task_id": id, "request_id": "e1", "decision": "escalate", "reason": "нужен владелец" })).await.unwrap();
     // Не срочное — в карточку «Нужны решения» (`decisions.rs`), после окна — владельцу.
     assert!(d.approvals.get("e1").is_some() || d.board.decisions.open().iter().any(|q| q.key() == "permit:e1" || q.key().ends_with("permit:e1")), "escalate — владельцу");

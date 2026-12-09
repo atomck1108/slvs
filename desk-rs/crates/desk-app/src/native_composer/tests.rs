@@ -116,4 +116,6 @@ fn ops_parse_from_page_json() {
     assert!(matches!(op, Op::Update { visible: Some(false), can_send_empty: Some(true), rect: None, .. }));
     let op: Op = serde_json::from_value(json!({ "op": "select", "id": "c1", "start": 1, "end": 4, "text": "abcd" })).unwrap();
     assert!(matches!(op, Op::Select { start: 1, end: 4, .. }));
+    let op: Op = serde_json::from_value(json!({ "op": "text", "id": "c1" })).unwrap();
+    assert!(matches!(op, Op::Text { .. }));
 }

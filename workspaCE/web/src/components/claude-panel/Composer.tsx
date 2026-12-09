@@ -11,6 +11,8 @@ import { ownerTyping } from '../../ownerTyping.ts';
 import { useAgentName } from '../../agent.ts';
 import { TOUCH } from './layout.ts';
 import type { SendOptions } from './useSessionCommands.ts';
+import { readDraft, readDraftFiles, reviveDraft, writeDraft, writeDraftFiles } from '../../chatDrafts.ts';
+import { useComposerAutofocus } from './useComposerAutofocus.ts';
 
 /** Текст в поле ввода снаружи: правка последнего сообщения (`replace`) или возврат неотправленного. */
 export interface ComposerDraft {
@@ -22,9 +24,15 @@ export interface ComposerDraft {
 
 /** Стёрли часть текста — поле ужимается по тексту после такой паузы в стирании, мс. */
 const SHRINK_MS = 400;
+/** Черновик текста пишется в хранилище после такой паузы в наборе, мс (и сразу при уходе из чата). */
+const SAVE_MS = 400;
+/** Последний текст уходящего нативного поля (смена сессии чата): новое поле того же чата ждёт его. */
+const flushing = new Map<string, Promise<void>>();
 
 /** Композер под memo: стрим, события и таймеры панели его не трогают (пропсы стабильные). */
 export const Composer = memo(function Composer({
+  projectId,
+  draftKey,
   hasTask,
   actions,
   running,
@@ -40,6 +48,9 @@ export const Composer = memo(function Composer({
   onDraftTaken,
   onEditLast,
 }: {
+  projectId: string;
+  /** Чат черновика (`chatDrafts.ts::draftId`): текст и вложения поля живут там, пока не отправлены. */
+  draftKey: string;
   /** Положить в поле (правка последнего сообщения или возврат неотправленного); взяли — `onDraftTaken`. */
   draft?: ComposerDraft | null;
   onDraftTaken?: () => void;
@@ -70,9 +81,11 @@ export const Composer = memo(function Composer({
   // Превью картинок (object URL) держат файл в памяти — отпускаем их, когда композер уходит (смена сессии).
   const filesRef = useRef(files);
   filesRef.current = files;
+  /** Черновик нового сообщения на время правки прежнего: вернётся в поле, когда правку отменят или отправят. */
+  const stash = useRef<{ text: string; files: PendingFile[]; kept: ChatAttachment[] } | null>(null);
   useEffect(
     () => () => {
-      for (const f of filesRef.current) if (f.preview) URL.revokeObjectURL(f.preview);
+      for (const f of [...filesRef.current, ...(stash.current?.files ?? [])]) if (f.preview) URL.revokeObjectURL(f.preview);
     },
     [],
   );
@@ -162,6 +175,22 @@ export const Composer = memo(function Composer({
   const lastLen = useRef(0);
   const sizeFrame = useRef(0);
   const shrinkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Черновик чата (`chatDrafts.ts`). До чтения из хранилища запись не трогаем: пустое поле при открытии
+  // чата — не «стёрли»; на время правки прежнего сообщения — тоже (там лежит черновик нового).
+  const loaded = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fieldText = (): Promise<string> => (native.current ? native.current.text() : Promise.resolve(area.current?.value ?? ''));
+  const persistText = (text: string) => {
+    if (loaded.current && !stash.current) writeDraft(draftKey, { text, kept: keptRef.current });
+  };
+  const saveSoon = () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      void fieldText().then(persistText);
+    }, SAVE_MS);
+  };
+
   const fitHeight = useCallback((shrink = false) => {
     sizeFrame.current = 0;
     const el = area.current;
@@ -187,6 +216,7 @@ export const Composer = memo(function Composer({
     () => () => {
       cancelAnimationFrame(sizeFrame.current);
       if (shrinkTimer.current) clearTimeout(shrinkTimer.current);
+      if (saveTimer.current) clearTimeout(saveTimer.current);
     },
     [],
   );
@@ -196,6 +226,7 @@ export const Composer = memo(function Composer({
     else if (el) el.value = value;
     setHasText(value.trim().length > 0);
     scheduleFit();
+    saveSoon();
   };
 
   const focusField = () => {
@@ -206,20 +237,82 @@ export const Composer = memo(function Composer({
       el?.setSelectionRange(el.value.length, el.value.length);
     }
   };
+  useComposerAutofocus(projectId, area, focusField);
+
+  // Черновик чата из хранилища — в поле (после того как прежнее поле этого чата отдало свой текст).
+  useEffect(() => {
+    let dead = false;
+    void (async () => {
+      await flushing.get(draftKey);
+      reviveDraft(draftKey);
+      const d = readDraft(draftKey);
+      const list = d.files ? await readDraftFiles(draftKey) : [];
+      if (dead) return;
+      const held = stash.current;
+      if (held) {
+        // Уже правят прежнее сообщение: черновик подождёт конца правки.
+        held.text ||= d.text;
+        if (!held.kept.length) held.kept = d.kept;
+        if (!held.files.length) held.files = list.map(toPending);
+      } else {
+        if (d.text && !(await fieldText()).trim() && !dead) setValue(d.text);
+        if (d.kept.length) setKept((prev) => (prev.length ? prev : d.kept));
+        if (list.length) setFiles((prev) => (prev.length ? prev : list.map(toPending)));
+      }
+      if (!dead) loaded.current = true;
+    })();
+    return () => {
+      dead = true;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Вложения черновика: загруженные — в localStorage, ещё не отправленные файлы — в IndexedDB.
+  useEffect(() => {
+    if (!loaded.current || stash.current) return;
+    writeDraft(draftKey, { kept });
+    void writeDraftFiles(draftKey, files.map((f) => f.file));
+  }, [files, kept]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Правка кончилась: черновик нового сообщения — обратно в поле (`withCurrent` — к тому, что уже набрали). */
+  const unstash = async (withCurrent: boolean) => {
+    const held = stash.current;
+    if (!held) return;
+    stash.current = null;
+    const cur = withCurrent ? (await fieldText()).trim() : '';
+    setValue(cur && held.text.trim() ? `${held.text}\n${cur}` : cur || held.text);
+    setFiles((prev) => [...held.files, ...prev]);
+    setKept((prev) => [...held.kept, ...prev]);
+  };
+
   // Правка последнего сообщения или возврат неотправленного: текст и вложения — в поле, фокус туда.
   useEffect(() => {
     if (!draft) return;
     onDraftTaken?.();
-    setValue(draft.text);
-    setKept(draft.attachments);
-    setEditing(draft.replace ?? null);
-    focusField();
+    const apply = () => {
+      setValue(draft.text);
+      setKept(draft.attachments);
+      setEditing(draft.replace ?? null);
+      focusField();
+    };
+    if (draft.replace === undefined || stash.current) {
+      apply();
+      return;
+    }
+    // Правка прежнего сообщения: черновик нового (текст и вложения) — в сторону, вернётся после правки.
+    const held = { text: '', files: filesRef.current, kept: keptRef.current };
+    stash.current = held;
+    setFiles([]);
+    void fieldText().then((text) => {
+      held.text = text;
+      if (loaded.current) writeDraft(draftKey, { text, kept: held.kept });
+      apply();
+    });
   }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** Отменить правку: поле пустое, прежнее сообщение остаётся как было. */
+  /** Отменить правку: прежнее сообщение остаётся как было, в поле — черновик нового. */
   const cancelEdit = () => {
     setValue('');
     setKept([]);
     setEditing(null);
+    void unstash(false);
   };
   /** Стрелка вверх / Escape в поле; true — обработано здесь. */
   const fieldKey = (key: 'Escape' | 'ArrowUp'): boolean => {
@@ -259,8 +352,10 @@ export const Composer = memo(function Composer({
     }
     setWarnImages(false);
     const value = (given ?? (field ? await field.take() : (area.current?.value ?? ''))).trim();
-    if (field) setHasText(false);
-    else setValue('');
+    if (field) {
+      setHasText(false);
+      saveSoon();
+    } else setValue('');
     setFiles([]);
     setKept([]);
     setEditing(null);
@@ -275,13 +370,14 @@ export const Composer = memo(function Composer({
         setEditing((prev) => prev ?? replace ?? null);
       } else {
         for (const f of sending) if (f.preview) URL.revokeObjectURL(f.preview);
+        if (replace !== undefined) void unstash(true);
       }
     });
   };
 
   // События нативного поля — через ref: обработчик видит текущие файлы, флаги и колбэки.
-  const nativeEvents = useRef({ submit, addFiles, onError, fieldKey });
-  nativeEvents.current = { submit, addFiles, onError, fieldKey };
+  const nativeEvents = useRef({ submit, addFiles, onError, fieldKey, saveSoon });
+  nativeEvents.current = { submit, addFiles, onError, fieldKey, saveSoon };
   useEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -306,6 +402,7 @@ export const Composer = memo(function Composer({
           .catch((e: unknown) => fail(`Не приложить: ${e instanceof Error ? e.message : String(e)}`));
       },
       key: (key) => nativeEvents.current.fieldKey(key),
+      change: () => nativeEvents.current.saveSoon(),
     }).then((f) => {
       if (!f) return;
       if (dead) {
@@ -318,13 +415,27 @@ export const Composer = memo(function Composer({
       el.value = '';
       el.style.height = '';
       setNativeOn(true);
+      // Курсор уже ставили в поле страницы (открытие чата) — теперь он в нативном поле.
+      if (document.activeElement === el) f.focus();
     });
+    // Уход из чата и закрытие страницы: последний текст — в черновик сразу, не дожидаясь паузы.
+    const flush = () => {
+      if (!native.current) persistText(el.value);
+    };
+    window.addEventListener('pagehide', flush);
     return () => {
       dead = true;
-      native.current?.close();
+      window.removeEventListener('pagehide', flush);
+      const f = native.current;
       native.current = null;
+      if (!f) return persistText(el.value);
+      const last = f.close().then(persistText);
+      flushing.set(draftKey, last);
+      void last.finally(() => {
+        if (flushing.get(draftKey) === last) flushing.delete(draftKey);
+      });
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     native.current?.setFlags(disabled, files.length > 0);
   }, [nativeOn, disabled, files.length]);
@@ -490,6 +601,7 @@ export const Composer = memo(function Composer({
             const filled = e.target.value.trim().length > 0;
             if (filled !== hasText) setHasText(filled);
             scheduleFit();
+            saveSoon();
           }}
           onPaste={(e) => handlePaste(e, addFiles, onError)}
           onKeyDown={(e) => {

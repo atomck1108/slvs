@@ -17,11 +17,14 @@ pub mod ext;
 #[cfg(not(slvs_private))]
 pub mod ext;
 pub mod autonomy;
+pub mod cgroup;
 pub mod classifier;
 pub mod command;
 pub mod digest;
 pub mod cliproxy;
 pub mod history;
+#[cfg(windows)]
+pub mod job;
 pub mod injected;
 pub mod host;
 pub mod manager;
@@ -48,6 +51,7 @@ pub mod types;
 pub mod uploads;
 pub mod usage;
 pub mod util;
+pub mod watchdog;
 
 pub use host::ClaudeHost;
 pub use manager::{default_data_dir, find_claude, CreateSession, ManagerConfig, SessionManager, IDLE_CLOSE_AFTER};

@@ -106,6 +106,7 @@ pub(super) async fn independent_review(desk: &Arc<Desk>, ctx: &ProjectCtx, t: &T
         non_claude_disallowed_tools: vec![],
         env: vec![("CLAUDE_CODE_MAX_OUTPUT_TOKENS".into(), out_cap.to_string())],
         settings: None,
+        limits: None,
     };
     let backend = desk.claude();
     let st = match backend

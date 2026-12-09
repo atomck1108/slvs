@@ -308,3 +308,30 @@ fn tracker_end_to_end() {
     let e = tr.get("p").remove("t1").unwrap().self_estimate.unwrap();
     assert_eq!((e.percent, e.note.as_deref(), e.stale), (55, Some("один пункт, осталось два"), false));
 }
+
+/// Решение о простое: долгая команда (≥ 10 мин без новых строк) — работа, даже если из параллельных
+/// вызовов один уже вернулся; тишина без идущего инструмента — простой.
+#[test]
+fn long_tool_is_not_idle() {
+    let n = now();
+    let label = |st: &TranscriptState| {
+        let view = AgentView { last: st.last.clone(), last_at: st.last_at, ..Default::default() };
+        let p = compute(&snap("running"), &view, n);
+        (p.activity, p.activity_label)
+    };
+    let mut st = TranscriptState::default();
+    st.feed_line(&assistant_tool("2026-11-11T09:47:00Z", "t1", "Bash", json!({"command": "cargo test --workspace"})));
+    st.feed_line(&assistant_tool("2026-11-11T09:47:00Z", "t2", "Read", json!({"file_path": "a.rs"})));
+    st.feed_line(&tool_result("2026-11-11T09:47:01Z", "t2", "…", None));
+    assert_eq!(label(&st), ("tool".into(), "выполняет Bash · 12 мин".into()));
+    // Команда вернулась, модель молчит 12 мин — настоящий простой.
+    st.feed_line(&tool_result("2026-11-11T09:48:00Z", "t1", "ok", None));
+    assert_eq!(label(&st), ("idle".into(), "простаивает 12 мин".into()));
+    // Запись «выполняется» старше 30 мин — от прерванного хода, это снова простой.
+    let mut old = TranscriptState::default();
+    old.feed_line(&assistant_tool("2026-11-11T09:20:00Z", "t3", "Bash", json!({"command": "sleep 1"})));
+    assert_eq!(label(&old).0, "idle");
+    // Конец ответа снимает висящие вызовы.
+    old.feed_line(&assistant_text("2026-11-11T09:59:00Z", "Готово.", "end_turn"));
+    assert_eq!(old.last, Some(LastTurn::Waiting));
+}

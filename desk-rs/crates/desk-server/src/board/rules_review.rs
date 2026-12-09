@@ -319,7 +319,7 @@ pub fn curator_tools() -> Vec<Value> {
     let s = |d: &str| json!({ "type": "string", "description": d });
     vec![json!({
         "name": TOOL,
-        "description": "Repository rules after reading its rule files (on the note «[доска] правила репозитория … изменились»): rules — commit, branch, PR/MR format; skills — when agents should apply which skill. Writes the curator layer: what the owner set by hand still wins. Only repo — «reviewed, nothing to change».",
+        "description": "Record repository rules after reading its rule files (note «правила репозитория … изменились»): commit/branch/PR format and when agents apply which skill. The owner's manual settings win; repo alone = nothing to change.",
         "inputSchema": { "type": "object", "required": ["repo"], "properties": {
             "repo": s("project repository name"),
             "rules": { "type": "object", "description": "fields (all optional): commitPattern (regex of the first line), commitExample, commitStyle (conventional | issue | issue-bracket | jira), commitTypes [], language (ru | en), subjectMax, trailers [], mergeTemplate, syncTemplate, branchTemplate, prTitleTemplate, prBodyTemplate (placeholders {task.title} {task.id} {task.number} {redmine} {type} {slug} {base}), notes [] — short rules for the agent" },

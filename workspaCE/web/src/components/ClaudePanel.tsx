@@ -28,6 +28,7 @@ import { ChatLog, NO_ITEMS, lastOwnMessage } from './claude-panel/ChatLog.tsx';
 import type { UserAction } from './ChatItems.tsx';
 import { EmptyState } from './claude-panel/EmptyState.tsx';
 import { Composer, type ComposerDraft } from './claude-panel/Composer.tsx';
+import { draftId } from '../chatDrafts.ts';
 
 export interface ClaudeRequest {
   projectId: string;
@@ -115,6 +116,7 @@ function ClaudePanelView({
     sessionsTick,
   );
   const contextKey = `${projectId}:${taskKey ?? ''}`;
+  const draftKey = draftId(projectId, taskKey);
   const sel = useChoice(contextKey);
   const { selected, setSelected } = sel;
   const [mode, setMode] = useLocalStorage<PermissionModeName | ''>('desk.claudeMode', '');
@@ -497,6 +499,8 @@ function ClaudePanelView({
       />
       <Composer
         key={selected ?? 'new'}
+        projectId={projectId}
+        draftKey={draftKey}
         hasTask={taskKey !== null}
         actions={selected ? actions : NO_ACTIONS}
         running={status === 'running'}

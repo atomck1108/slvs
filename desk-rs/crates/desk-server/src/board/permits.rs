@@ -1,16 +1,19 @@
-//! Разрешения агентов доски у проектов с автопутём: куратор решает первым.
+//! Разрешения агентов доски у проектов с автопутём: решает куратор.
 //!
-//! Запрос разрешения агента задачи, который правила «в рамках проекта» (`desk_claude::autonomy`)
-//! не пропустили сами, но который не опасен, уходит не владельцу, а куратору — заметкой «[доска]» с id запроса и вызовом целиком. Куратор отвечает инструментом
-//! `answer_permission` (allow / deny / escalate). Опасное (`ApprovalRequest::dangerous`), вопросы
-//! (`AskUserQuestion`), план (`ExitPlanMode`), запросы самого куратора и у проектов с git `ask` публикация
-//! (`git push`, `gh pr create/merge`, `glab mr create/merge`) идут владельцу. Проекты различаются только настройками (`git`),
-//! особых правил по имени проекта нет. Куратор не ответил за `board.curatorPermitMinutes`
-//! (по умолчанию 10) — запрос уходит владельцу («Ждут решения», уведомления ПК и телефона).
+//! Любой запрос разрешения агента задачи, который правила «в рамках проекта» (`desk_claude::autonomy`)
+//! не пропустили сами, уходит куратору — заметкой «[доска]» с id запроса и вызовом целиком: обычный,
+//! опасный (`ApprovalRequest::dangerous`, помечен «ОПАСНО», allow — только с причиной), вопрос агента
+//! (`AskUserQuestion`: allow с `answers`) и план (`ExitPlanMode`). Куратор отвечает инструментом
+//! `answer_permission` (allow / deny / escalate). Владельцу напрямую идут только запросы без задачи
+//! (сам куратор, чаты) и у проектов с git `ask` публикация (`git push`, `gh pr create/merge`,
+//! `glab mr create/merge`). Проекты различаются только настройками (`git`), особых правил по имени
+//! проекта нет. Куратор не ответил за `board.curatorPermitMinutes` (по умолчанию 10) — запрос уходит
+//! владельцу («Ждут решения», уведомления ПК и телефона).
 //!
 //! Пока запрос у куратора, карточка в чате задачи остаётся: владелец может ответить сам, тогда
 //! запрос снимается с куратора ([`forget`]).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -61,9 +64,6 @@ pub fn route(config: &BoardConfig, ctx: Option<&ProjectCtx>, req: &ApprovalReque
     if !ctx.is_some_and(|c| enabled(config, c)) {
         return Route::Owner;
     }
-    if req.dangerous || matches!(req.tool_name.as_str(), "AskUserQuestion" | "ExitPlanMode") {
-        return Route::Owner;
-    }
     if ctx.is_some_and(|c| c.git != GitPolicy::Merge) && publishes(req) {
         return Route::Owner;
     }
@@ -98,12 +98,7 @@ pub async fn on_new(desk: &Arc<Desk>, request: ApprovalRequest, project_name: St
             }
             let (pid, id) = (request.project_id.clone(), request.request_id.clone());
             let minutes = desk.config().board.permit_timeout.as_secs_f64() / 60.0;
-            let note = format!(
-                "агент просит разрешение (запрос {id}): {tool}: {detail}\nРеши сам: answer_permission(task_id: \"{task}\", request_id: \"{id}\", decision: allow | deny | escalate, reason). \
-Опасное (sudo, удаление вне проекта, force-push…) сюда не приходит — его решает владелец. Не ответишь за {minutes:.0} мин — запрос уйдёт владельцу.",
-                tool = request.tool_name,
-                detail = request.detail,
-            );
+            let note = curator_permit_note(&request, &task, minutes);
             let what = request.what.clone();
             desk.board.permits.lock().unwrap().insert(
                 id.clone(),
@@ -124,6 +119,29 @@ pub async fn on_new(desk: &Arc<Desk>, request: ApprovalRequest, project_name: St
         }
     }
 }
+
+/// Заметка куратору о запросе: опасное помечено, у вопроса и плана — как ответить.
+pub fn curator_permit_note(req: &ApprovalRequest, task: &str, minutes: f64) -> String {
+    let (id, tool) = (&req.request_id, &req.tool_name);
+    let detail = super::store::clip(&req.detail, 3000);
+    let call = format!("answer_permission(task_id: \"{task}\", request_id: \"{id}\", decision: allow | deny | escalate, reason)");
+    let how = match tool.as_str() {
+        "AskUserQuestion" => format!("Агент спрашивает. Ответь сам: {call} с answers: {{\"<текст вопроса>\": \"<выбранный вариант или свой ответ>\"}} на каждый вопрос; escalate — если решать должен владелец."),
+        "ExitPlanMode" => format!("Агент просит одобрить план. Реши сам: {call}; deny с причиной — что поправить."),
+        _ if req.dangerous => format!("Реши сам: {call}. allow опасного — только с причиной в reason; сомневаешься — escalate."),
+        _ => format!("Реши сам: {call}."),
+    };
+    let danger = if req.dangerous {
+        let why = req.reason.as_deref().map(str::trim).filter(|r| !r.is_empty()).unwrap_or(DANGER_KINDS);
+        format!("ОПАСНО: {why}\n")
+    } else {
+        String::new()
+    };
+    format!("{danger}агент просит разрешение (запрос {id}): {tool}: {detail}\n{how} Не ответишь за {minutes:.0} мин — запрос уйдёт владельцу.")
+}
+
+/// Что панель считает опасным — когда CLI не назвал причину.
+const DANGER_KINDS: &str = "панель считает вызов опасным (sudo, удаление вне проекта и /tmp, переписывание истории git, ключи и настройки панели, системные пути)";
 
 /// Карточка больше не ждёт (ответил владелец в чате, CLI отозвал запрос, сессия закрылась).
 pub fn forget(desk: &Desk, request_id: &str) {
@@ -148,14 +166,26 @@ async fn escalate(desk: &Arc<Desk>, mut p: Pending, why: &str) {
 }
 
 /// `answer_permission` куратора.
-pub async fn answer(desk: &Arc<Desk>, pid: &str, task: &str, request_id: &str, decision: &str, reason: &str) -> anyhow::Result<Value> {
+/// `answers` — ответы на вопросы агента (`AskUserQuestion`): текст вопроса → ответ.
+pub async fn answer(desk: &Arc<Desk>, pid: &str, task: &str, request_id: &str, decision: &str, reason: &str, answers: Option<BTreeMap<String, String>>) -> anyhow::Result<Value> {
     if !matches!(decision, "allow" | "deny" | "escalate") {
         bail!("decision: allow, deny или escalate");
     }
+    let reason = reason.trim();
+    let answers = answers.filter(|a| !a.is_empty());
     let p = {
         let mut m = desk.board.permits.lock().unwrap();
         match m.get(request_id) {
-            Some(p) if p.project == pid && p.task == task => m.remove(request_id).expect("есть"),
+            Some(p) if p.project == pid && p.task == task => {
+                // Проверки до снятия: запрос остаётся ждать правильного ответа.
+                if decision == "allow" && p.request.dangerous && reason.is_empty() {
+                    bail!("Запрос {request_id} опасный: allow только с причиной в reason (или escalate владельцу)");
+                }
+                if decision == "allow" && p.request.tool_name == "AskUserQuestion" && answers.is_none() {
+                    bail!("Запрос {request_id} — вопрос агента: allow с answers {{\"<текст вопроса>\": \"<ответ>\"}}");
+                }
+                m.remove(request_id).expect("есть")
+            }
             Some(p) if p.project == pid => bail!("Запрос {request_id} — от задачи {}, а не {task}", p.task),
             _ => {
                 let open: Vec<String> = m.values().filter(|p| p.project == pid).map(|p| format!("{} (задача {})", p.request.request_id, p.task)).collect();
@@ -163,14 +193,13 @@ pub async fn answer(desk: &Arc<Desk>, pid: &str, task: &str, request_id: &str, d
             }
         }
     };
-    let reason = reason.trim();
     if decision == "escalate" {
         let why = if reason.is_empty() { "куратор отдал владельцу".to_string() } else { format!("куратор отдал владельцу: {reason}") };
         escalate(desk, p, &why).await;
         return Ok(json!({ "ok": true, "decision": "escalate", "note": "Запрос у владельца." }));
     }
     let answer = if decision == "allow" {
-        PermissionAnswer::Allow { remember: None, answers: None, mode: None }
+        PermissionAnswer::Allow { remember: None, answers: if p.request.tool_name == "AskUserQuestion" { answers } else { None }, mode: None }
     } else {
         PermissionAnswer::Deny { message: Some(if reason.is_empty() { "Куратор отклонил это действие.".into() } else { format!("Куратор отклонил: {reason}") }) }
     };

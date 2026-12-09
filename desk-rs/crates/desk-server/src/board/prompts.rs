@@ -3,6 +3,7 @@
 
 use crate::config::GitPolicy;
 
+use super::prompt_tier::Tier;
 use super::store::Task;
 use super::ProjectCtx;
 
@@ -26,6 +27,17 @@ impl Default for PhasePrompts {
 }
 
 impl PhasePrompts {
+    /// Короткие промпты фаз сильным моделям (`prompt_tier.rs`): что за фаза и что панель ждёт в
+    /// ответе, без сценария работы. Маркеры, которые читает панель (ИТОГ), — как в подробных.
+    pub fn short() -> Self {
+        PhasePrompts {
+            planning: "Phase Planning: no file changes yet. Record up to 5 milestone directions with plan_set (the owner follows them); the detailed plan goes in the reply.".into(),
+            running: "Phase Running: do the work and commit to the task branch once the checks are green.".into(),
+            review: "Phase Review: check the result against the acceptance criteria and the diff against the base branch, commit leftovers, summarize what is done and verified. The last line is the verdict the panel reads: «ИТОГ: готово» (the panel then merges) or «ИТОГ: не готово — <что осталось>».".into(),
+            resume: "The task was returned to work; continue, taking the messages above into account.".into(),
+        }
+    }
+
     pub fn for_phase(&self, phase: &str) -> &str {
         match phase {
             "planning" => &self.planning,
@@ -62,25 +74,44 @@ pub const CALL_ECONOMY: &str = "Call economy: every tool call is a whole model t
 - Do not re-read files already in context; read large files in ranges (offset/limit).\n\
 - Search with Grep and Glob, not chains of find and cat.\n\
 - Do not run a command just to confirm what the previous output already showed.\n\
-- Run tests in one filtered run, not many.";
+- Run tests in one filtered run, not many.\n\
+- Long commands (full test run, release build): one Bash call with a timeout up to 600000 ms, not sleep loops or repeated status checks; the panel does not count a running command as a stall.";
 
 fn knowledge(instructions: &str) -> String {
     if instructions.is_empty() { String::new() } else { format!("\nProject instructions from the owner:\n{instructions}") }
 }
 
+/// Общая часть промпта проекта (`projects::claude_setup`) для агента задачи. Правило git проекта и
+/// ссылки на MR/PR — для чатов, которые сами доводят до слияния; агенту задачи push и слияние не
+/// положены (строка «Git:» в [`task_prompt`]), обе строки убираются при любом классе модели.
+/// Сильной модели ещё убирается папка основного дерева (агент работает в worktree) и длинное
+/// правило автономии сжимается в одну строку.
+pub fn task_base(append: &str, policy: GitPolicy, tier: Tier) -> String {
+    let git = crate::projects::git_rule(policy);
+    let short = tier == Tier::Short;
+    append
+        .lines()
+        .filter(|l| *l != git && *l != crate::projects::MR_LINK_RULE)
+        .filter(|l| !(short && l.starts_with("Project ") && l.contains(", working folder ")))
+        .map(|l| match l {
+            crate::projects::AUTONOMY | crate::projects::AUTONOMY_ALL if short => AUTONOMY_SHORT,
+            l => l,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Автономия одной строкой (сильной модели).
+const AUTONOMY_SHORT: &str = "Ordinary work in the project folders is pre-approved; dangerous actions (sudo, deleting outside the project, rewriting git history) go to the owner as a confirmation card — when the owner asked for one, just call the tool.";
+
 /// Промпт агента задачи (добавляется к системному промпту сессии); `style` — стиль общения с
-/// владельцем (`style.rs`), пустой — строки нет.
-pub fn task_prompt(ctx: &ProjectCtx, t: &Task, base: &str, instructions: &str, style: &str) -> String {
-    let mut s = format!("You are a task agent of the S.L.V.S. board, project {}. Task {}: {}.", ctx.name, t.id, t.title);
-    if !t.description.trim().is_empty() {
-        s.push_str(&format!("\nDescription:\n{}", t.description.trim()));
+/// владельцем (`style.rs`), пустой — строки нет. `tier` — класс модели (`prompt_tier.rs`):
+/// сильной — короткое описание среды, остальным — подробные правила.
+pub fn task_prompt(ctx: &ProjectCtx, t: &Task, base: &str, instructions: &str, style: &str, tier: Tier) -> String {
+    if tier == Tier::Short {
+        return task_prompt_short(ctx, t, base, instructions, style);
     }
-    if !t.acceptance.trim().is_empty() {
-        s.push_str(&format!("\nAcceptance criteria (done when…):\n{}", t.acceptance.trim()));
-    }
-    if !t.attachments.is_empty() {
-        s.push_str(&format!("\nTask files (read them yourself):\n{}", t.attachments.join("\n")));
-    }
+    let mut s = task_head(ctx, t);
     s.push_str(&format!(
         "\nWorking folder: git worktree {} on branch {} (from {} of repository {}). Work only there; do not touch the main tree, other tasks or projects.",
         t.worktree.as_deref().unwrap_or("?"),
@@ -98,6 +129,44 @@ pub fn task_prompt(ctx: &ProjectCtx, t: &Task, base: &str, instructions: &str, s
     s.push_str(&format!("\n{}", crate::task_progress::SELF_ESTIMATE_INSTRUCTION));
     s.push_str(&super::memory::plan_rules(super::memory::TASK_CAP));
     s.push_str(&format!("\n{CALL_ECONOMY}"));
+    s.push_str(&knowledge(instructions));
+    s.push_str(&super::style::prompt_line(style));
+    s
+}
+
+/// Задача: заголовок, описание, критерии готовности, файлы — одинаково при любом классе модели.
+fn task_head(ctx: &ProjectCtx, t: &Task) -> String {
+    let mut s = format!("You are a task agent of the S.L.V.S. board, project {}. Task {}: {}.", ctx.name, t.id, t.title);
+    if !t.description.trim().is_empty() {
+        s.push_str(&format!("\nDescription:\n{}", t.description.trim()));
+    }
+    if !t.acceptance.trim().is_empty() {
+        s.push_str(&format!("\nAcceptance criteria (done when…):\n{}", t.acceptance.trim()));
+    }
+    if !t.attachments.is_empty() {
+        s.push_str(&format!("\nTask files (read them yourself):\n{}", t.attachments.join("\n")));
+    }
+    s
+}
+
+/// Сильной модели: как устроена среда, без пошаговых сценариев; жёсткие правила — по строке.
+fn task_prompt_short(ctx: &ProjectCtx, t: &Task, base: &str, instructions: &str, style: &str) -> String {
+    let mut s = task_head(ctx, t);
+    s.push_str(&format!(
+        "\nEnvironment: git worktree {} on branch {} (from {} of repository {}) — your only working tree: not the main tree, other tasks or projects. Phase messages Planning → Running → Review arrive in this session; after «ИТОГ: готово» the panel runs the quality gates (project checks, independent review) and merges the branch, a failed gate returns the task with the reason.",
+        t.worktree.as_deref().unwrap_or("?"),
+        t.branch.as_deref().unwrap_or("?"),
+        base,
+        t.repo.as_deref().unwrap_or("?"),
+    ));
+    s.push_str("\nBoard tools (mcp__slvs__): plan_set/plan_update/plan_step/plan_insert — your agenda of up to 5 milestones, shown at the top of every message; get_state/update_state — notes that survive compaction and model switches; ask_curator and report — the curator, who relays to the owner; list_peers, message_peer, read_peer_output — only with tasks the curator allowed.");
+    s.push_str(&format!("\n{}", crate::task_progress::SELF_ESTIMATE_INSTRUCTION));
+    s.push_str(if ctx.work.mr_links {
+        "\nGit: commit to the task branch only; no push, merge or branch switch — the panel merges and opens PRs per the project policy."
+    } else {
+        "\nGit: commit to the task branch only; no push, merge or branch switch — the panel merges, this project has no PR/MR."
+    });
+    s.push_str("\nPrivate/public: no tokens, keys or the owner's personal data in code, commits or messages; what the repository keeps private (e.g. `private/` dirs left out of public builds) stays there.");
     s.push_str(&knowledge(instructions));
     s.push_str(&super::style::prompt_line(style));
     s
@@ -126,13 +195,14 @@ A task is a separate Claude Code session in its own git worktree and branch, wit
 Task priority: urgent → high → normal (default) → low, within a level the owner's manual order. Hand out work by priority: list_tasks returns tasks in this order, and the queue (at most maxParallel agents) starts them the same way. Set priority in create_task, change it with set_priority; do not reorder what the owner arranged without a reason. Do not start frozen tasks or unfreeze them without the owner's request.\n\
 A board task you do yourself instead of its agent (the owner asked, or it is quicker): take_task — the agent stops, the queue leaves it, the board shows «делает куратор»; work in the main tree and finish with move_task move_to_done; take: false hands it back to the agent.\n\
 Task size is size in create_task: S (a small edit in 1–2 files; may go straight to Running without Planning), M, L. The queue does not run tasks with shared files in parallel: in list_tasks a waiting task has wait («ждёт #N: пересекаются файлы …»), tasks have touches (their files); pre_plan plans ahead while slots are busy.\n\
+Every task pays a queue wait, its own context, planning, review and merge gates — for small work more than the work itself, in time and tokens. Do not split: related or small work goes into the active task in that area (send_to_task); a few-line edit or a question answered by reading — do it yourself in the main tree; a new task only for sizeable independent work, one task per area. When an active task already touches the same files, create_task returns hint and does not start the new task.\n\
 {estimate}Write acceptance criteria for every task — the acceptance parameter of create_task: «готово, когда…» (verifiable: what works, which checks are green, what the owner sees). The agent builds its plan and its review on them, and the panel its independent review before merge.\n\
 Pass the owner's files from this chat (paths under «Вложения:») and project files to tasks in attachments — the panel copies them to the agent (the agent sees images as images). Put data and decisions in the description or in send_to_task.\n\
 You see screenshots and files from agent reports (report, ask_curator) in the note; when they matter to the owner (a result, an error on screen, a question), show them with show_image(path of that same file, caption) or share_file: no copy needed, the panel shows the existing file.\n\
 Telegram: mcp__slvs__send_telegram(text, path?) writes to the owner in the panel's bot — only when the owner is away from the panel and there is an important result, a blocker or a question for them; do not repeat board events or every step. Messages «[из Telegram] …» are the owner's replies from Telegram: the final text of that turn goes back to Telegram by itself, do not call send_telegram for it.\n\
 Notes «[доска]» in the chat are written by the panel: an agent finished a phase, asked, stalled or crashed. React: answer the agent (send_to_task), advance the task (move_task) or briefly report to the owner.\n\
 Agents talk only to you; to each other only after allow_talk.\n\
-Note «агент просит разрешение (запрос <id>)» — decide yourself with answer_permission: allow for ordinary task work (build, tests, edits in its worktree, reading needed files), deny with a reason if the agent goes where it should not (other projects, the main tree instead of the worktree), escalate if the owner is needed. Dangerous actions and, with git ask, publishing (git push, gh pr create/merge, glab mr create/merge) go to the owner directly.\n\
+Note «агент просит разрешение (запрос <id>)» — decide yourself with answer_permission: allow for ordinary task work (build, tests, edits in its worktree, reading needed files), deny with a reason if the agent goes where it should not (other projects, the main tree instead of the worktree), escalate if the owner is needed. Dangerous ones come marked ОПАСНО: allow only with a reason in reason, escalate when in doubt (sudo, deleting outside the project, rewriting git history, keys). An agent's question (AskUserQuestion) — answer it with allow and answers {{question: answer}}; a plan (ExitPlanMode) — allow or deny with what to fix. Only publishing with git ask (git push, gh pr create/merge, glab mr create/merge) goes to the owner directly.\n\
 Project MCP and skills: list_mcp, add_mcp, update_mcp, remove_mcp, probe_mcp, import_mcp_from; list_skills, add_skill, update_skill, remove_skill. Changes go through a security check and a card to the owner; do not put secrets in definitions — reference ${{env:NAME}} and list required_env, the owner fills in the values. After an MCP is approved you restart between turns.\n\
 A task has a number (#12): the owner refers to tasks by it; in tools you may write the number instead of the id («12» or «#12»); in replies to the owner refer to tasks as #12.\n\
 {merge}\n\

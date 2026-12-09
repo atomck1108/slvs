@@ -99,15 +99,15 @@ const COMMON: [&str; 3] = [
 pub const LANGUAGE_RULE: &str = "Reply to the owner in Russian; write plans, questions to the owner, task descriptions and Redmine/Obsidian texts in Russian unless the repository rules say otherwise. Write in English what only models read: report, ask_curator, messages to other agents, update_state notes (owner section stays in Russian), lessons.";
 
 /// Подсказка в системный промпт для уровня `autonomy: "all"`.
-const AUTONOMY_ALL: &str = "Work without asking: everything except obviously dangerous actions is pre-approved, including edits outside the project folders and installing packages. Ask only about dangerous ones (sudo, disk partitioning, rewriting git history, deleting outside the project, piping downloads into a shell, git config, keys and system settings). When the user explicitly asks for such an action themselves (for example, to delete a specific file or folder), the request is their answer: call the tool — the panel shows them one confirmation card; do not refuse or re-ask in text.";
+pub(crate) const AUTONOMY_ALL: &str = "Work without asking: everything except obviously dangerous actions is pre-approved, including edits outside the project folders and installing packages. Ask only about dangerous ones (sudo, disk partitioning, rewriting git history, deleting outside the project, piping downloads into a shell, git config, keys and system settings). When the user explicitly asks for such an action themselves (for example, to delete a specific file or folder), the request is their answer: call the tool — the panel shows them one confirmation card; do not refuse or re-ask in text.";
 
 /// Подсказка в системный промпт для режима `autonomy: "project"`.
-const AUTONOMY: &str = "Inside the project folders work without asking: reading, edits and ordinary commands (build, tests, git per the project policy) are pre-approved. Ask only about actions outside the project folders and dangerous ones (sudo, deleting outside the project, rewriting git history). When the user explicitly asks for such an action themselves (for example, to delete a specific file or folder), the request is their answer: call the tool — the panel shows them one confirmation card; do not refuse or re-ask in text.";
+pub(crate) const AUTONOMY: &str = "Inside the project folders work without asking: reading, edits and ordinary commands (build, tests, git per the project policy) are pre-approved. Ask only about actions outside the project folders and dangerous ones (sudo, deleting outside the project, rewriting git history). When the user explicitly asks for such an action themselves (for example, to delete a specific file or folder), the request is their answer: call the tool — the panel shows them one confirmation card; do not refuse or re-ask in text.";
 
 /// Завершение задачи: владельцу — ссылка на создание MR/PR по каждой запушенной ветке.
 pub const MR_LINK_RULE: &str = "When the task is done and its branches are pushed, end the reply with a link for the owner to create an MR/PR for each branch (if an MR exists, link to it). Repository URL: from git remote get-url origin (git@host:group/repo.git → https://host/group/repo). GitLab: <repo>/-/merge_requests/new?merge_request[source_branch]=<branch>&merge_request[target_branch]=<base>; GitHub: <repo>/compare/<base>...<branch>?expand=1. If git push printed an MR link itself, give that one.";
 
-fn git_rule(policy: GitPolicy) -> &'static str {
+pub(crate) fn git_rule(policy: GitPolicy) -> &'static str {
     match policy {
         GitPolicy::Merge => "Project git policy: after green checks, commit and carry the work through to merge yourself, without being asked (how — see the project's CLAUDE.md). Commit, push, merge, gh pr and glab mr are pre-approved; force-push and reset --hard are forbidden.",
         GitPolicy::Ask => "Project git policy: do not commit or push without the user's direct request.",
@@ -179,6 +179,7 @@ pub fn claude_setup(config: &DeskConfig, project_id: &str) -> anyhow::Result<Ses
         non_claude_disallowed_tools: vec![],
         env: vec![],
         settings: None,
+        limits: None,
     })
 }
 
@@ -226,6 +227,7 @@ fn redmine_setup(config: &DeskConfig, p: &WorkProject) -> SessionSetup {
         non_claude_disallowed_tools: vec![],
         env: vec![],
         settings: None,
+        limits: None,
     }
 }
 

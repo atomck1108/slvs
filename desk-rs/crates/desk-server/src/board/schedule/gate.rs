@@ -60,6 +60,25 @@ pub fn gate(cfg: &SchedConfig, b: &BoardFile, t: &Task, phase: &str, default_rep
     Gate::Hold(format!("ждёт {nums}: пересекаются файлы {}", items.join(", ")))
 }
 
+/// Активные задачи (Planning, Running, Review; не заморожены, не под куратором), чьи пути
+/// пересекаются с путями `t`: номер и общие файлы. Для подсказки куратору при заведении задачи —
+/// добавить работу в идущую задачу, а не заводить вторую, которая будет ждать первую.
+pub fn related_active(b: &BoardFile, t: &Task, default_repo: Option<&str>, files: &HashMap<String, Arc<Vec<String>>>, strict: Strictness) -> Vec<(u64, Vec<String>)> {
+    let mine = estimate(t);
+    if mine.is_empty() {
+        return vec![];
+    }
+    let repo_files: &[String] = t.repo.as_deref().or(default_repo).and_then(|r| files.get(r)).map_or(&[], |v| v.as_slice());
+    b.tasks
+        .iter()
+        .filter(|h| h.id != t.id && matches!(h.status.as_str(), "planning" | "running" | "review") && !h.frozen && !h.curator && same_repo(h, t, default_repo))
+        .filter_map(|h| {
+            let common = overlap(&mine, &estimate(h), repo_files, strict);
+            (!common.is_empty()).then_some((h.number, common))
+        })
+        .collect()
+}
+
 /// Задачи, у которых идёт ход в обычных местах (без предпланирования): это и есть `maxParallel`.
 pub fn running_used(b: &BoardFile) -> usize {
     b.tasks.iter().filter(|t| t.phase_status.as_deref() == Some("working") && !t.sched.preplan).count()

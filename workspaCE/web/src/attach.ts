@@ -127,10 +127,20 @@ export type DropKind = { kind: 'files'; files: File[] } | { kind: 'paths'; paths
 export function classifyDrop(data: { files?: ArrayLike<File>; types: readonly string[]; getData(type: string): string }): DropKind {
   const files = Array.from(data.files ?? []);
   if (files.length) return { kind: 'files', files };
-  for (const t of ['text/uri-list', 'application/x-kde4-urilist']) {
-    if (!data.types.includes(t)) continue;
+  const uriTypes = ['text/uri-list', 'application/x-kde4-urilist'].filter((t) => data.types.includes(t));
+  for (const t of uriTypes) {
     const paths = parseUriList(data.getData(t));
     if (paths.length) return { kind: 'paths', paths };
+  }
+  // WebKitGTK 2.54: файл из другого окна приходит без files и с пустым text/uri-list — ссылка file://
+  // есть только в text/html (`<a>file:///…</a>`, без href). Берём её оттуда, но только у броска ссылок.
+  if (uriTypes.length) {
+    for (const t of ['text/html', 'text/plain']) {
+      if (!data.types.includes(t)) continue;
+      const uris = data.getData(t).replace(/&amp;/g, '&').match(/file:\/\/[^\s"'<>]+/g);
+      const paths = uris ? parseUriList([...new Set(uris)].join('\n')) : [];
+      if (paths.length) return { kind: 'paths', paths };
+    }
   }
   return { kind: 'none' };
 }

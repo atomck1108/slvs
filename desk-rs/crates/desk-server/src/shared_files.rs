@@ -36,19 +36,19 @@ pub const PROMPT_LINE: &str = "To show the owner a screenshot or image use mcp__
 
 pub fn tools() -> Vec<Value> {
     let props = json!({
-        "path": { "type": "string", "description": "absolute file path (project folder, worktree, attachments, /tmp)" },
-        "caption": { "type": "string", "description": "caption for the owner (optional)" }
+        "path": { "type": "string", "description": "absolute path: project, worktree, attachments or /tmp" },
+        "caption": { "type": "string", "description": "caption for the owner" }
     });
     let mb = crate::uploads::MAX_FILE / 1024 / 1024;
     vec![
         json!({
             "name": "show_image",
-            "description": format!("Show the owner an image in the panel chat (screenshot, chart): png, jpg, webp, gif up to {mb} MB. The owner sees it at once with the caption; the model does not receive it again."),
+            "description": format!("Show the owner an image in the panel chat: png, jpg, webp, gif up to {mb} MB."),
             "inputSchema": { "type": "object", "properties": props, "required": ["path"] }
         }),
         json!({
             "name": "share_file",
-            "description": format!("Hand the owner a file in the panel chat (a download link): log, archive, SVG, report — up to {mb} MB."),
+            "description": format!("Hand the owner a file (download link in the panel chat), up to {mb} MB."),
             "inputSchema": { "type": "object", "properties": props, "required": ["path"] }
         }),
     ]

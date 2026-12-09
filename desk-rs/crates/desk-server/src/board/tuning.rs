@@ -8,7 +8,9 @@
 //! - `phaseModels: { "planning": "auto", "running": "auto", "review": "auto" }` — `auto` (как раньше:
 //!   модель задачи на всех фазах), `router` (маршрутизатор решает по фазе и итогам моделей) или id модели;
 //! - `knowledge: true | false | { "enabled": true, "summary": false }` — знания проекта в промптах
-//!   (по умолчанию включены), `summary` — ещё и короткая выжимка дешёвой моделью.
+//!   (по умолчанию включены), `summary` — ещё и короткая выжимка дешёвой моделью;
+//! - `promptProfile: "auto" | "short" | "full"` — промпты агентов задач по классу модели
+//!   (`prompt_tier.rs`: по умолчанию `auto`, сильным моделям короткие).
 
 use std::time::Duration;
 
@@ -66,6 +68,7 @@ pub struct Tuning {
     pub phase_models: PhaseModels,
     pub knowledge: bool,
     pub knowledge_summary: bool,
+    pub prompt_profile: super::prompt_tier::Profile,
 }
 
 /// В тестах очередь и запасной таймер по умолчанию выключены: старые тесты проверяют заметки сразу.
@@ -101,6 +104,7 @@ impl Tuning {
             phase_models: PhaseModels { planning: PhaseModel::parse(p.get("planning")), running: PhaseModel::parse(p.get("running")), review: PhaseModel::parse(p.get("review")) },
             knowledge,
             knowledge_summary: summary,
+            prompt_profile: super::prompt_tier::Profile::parse(&e["promptProfile"]),
         }
     }
 }

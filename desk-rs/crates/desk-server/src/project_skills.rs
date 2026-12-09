@@ -41,14 +41,14 @@ fn tool(name: &str, description: &str, props: Value, required: &[&str]) -> Value
 fn src_props() -> Value {
     let s = |d: &str| json!({ "type": "string", "description": d });
     json!({
-        "name": s("skill name (folder .claude/skills/<name>); without it — from SKILL.md"),
-        "git_url": s("git source: https repository URL"),
+        "name": s("folder .claude/skills/<name>; default from SKILL.md"),
+        "git_url": s("https git repository"),
         "path": s("skill folder inside the repository"),
-        "ref": s("branch, tag or commit (default — the default branch)"),
-        "local_path": s("source on disk: a folder with SKILL.md"),
-        "skill_md": s("own skill: full SKILL.md text (with frontmatter name, description)"),
+        "ref": s("branch, tag or commit"),
+        "local_path": s("folder with SKILL.md on disk"),
+        "skill_md": s("own skill: SKILL.md text with frontmatter"),
         "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "own skill: other files {path: text}" },
-        "repo": s("project repository (for multi-repo projects)"),
+        "repo": s("project repository"),
         "target": s("project (default); harness is not supported"),
         "note": s("why the project needs the skill"),
     })
@@ -56,10 +56,10 @@ fn src_props() -> Value {
 
 pub fn curator_tools() -> Vec<Value> {
     vec![
-        tool("list_skills", "Project skills (.claude/skills in repositories): name, description; cards pending with the owner.", json!({}), &[]),
-        tool("add_skill", "Add a skill to the project: git (git_url+path+ref), a folder (local_path) or your own (skill_md+files). License, security check, a card to the owner; in projects with git merge — a panel commit, otherwise a diff.", src_props(), &[]),
-        tool("update_skill", "Replace a skill with a new version (same sources as add_skill).", src_props(), &["name"]),
-        tool("remove_skill", "Remove a skill (via a card to the owner).", json!({ "name": { "type": "string" }, "repo": { "type": "string" } }), &["name"]),
+        tool("list_skills", "Project skills (.claude/skills) and pending owner cards.", json!({}), &[]),
+        tool("add_skill", "Add a skill from git (git_url+path+ref), a folder (local_path) or your own (skill_md+files): license and security check, then an owner card.", src_props(), &[]),
+        tool("update_skill", "Replace a skill (add_skill sources).", src_props(), &["name"]),
+        tool("remove_skill", "Remove a skill (owner card).", json!({ "name": { "type": "string" }, "repo": { "type": "string" } }), &["name"]),
     ]
 }
 

@@ -237,6 +237,13 @@ const SLVS_TASK_ALLOW: &[&str] = &[
     "git stash push -m wip && git stash list",
     "export T=/tmp/a834; tar -xzf /tmp/x.tgz -C $T && unzip -o /tmp/x.zip -d $T/zip",
     "yarn install --frozen-lockfile && npm ci && pip install -r requirements.txt",
+    // Из журнала доски: стенды в /tmp, кэш сборки задачи и вложения панели — не «опасно».
+    "rm -rf /tmp/ba26-home-*",
+    "S=/tmp/4d0b-stand; mkdir -p $S && cp -a /tmp/70d07922-stand/desk-server $S/ && rm -rf $S/data",
+    "mkdir -p /tmp/4075e78c-stand/data && cat > /tmp/4075e78c-stand/data/projects.json <<'EOF'\n{}\nEOF",
+    "CARGO_TARGET_DIR=~/.config/slvs/cache/slvs/slvs/tasks/129-x/target cargo build -p desk-server",
+    "ls ~/.config/slvs/cache/slvs/slvs/tasks/129-x/target/debug && rm -rf ~/.config/slvs/cache/slvs/slvs/tasks/129-x/target/debug/incremental",
+    "ls /home/u/.config/slvs/uploads/slvs/board/curator && cp /home/u/.config/slvs/uploads/slvs/board/curator/a.png /tmp/a834/",
 ];
 
 /// Вне worktree и `/tmp`, публикация, sudo, новые зависимости, неизвестные пути — вопрос или владелец.
@@ -291,6 +298,10 @@ const SLVS_TASK_DANGER: &[&str] = &[
     "cd /tmp && rm -rf .*",
     "T=/tmp; rm -rf $T",
     "rm -rf /var/tmp/*",
+    "rm -rf /tmp/.*",
+    "rm -rf /tmp/ab*",
+    "rm -rf ~/.config/slvs/cache",
+    "cp ~/.config/slvs/boards/slvs.json /tmp/b.json",
     "rm -rf /home/u/other",
     "echo 'alias x=y' >> ~/.zshrc",
     "git push origin main",

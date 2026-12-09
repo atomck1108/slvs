@@ -321,6 +321,10 @@ impl ClaudeBackend for DeskClaudeBackend {
         self.manager.get(id).map(|s| s.state())
     }
 
+    fn pid(&self, id: &str) -> Option<u32> {
+        self.manager.get(id).and_then(|s| s.pid())
+    }
+
     fn subscribe(&self, id: &str) -> ClaudeResult<SessionEvents> {
         let mut inner = self.manager.subscribe_channel(id).map_err(|_| ClaudeError::SessionNotFound)?;
         let (tx, rx) = mpsc::unbounded_channel();

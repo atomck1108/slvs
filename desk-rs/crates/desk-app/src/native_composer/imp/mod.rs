@@ -203,6 +203,7 @@ pub fn command(window: WebviewWindow, op: Op) -> Result<Value, String> {
             });
             Value::String(text.unwrap_or_default())
         }
+        Op::Text { id } => Value::String(with_field(&id, |f| text_of(&f.view)).unwrap_or_default()),
         Op::Focus { id } => {
             with_field(&id, |f| f.view.grab_focus());
             Value::Bool(true)
@@ -219,8 +220,9 @@ pub fn command(window: WebviewWindow, op: Op) -> Result<Value, String> {
             Value::Bool(true)
         }
         Op::Close { id } => {
+            let text = with_field(&id, |f| text_of(&f.view)).unwrap_or_default();
             close(&id);
-            Value::Bool(true)
+            Value::String(text)
         }
     })
 }

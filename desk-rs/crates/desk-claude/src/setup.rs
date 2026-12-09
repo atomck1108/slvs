@@ -46,6 +46,9 @@ pub struct ClaudeSetup {
     /// `--settings <JSON>`: добавочные настройки Claude Code (`bashOutputMaxChars`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<String>,
+    /// Пределы ресурсов процесса (агент задачи доски, `cgroup.rs`); `None` — без пределов.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<crate::cgroup::ScopeLimits>,
 }
 
 /// Аргументы `claude`, как их собирает SDK (`ProcessTransport.initialize`) для опций панели.

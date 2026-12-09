@@ -93,8 +93,8 @@ export function reduceEvent(view: View, action: SessionEvent): View {
       const i = view.items.findLastIndex((it) => it.id === action.item.id);
       // Обновление элемента, который раньше хвоста и ещё не догружен: возьмётся с сервера при прокрутке.
       if (i === -1 && view.older > 0 && view.items.length && action.item.ts < view.items[0].ts) return view;
-      const items = i === -1 ? [...view.items, action.item] : view.items.with(i, action.item);
-      return action.item.kind === 'user' ? { ...view, items } : { ...view, items, lastEventAt: Date.now() };
+      const next = i === -1 ? liveCap({ ...view, items: [...view.items, action.item] }) : { ...view, items: view.items.with(i, action.item) };
+      return action.item.kind === 'user' ? next : { ...next, lastEventAt: Date.now() };
     }
     case 'delta': {
       const i = view.items.findLastIndex((it) => it.id === action.id);
@@ -123,6 +123,20 @@ export function cacheView(id: string, view: View) {
 /** Сколько старых элементов догружать за раз и сколько держать в кэше ленты. */
 export const OLDER_PAGE = 100;
 export const SNAPSHOT_KEEP = 200;
+
+/**
+ * Открытая лента долгой сессии (куратор живёт сутками): элементы только дописываются, и вкладка
+ * держала бы в памяти весь разговор. Сверх `LIVE_MAX` верх срезается до `LIVE_KEEP` (с запасом —
+ * не на каждый новый элемент) и считается «ещё на сервере»: прокрутка вверх догрузит его снова.
+ */
+export const LIVE_MAX = 600;
+export const LIVE_KEEP = 400;
+
+export function liveCap(view: View): View {
+  if (view.items.length <= LIVE_MAX) return view;
+  const extra = view.items.length - LIVE_KEEP;
+  return { ...view, items: view.items.slice(extra), older: view.older + extra };
+}
 
 /** Что положить в кэш: хвост ленты не длиннее SNAPSHOT_KEEP, обрезанное сверху считается «ещё на сервере». */
 export function cacheTail(view: View): View {

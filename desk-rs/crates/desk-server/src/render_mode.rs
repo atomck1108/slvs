@@ -4,6 +4,8 @@
 //! * `auto` (по умолчанию) — на проприетарном драйвере NVIDIA (`/proc/driver/nvidia/version` или модуль
 //!   `nvidia`/`nvidia_drm` в `/proc/modules`) выключить DMA-BUF-рендер (`WEBKIT_DISABLE_DMABUF_RENDERER=1`):
 //!   с ним на NVIDIA WebKitGTK рисует медленно, мерцает или показывает пустое окно; на остальных — как есть.
+//!   Гибридная графика (экран на AMD/Intel — у неё `boot_vga=1` в `/sys/class/drm/card*/device`, NVIDIA вторичная) —
+//!   тоже как есть: композитор не на NVIDIA, а без DMA-BUF кадры WebGL идут копиями через процессор.
 //! * `dmabuf-off` — `WEBKIT_DISABLE_DMABUF_RENDERER=1` всегда; `compositing-off` —
 //!   `WEBKIT_DISABLE_COMPOSITING_MODE=1`; `system` — ничего не трогать.
 //! * Если человек сам задал любую из этих переменных, окно их не трогает (какой бы ни была настройка).
@@ -69,9 +71,23 @@ fn disables(value: Option<&str>) -> bool {
     value.is_some_and(|v| v != "0")
 }
 
-/// Чистое решение. `nvidia` — найден проприетарный драйвер NVIDIA; `user_vars` — какие из [`VARS`]
-/// человек уже задал сам (с любым значением).
-pub fn decide(setting: RenderMode, nvidia: bool, user_vars: &[&str]) -> Decision {
+/// PCI-код производителя NVIDIA.
+const NVIDIA_VENDOR: u16 = 0x10de;
+
+/// Название производителя видеокарты по PCI-коду — для причины в журнале.
+fn vendor_name(vendor: u16) -> String {
+    match vendor {
+        0x1002 => "AMD".into(),
+        0x8086 => "Intel".into(),
+        NVIDIA_VENDOR => "NVIDIA".into(),
+        v => format!("{v:#06x}"),
+    }
+}
+
+/// Чистое решение. `nvidia` — найден проприетарный драйвер NVIDIA; `display_vendor` — PCI-код производителя
+/// карты, на которой экран (`boot_vga=1`), `None` — неизвестно; `user_vars` — какие из [`VARS`] человек уже
+/// задал сам (с любым значением).
+pub fn decide(setting: RenderMode, nvidia: bool, display_vendor: Option<u16>, user_vars: &[&str]) -> Decision {
     let d = |set: Vec<(&'static str, &'static str)>, effective, reason: String| {
         let smooth = set.is_empty() && user_vars.is_empty();
         Decision { setting, set, effective, reason, smooth }
@@ -83,8 +99,14 @@ pub fn decide(setting: RenderMode, nvidia: bool, user_vars: &[&str]) -> Decision
         RenderMode::System => d(vec![], "system", "настройка system".into()),
         RenderMode::DmabufOff => d(vec![(DMABUF_VAR, "1")], "dmabuf-off", "настройка dmabuf-off".into()),
         RenderMode::CompositingOff => d(vec![(COMPOSITING_VAR, "1")], "compositing-off", "настройка compositing-off".into()),
-        RenderMode::Auto if nvidia => d(vec![(DMABUF_VAR, "1")], "dmabuf-off", "auto: проприетарный драйвер NVIDIA".into()),
-        RenderMode::Auto => d(vec![], "system", "auto: драйвер NVIDIA не найден".into()),
+        RenderMode::Auto => match (nvidia, display_vendor) {
+            // Экран на другой карте: композитор не на NVIDIA, DMA-BUF ему нужен (без него WebGL — копии через процессор).
+            (true, Some(v)) if v != NVIDIA_VENDOR => {
+                d(vec![], "system", format!("auto: гибридная графика, дисплей на {}, NVIDIA вторичная", vendor_name(v)))
+            }
+            (true, _) => d(vec![(DMABUF_VAR, "1")], "dmabuf-off", "auto: проприетарный драйвер NVIDIA".into()),
+            (false, _) => d(vec![], "system", "auto: драйвер NVIDIA не найден".into()),
+        },
     }
 }
 
@@ -98,6 +120,26 @@ pub fn nvidia_proprietary(proc: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// PCI-код производителя карты, на которой экран (`boot_vga=1`; `drm` — обычно `/sys/class/drm`).
+/// `None` — такой карты нет или sysfs недоступен.
+pub fn display_vendor(drm: &Path) -> Option<u16> {
+    let mut cards: Vec<_> = std::fs::read_dir(drm)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.strip_prefix("card").is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())))
+        .collect();
+    cards.sort();
+    cards.into_iter().find_map(|card| {
+        let dev = drm.join(card).join("device");
+        let read = |f: &str| std::fs::read_to_string(dev.join(f)).ok();
+        if read("boot_vga")?.trim() != "1" {
+            return None;
+        }
+        u16::from_str_radix(read("vendor")?.trim().trim_start_matches("0x"), 16).ok()
+    })
+}
+
 static EFFECTIVE: OnceLock<Decision> = OnceLock::new();
 
 /// Решение, принятое при запуске этого процесса (`None` — не окно S.L.V.S., а отдельный `desk-server`).
@@ -109,7 +151,8 @@ pub fn effective() -> Option<&'static Decision> {
 pub fn apply(setting: RenderMode) -> &'static Decision {
     let user: Vec<&str> = VARS.into_iter().filter(|v| std::env::var_os(v).is_some()).collect();
     let nvidia = cfg!(target_os = "linux") && nvidia_proprietary(Path::new("/proc"));
-    let mut decision = decide(setting, nvidia, &user);
+    let display = if nvidia { display_vendor(Path::new("/sys/class/drm")) } else { None };
+    let mut decision = decide(setting, nvidia, display, &user);
     if !cfg!(target_os = "linux") {
         // WebKitGTK только на Linux; на других системах переменные ни на что не влияют.
         decision.set.clear();
@@ -182,11 +225,17 @@ mod tests {
     #[test]
     fn decisions() {
         let dmabuf = vec![(DMABUF_VAR, "1")];
-        let set = |m, nv| decide(m, nv, &[]).set;
+        let set = |m, nv| decide(m, nv, None, &[]).set;
         assert_eq!(set(RenderMode::Auto, true), dmabuf);
         assert_eq!(set(RenderMode::Auto, false), vec![]);
-        assert_eq!(decide(RenderMode::Auto, false, &[]).effective, "system");
-        assert_eq!(decide(RenderMode::Auto, true, &[]).effective, "dmabuf-off");
+        assert_eq!(decide(RenderMode::Auto, false, None, &[]).effective, "system");
+        assert_eq!(decide(RenderMode::Auto, true, None, &[]).effective, "dmabuf-off");
+        // Экран на NVIDIA — как без данных boot_vga; гибрид (экран на AMD/Intel) DMA-BUF не выключает.
+        assert_eq!(decide(RenderMode::Auto, true, Some(NVIDIA_VENDOR), &[]).set, dmabuf);
+        let hybrid = decide(RenderMode::Auto, true, Some(0x1002), &[]);
+        assert_eq!((hybrid.set, hybrid.effective, hybrid.smooth), (vec![], "system", true));
+        assert_eq!(hybrid.reason, "auto: гибридная графика, дисплей на AMD, NVIDIA вторичная");
+        assert_eq!(decide(RenderMode::DmabufOff, true, Some(0x8086), &[]).set, dmabuf);
         for nv in [false, true] {
             assert_eq!(set(RenderMode::DmabufOff, nv), dmabuf);
             assert_eq!(set(RenderMode::CompositingOff, nv), vec![(COMPOSITING_VAR, "1")]);
@@ -196,12 +245,12 @@ mod tests {
 
     #[test]
     fn smooth_only_without_switches() {
-        assert!(decide(RenderMode::Auto, false, &[]).smooth);
-        assert!(decide(RenderMode::System, true, &[]).smooth);
-        assert!(!decide(RenderMode::Auto, true, &[]).smooth);
-        assert!(!decide(RenderMode::DmabufOff, false, &[]).smooth);
-        assert!(!decide(RenderMode::CompositingOff, false, &[]).smooth);
-        assert!(!decide(RenderMode::System, false, &[DMABUF_VAR]).smooth);
+        assert!(decide(RenderMode::Auto, false, None, &[]).smooth);
+        assert!(decide(RenderMode::System, true, None, &[]).smooth);
+        assert!(!decide(RenderMode::Auto, true, None, &[]).smooth);
+        assert!(!decide(RenderMode::DmabufOff, false, None, &[]).smooth);
+        assert!(!decide(RenderMode::CompositingOff, false, None, &[]).smooth);
+        assert!(!decide(RenderMode::System, false, None, &[DMABUF_VAR]).smooth);
         assert!(disables(Some("1")) && disables(Some("")) && !disables(Some("0")) && !disables(None));
     }
 
@@ -210,7 +259,7 @@ mod tests {
         for m in ALL {
             for nv in [false, true] {
                 for user in [&[DMABUF_VAR][..], &[COMPOSITING_VAR], &[DMABUF_VAR, COMPOSITING_VAR]] {
-                    let d = decide(m, nv, user);
+                    let d = decide(m, nv, None, user);
                     assert!(d.set.is_empty(), "{m:?} {nv} {user:?}");
                     assert_eq!(d.effective, "env");
                 }
@@ -242,6 +291,23 @@ mod tests {
         std::fs::create_dir_all(p.join("driver/nvidia")).unwrap();
         std::fs::write(p.join("driver/nvidia/version"), "NVRM version: 570").unwrap();
         assert!(nvidia_proprietary(p));
+    }
+
+    #[test]
+    fn detects_display_vendor() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path();
+        assert_eq!(display_vendor(p), None);
+        let card = |name: &str, vendor: &str, boot_vga: &str| {
+            std::fs::create_dir_all(p.join(name).join("device")).unwrap();
+            std::fs::write(p.join(name).join("device/vendor"), vendor).unwrap();
+            std::fs::write(p.join(name).join("device/boot_vga"), boot_vga).unwrap();
+        };
+        card("card0", "0x10de\n", "0\n");
+        assert_eq!(display_vendor(p), None);
+        card("card0-HDMI-A-1", "0x10de\n", "1\n"); // разъём, не карта
+        card("card1", "0x1002\n", "1\n");
+        assert_eq!(display_vendor(p), Some(0x1002));
     }
 
     #[test]

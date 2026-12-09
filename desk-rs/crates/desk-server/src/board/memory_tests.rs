@@ -59,7 +59,11 @@ async fn plan_tools_keep_directions_caps_and_edit_in_place() {
     assert!(memory::trivial("сделать коммит").is_some());
     assert!(memory::trivial("`cargo clippy` по всему проекту").is_some());
     assert!(memory::trivial(DIRS[0]).is_none());
-    tool(d, "plan_set", json!({ "goal": "Стабильная доска к релизу", "steps": [DIRS[0], DIRS[1], "Выполнить последовательно задачи #1 ○ #2 ○"] })).await.unwrap();
+    let r = tool(d, "plan_set", json!({ "goal": "Стабильная доска к релизу", "steps": [DIRS[0], DIRS[1], "Выполнить последовательно задачи #1 ○ #2 ○"] })).await.unwrap();
+    // Ответ — изменение, строка плана и номера пунктов, без плана целиком.
+    assert!(r.get("plan").is_none() && r["line"].as_str().unwrap().starts_with("План: 1/3"), "{r}");
+    assert_eq!(r["items"].as_array().unwrap().len(), 3, "{r}");
+    assert!(r["items"][0].as_str().unwrap().starts_with("[1]"), "{r}");
     let p = plan(&e);
     assert_eq!(p.steps.iter().map(|s| (s.id, s.status.as_str())).collect::<Vec<_>>(), vec![(1, "doing"), (2, "todo"), (3, "todo")]);
     // Новое — после текущего пункта.

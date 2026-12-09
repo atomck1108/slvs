@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 
 use super::transcript::{LastTurn, Marker};
-use super::{ProgressItem, TaskProgress, IDLE_SECS};
+use super::{ProgressItem, TaskProgress, IDLE_SECS, TOOL_ACTIVE_SECS};
 use crate::types::AgtxTask;
 
 // ---------- расчёт ----------
@@ -126,8 +126,13 @@ fn activity(snap: &TaskSnap, view: &AgentView, idle: Option<i64>) -> (&'static s
         });
     }
     match (idle, &view.last) {
+        // Инструмент в работе — не простой, сколько бы ни молчал транскрипт (`cargo test`, сборка, до
+        // лимита Bash в 10 мин). Только запись старше `TOOL_ACTIVE_SECS` — вероятно, осталась от
+        // прерванного хода — снова считается простоем.
+        (Some(s), Some(LastTurn::Tool(name))) if s < TOOL_ACTIVE_SECS => {
+            ("tool", if s >= IDLE_SECS { format!("выполняет {name} · {}", minutes(s)) } else { format!("выполняет {name}") })
+        }
         (Some(s), _) if s >= IDLE_SECS => ("idle", format!("простаивает {}", minutes(s))),
-        (Some(_), Some(LastTurn::Tool(name))) => ("tool", format!("выполняет {name}")),
         (Some(_), Some(LastTurn::Thinking)) => ("thinking", "думает".into()),
         _ => match snap.phase_status.as_deref() {
             Some("working") => ("thinking", "работает".into()),

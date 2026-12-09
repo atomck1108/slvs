@@ -40,6 +40,8 @@ export interface NativeEvents {
   drop(uris: string): void;
   /** Escape и стрелка вверх в пустом поле; true — композер обработал сам (правка сообщения). */
   key?(key: 'Escape' | 'ArrowUp'): boolean;
+  /** Текст поля мог измениться (печатают, стало пусто/непусто): сохранить черновик. */
+  change?(): void;
 }
 
 export interface Msg {
@@ -254,6 +256,10 @@ export class NativeField {
       case 'empty':
         this.el.classList.toggle('filled', m.v === false);
         this.ev.empty(m.v !== false);
+        this.ev.change?.();
+        break;
+      case 'typing':
+        this.ev.change?.();
         break;
       case 'submit':
         this.ev.submit(m.text ?? '');
@@ -319,6 +325,12 @@ export class NativeField {
     return typeof v === 'string' ? v : '';
   }
 
+  /** Текст поля без очистки (черновик). */
+  async text(): Promise<string> {
+    const v = await this.send({ op: 'text' });
+    return typeof v === 'string' ? v : '';
+  }
+
   focus(): void {
     void this.send({ op: 'focus' });
   }
@@ -329,9 +341,10 @@ export class NativeField {
     void this.send({ op: 'update', disabled, canSendEmpty });
   }
 
-  close(): void {
-    if (this.closed) return;
-    void this.send({ op: 'close' });
+  /** Убрать поле; ответ — его последний текст (черновик). */
+  close(): Promise<string> {
+    if (this.closed) return Promise.resolve('');
+    const text = this.send({ op: 'close' }).then((v) => (typeof v === 'string' ? v : ''));
     this.closed = true;
     fields.delete(this.id);
     if (last === this) last = [...fields.values()].pop() ?? null;
@@ -339,6 +352,7 @@ export class NativeField {
     this.ro?.disconnect();
     window.removeEventListener('resize', this.onResize);
     this.el.closest('.composer-box')?.classList.remove('native-focus');
+    return text;
   }
 }
 
@@ -347,10 +361,7 @@ export class NativeField {
  * 200 мс): та же пауза анимаций и отложенных обновлений, что у нажатий в <textarea> (typing.ts).
  */
 export function dispatchNative(m: Msg): void {
-  if (m.t === 'typing') {
-    noteTyping();
-    return;
-  }
+  if (m.t === 'typing') noteTyping();
   fields.get(m.id)?.handle(m);
 }
 
@@ -364,5 +375,7 @@ if (typeof window !== 'undefined') {
     focus: () => last?.focus(),
     /** Забрать текст поля (поле очищается). */
     take: () => last?.take() ?? Promise.resolve(''),
+    /** Текст поля без очистки. */
+    text: () => last?.text() ?? Promise.resolve(''),
   };
 }

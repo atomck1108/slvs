@@ -55,7 +55,7 @@ pub struct ApprovalRequest {
     pub tag: String,
     /// Модель сессии: от неё подпись «Claude», «OpenAI», «Gemini»… в уведомлениях.
     pub model: Option<String>,
-    /// Опасный вызов (`autonomy::Verdict::Danger`): только владелец, куратору доски не отдаётся.
+    /// Опасный вызов (`autonomy::Verdict::Danger`): куратору доски — с пометкой «ОПАСНО», allow только с причиной.
     pub dangerous: bool,
     /// Вызов целиком (команда Bash, вход инструмента) — для куратора.
     pub detail: String,

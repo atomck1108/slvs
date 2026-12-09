@@ -86,7 +86,9 @@ pub async fn start_task_session(desk: &Arc<Desk>, ctx: &ProjectCtx, task: &Task)
     let mut setup = base_setup(desk, ctx)?;
     let instructions = board.instructions(&ctx.id);
     let (_, style) = super::super::style::get(desk, &ctx.id);
-    setup.append = format!("{}\n{}", setup.append, prompts::task_prompt(ctx, &task, &base, &instructions, &style));
+    // Класс модели (`prompt_tier.rs`): сильной — короткое описание среды, остальным — подробные правила.
+    let tier = super::super::prompt_tier::for_model(desk, &ctx.id, resolved.model.as_deref());
+    setup.append = format!("{}\n{}", prompts::task_base(&setup.append, ctx.git, tier), prompts::task_prompt(ctx, &task, &base, &instructions, &style, tier));
     setup.append.push_str(&super::super::protected::prompt_note(desk, &ctx.id));
     if super::super::code_graph_desk::start_task(desk, &ctx.id, &task.id, resolved.model.as_deref()) {
         setup.append.push_str(super::super::code_graph_desk::PROMPT_HINT);
@@ -99,7 +101,7 @@ pub async fn start_task_session(desk: &Arc<Desk>, ctx: &ProjectCtx, task: &Task)
         setup.append.push_str(&brief);
     }
     // Знания проекта — в конце промпта (не меняются до конца сессии).
-    setup.append.push_str(&super::super::brief::block(desk, ctx, true, &mcp_text).await);
+    setup.append.push_str(&super::super::brief::block(desk, ctx, true, &mcp_text, tier).await);
     setup.cwd = wt_s.clone();
     let mut extra: Vec<String> = ctx.dirs.iter().filter(|d| **d != wt_s).cloned().collect();
     let files = board.files_dir(&ctx.id);
@@ -142,6 +144,7 @@ pub async fn start_task_session(desk: &Arc<Desk>, ctx: &ProjectCtx, task: &Task)
     setup.effort = Some(desk.config().board.effort.clone());
     super::super::context::apply(desk, &mut setup, resolved.model.as_deref());
     super::super::efficiency::apply_prompt(desk, &ctx.id, &mut setup, resolved.model.as_deref());
+    super::super::limits::apply(desk, &ctx.id, &task.id, &mut setup);
 
     let backend = desk.claude();
     // Разговор шёл на модели другого провайдера (Cursor, BotHub, подписка Claude): другой бэкенд,

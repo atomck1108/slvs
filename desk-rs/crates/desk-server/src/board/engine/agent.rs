@@ -60,8 +60,9 @@ pub async fn send_to_task(desk: &Arc<Desk>, pid: &str, id: &str, text: &str, fil
     Ok(json!({ "ok": true, "delivered": if busy { "queued" } else { "sent" }, "files": copied }))
 }
 
-/// Последние ответы агента: итог фазы и хвост ленты.
-pub async fn read_output(desk: &Arc<Desk>, pid: &str, id: &str, limit: usize) -> anyhow::Result<Value> {
+/// Последние ответы агента: итог фазы и хвост ленты. Без `full` тексты обрезаны: у ответа агента —
+/// конец (выводы там), у сообщений ему (длинные сообщения фаз) — начало.
+pub async fn read_output(desk: &Arc<Desk>, pid: &str, id: &str, limit: usize, full: bool) -> anyhow::Result<Value> {
     let t = desk.board.task(pid, id)?;
     let mut items: Vec<Value> = Vec::new();
     if let Some(s) = alive(desk, t.session_id.as_deref()) {
@@ -70,8 +71,10 @@ pub async fn read_output(desk: &Arc<Desk>, pid: &str, id: &str, limit: usize) ->
                 for item in list.iter().rev() {
                     use crate::claude_api::ChatItem as C;
                     let v = match item {
-                        C::Assistant { text, streaming: false, parent_id: None, .. } => json!({ "kind": "assistant", "text": store::clip(text, 3000) }),
-                        C::User { text, .. } => json!({ "kind": "user", "text": store::clip(text, 1000) }),
+                        C::Assistant { text, streaming: false, parent_id: None, .. } => {
+                            json!({ "kind": "assistant", "text": if full { text.clone() } else { super::super::mcp_out::clip_tail(text, 1500) } })
+                        }
+                        C::User { text, .. } => json!({ "kind": "user", "text": if full { text.clone() } else { store::clip(text, 300) } }),
                         C::Tool { name, status, parent_id: None, .. } => json!({ "kind": "tool", "name": name, "status": status }),
                         C::Result { is_error, .. } => json!({ "kind": "turn_end", "error": is_error }),
                         _ => continue,
@@ -87,7 +90,7 @@ pub async fn read_output(desk: &Arc<Desk>, pid: &str, id: &str, limit: usize) ->
     }
     Ok(json!({
         "id": t.id, "title": t.title, "status": t.status, "phaseStatus": t.phase_status, "blockedReason": t.blocked_reason,
-        "lastReport": t.last_report, "items": items,
+        "lastReport": if full { t.last_report } else { t.last_report.map(|r| store::clip(&r, 1500)) }, "items": items,
     }))
 }
 

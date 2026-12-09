@@ -44,7 +44,7 @@ pub async fn ensure_curator(desk: &Arc<Desk>, pid: &str, model: Option<String>) 
         setup.append,
         prompts::curator_prompt(&ctx, &desk.board.instructions(pid), &chat_style),
         extra,
-        super::super::brief::block(desk, &ctx, false, &super::super::brief::curator_query(desk, pid)).await
+        super::super::brief::block(desk, &ctx, false, &super::super::brief::curator_query(desk, pid), super::super::prompt_tier::Tier::Detailed).await
     );
     // «Взять в работу» задачу Redmine — куратору тот же процесс, что чату (агентам задач — нет).
     if ctx.work.redmine {

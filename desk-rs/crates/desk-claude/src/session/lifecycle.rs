@@ -95,7 +95,7 @@ impl DeskSession {
         if default_opus {
             log.write("spawn", &format!("модель не выбрана: ANTHROPIC_MODEL={}", crate::model_env::DEFAULT_MODEL_ALIAS));
         }
-        let (process, rx) = CliProcess::spawn(SpawnOptions { executable, args: cli_args, cwd: PathBuf::from(&setup.cwd), env, log: log.clone() })
+        let (process, rx) = CliProcess::spawn(SpawnOptions { executable, args: cli_args, cwd: PathBuf::from(&setup.cwd), env, log: log.clone(), limits: setup.limits.clone() })
             .inspect_err(|e| log.write("spawn", &format!("не запустился: {e:#}")))?;
         tracing::info!(
             "сессия {id}: claude запущен (проект {}, модель {:?}), журнал {}",

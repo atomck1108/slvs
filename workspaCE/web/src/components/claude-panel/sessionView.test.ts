@@ -1,7 +1,7 @@
 // Лента сессии без React: редьюсер событий стрима, снимок поверх кэша, кэш лент. `yarn test`.
 import assert from 'node:assert/strict';
 import type { ChatItem, SessionState } from '../../../../shared/types.ts';
-import { EMPTY_VIEW, SNAPSHOT_KEEP, cacheTail, cacheView, mergeSnapshot, reduce, viewCache, type View } from './sessionView.ts';
+import { EMPTY_VIEW, LIVE_KEEP, LIVE_MAX, SNAPSHOT_KEEP, cacheTail, cacheView, mergeSnapshot, reduce, viewCache, type View } from './sessionView.ts';
 
 const state = (status: SessionState['status'] = 'idle'): SessionState =>
   ({ id: 's1', sdkSessionId: 'sdk1', projectId: 'p', taskKey: null, coordinator: false, title: 't', status, permissionMode: null, model: null, cwd: '/', costUsd: 0, createdAt: '', mcp: [], error: null }) as SessionState;
@@ -97,3 +97,14 @@ const view = (items: ChatItem[], older = 0): View => ({ sid: 's1', state: state(
 }
 
 console.log('sessionView: ok');
+
+// Живая лента долгой сессии: сверх LIVE_MAX верх срезается до LIVE_KEEP и уходит в older (догрузится).
+{
+  const many = Array.from({ length: LIVE_MAX }, (_, i) => user(String(i).padStart(4, '0')));
+  const full = reduce(view(many, 3), { type: 'item', item: user('9999') });
+  assert.equal(full.items.length, LIVE_KEEP);
+  assert.equal(full.items.at(-1)?.id, '9999');
+  assert.equal(full.older, 3 + LIVE_MAX + 1 - LIVE_KEEP);
+  const under = reduce(view(many.slice(1), 0), { type: 'item', item: user('9999') });
+  assert.equal(under.items.length, LIVE_MAX, 'до предела — без среза');
+}

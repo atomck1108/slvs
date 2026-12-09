@@ -62,7 +62,7 @@ const RUNNERS: [&str; 4] = ["npm run", "yarn run", "pnpm run", "bun run"];
 
 /// Шаблон, под которым копится свидетельство; `None` — такое правилом не предлагается.
 pub fn learn_pattern(req: &ApprovalRequest, scope: &Scope) -> Option<String> {
-    if req.dangerous || super::permits::publishes(req) {
+    if req.dangerous || super::permits::publishes(req) || matches!(req.tool_name.as_str(), "AskUserQuestion" | "ExitPlanMode") {
         return None;
     }
     let pattern = match req.tool_name.as_str() {

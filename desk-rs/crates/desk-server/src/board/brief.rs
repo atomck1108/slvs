@@ -477,16 +477,21 @@ pub fn merge_lessons_by(lessons: &mut Vec<Lesson>, task: Option<&str>, source: O
 /// Номера уроков (по порядку списка), ближайших к `query`: не больше [`LESSONS_TOP`]. `None` — брать
 /// все: уроков не больше предела, запроса нет, нет ключа BotHub или он не ответил.
 pub async fn pick_lessons(desk: &Desk, pid: &str, lessons: &[Lesson], query: &str) -> Option<Vec<usize>> {
-    if lessons.len() <= LESSONS_TOP || query.trim().is_empty() {
+    pick_lessons_top(desk, pid, lessons, query, LESSONS_TOP).await
+}
+
+/// [`pick_lessons`] с пределом `top`.
+async fn pick_lessons_top(desk: &Desk, pid: &str, lessons: &[Lesson], query: &str, top: usize) -> Option<Vec<usize>> {
+    if lessons.len() <= top || query.trim().is_empty() {
         return None;
     }
     let e = crate::embed::get(desk).await?;
     let texts: Vec<String> = lessons.iter().map(|l| l.text.clone()).collect();
     let docs = crate::embed::vectors(&*e, &vectors_path(desk, pid), crate::embed::Kind::Doc, &texts).await?;
     let q = crate::embed::one(&*e, crate::embed::Kind::Query, query).await?;
-    let mut top: Vec<usize> = crate::embed::rank(&q, &docs).into_iter().take(LESSONS_TOP).map(|(i, _)| i).collect();
-    top.sort_unstable();
-    Some(top)
+    let mut picked: Vec<usize> = crate::embed::rank(&q, &docs).into_iter().take(top).map(|(i, _)| i).collect();
+    picked.sort_unstable();
+    Some(picked)
 }
 
 /// Запрос куратора для отбора уроков: открытые задачи доски (названия и начало описаний).
@@ -613,7 +618,28 @@ pub fn render(b: &Brief, task: bool) -> String {
 
 /// То же, но из уроков только `picked` (номера по порядку списка; `None` — все).
 pub fn render_picked(b: &Brief, picked: Option<&[usize]>, task: bool) -> String {
-    let mut s = format!("\n\n{OPEN}\nProject knowledge (collected by the S.L.V.S. panel; do not re-research what is here — get straight to work):\n");
+    render_with(b, picked, task, false)
+}
+
+/// Уроков сильной модели (`prompt_tier.rs`): короче блок, только самое близкое к задаче.
+pub const LESSONS_SHORT: usize = 4;
+
+/// Самые повторяемые уроки (при равенстве — новее), номера по порядку списка; `None` — их не больше `top`.
+fn heaviest(lessons: &[Lesson], top: usize) -> Option<Vec<usize>> {
+    if lessons.len() <= top {
+        return None;
+    }
+    let mut idx: Vec<usize> = (0..lessons.len()).collect();
+    idx.sort_by_key(|i| (std::cmp::Reverse(lessons[*i].weight()), std::cmp::Reverse(*i)));
+    idx.truncate(top);
+    idx.sort_unstable();
+    Some(idx)
+}
+
+/// Справка; `compact` — короткие заголовки и просьба об уроках (сильной модели).
+fn render_with(b: &Brief, picked: Option<&[usize]>, task: bool, compact: bool) -> String {
+    let head = if compact { "Project knowledge (from the S.L.V.S. panel):" } else { "Project knowledge (collected by the S.L.V.S. panel; do not re-research what is here — get straight to work):" };
+    let mut s = format!("\n\n{OPEN}\n{head}\n");
     if let Some(sum) = b.summary.as_deref().filter(|_| b.summary_sig.as_deref() == Some(b.sig.as_str())) {
         s.push_str(&format!("Summary:\n{sum}\n\n"));
     }
@@ -626,14 +652,18 @@ pub fn render_picked(b: &Brief, picked: Option<&[usize]>, task: bool) -> String 
             Some(p) => p.iter().filter_map(|i| b.lessons.get(*i)).collect(),
             None => b.lessons.iter().collect(),
         };
-        if lessons.len() < b.lessons.len() {
+        if compact {
+            s.push_str("\n\nLessons from past tasks:\n");
+        } else if lessons.len() < b.lessons.len() {
             s.push_str(&format!("\n\nLessons from past tasks (the {} of {} closest to this work by meaning):\n", lessons.len(), b.lessons.len()));
         } else {
             s.push_str("\n\nLessons from past tasks:\n");
         }
         s.push_str(&lessons.iter().map(|l| if l.weight() > 1 { format!("- {} (repeated {} times)", l.text, l.weight()) } else { format!("- {}", l.text) }).collect::<Vec<_>>().join("\n"));
     }
-    if task {
+    if task && compact {
+        s.push_str("\n\nFinal report: 1–3 new project lessons in English (pitfalls, non-obvious build, where things are), or none.");
+    } else if task {
         s.push_str("\n\nIn the final report pass lessons (in English): 1–3 short lessons about the project that are not here and would save the next agent time (non-obvious build, a pitfall, where things are). Nothing to add — pass none.");
     }
     s.push_str("\n</project-knowledge>");
@@ -642,7 +672,9 @@ pub fn render_picked(b: &Brief, picked: Option<&[usize]>, task: bool) -> String 
 
 /// Справка в промпт сессии; пусто — выключено настройкой проекта. `query` — о чём работа (задача
 /// агента, открытые задачи куратора): по нему отбираются уроки, когда доступны эмбеддинги BotHub.
-pub async fn block(desk: &std::sync::Arc<Desk>, ctx: &ProjectCtx, task: bool, query: &str) -> String {
+/// `tier` — класс модели агента (`prompt_tier.rs`): сильной — компактный блок и не больше
+/// [`LESSONS_SHORT`] уроков (без эмбеддингов — самые повторяемые, а не все).
+pub async fn block(desk: &std::sync::Arc<Desk>, ctx: &ProjectCtx, task: bool, query: &str, tier: super::prompt_tier::Tier) -> String {
     if !super::tuning::get(desk, &ctx.id).knowledge {
         return String::new();
     }
@@ -652,8 +684,11 @@ pub async fn block(desk: &std::sync::Arc<Desk>, ctx: &ProjectCtx, task: bool, qu
         return String::new();
     }
     // Сеть не держит сборку промпта: не успели — все уроки, как раньше.
-    let picked = tokio::time::timeout(crate::embed::BUDGET, pick_lessons(desk, &ctx.id, &b.lessons, query)).await.ok().flatten();
-    render_picked(&b, picked.as_deref(), task)
+    let compact = tier == super::prompt_tier::Tier::Short;
+    let top = if compact { LESSONS_SHORT } else { LESSONS_TOP };
+    let picked = tokio::time::timeout(crate::embed::BUDGET, pick_lessons_top(desk, &ctx.id, &b.lessons, query, top)).await.ok().flatten();
+    let picked = if compact { picked.or_else(|| heaviest(&b.lessons, top)) } else { picked };
+    render_with(&b, picked.as_deref(), task, compact)
 }
 
 // ---------- HTTP ----------

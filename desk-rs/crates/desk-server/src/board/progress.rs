@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
-use crate::task_progress::{compute, AgentView, SelfEstimate, TaskProgress, TaskSnap, TranscriptState};
+use crate::task_progress::{compute, AgentView, LastTurn, SelfEstimate, TaskProgress, TaskSnap, TranscriptState};
 use crate::claude_api::{ChatItem, ToolStatus};
 
 use super::store::Task;
@@ -85,7 +85,8 @@ impl Track {
                 note: m.note.clone(),
                 at: at.to_rfc3339(),
                 age_secs: age,
-                stale: t.phase_status.as_deref() == Some("working") && age > SELF_STALE_SECS,
+                // Пока идёт инструмент (долгий `cargo test`), отметка не устаревает: агент работает.
+                stale: t.phase_status.as_deref() == Some("working") && age > SELF_STALE_SECS && !matches!(s.last, Some(LastTurn::Tool(_))),
                 lowered: previous.is_some_and(|prev| prev > m.percent),
                 previous,
             });
