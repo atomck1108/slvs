@@ -27,6 +27,10 @@ on:
 permissions:
   contents: read
 
+# Зеркало, из релизов которого готовые сборки обновляются сами (update/release.rs, PUBLIC_REPO): этот репозиторий.
+env:
+  SLVS_PUBLIC_REPO: ${{ github.repository }}
+
 # Два выпуска сразу не пишут в tap. Без отмены: оборванный выпуск оставил бы tap наполовину.
 concurrency:
   group: release
@@ -205,7 +209,7 @@ jobs:
           useradd -m -d /opt/builder builder
           mkdir -p "$CARGO_HOME" linux-out
           chown -R builder: "$GITHUB_WORKSPACE" "$CARGO_HOME"
-          runuser -u builder -- env HOME=/opt/builder CARGO_HOME="$CARGO_HOME" SLVS_URL="$SLVS_URL" \
+          runuser -u builder -- env HOME=/opt/builder CARGO_HOME="$CARGO_HOME" SLVS_URL="$SLVS_URL" SLVS_PUBLIC_REPO="$SLVS_PUBLIC_REPO" \
             bash desk-rs/packaging/arch/build.sh "$GITHUB_WORKSPACE/linux-out"
       - name: Пакет — версия, файлы, sha256
         run: |
@@ -299,11 +303,21 @@ jobs:
           ref: ${{ needs.meta.outputs.sha }}
           persist-credentials: false
           sparse-checkout: desk-rs/packaging
-      # Пока здесь только артефакты macos, windows и linux (пакет и его .sha256; tap выгружается ниже).
+      # Пока здесь только артефакты macos, windows и linux (пакет и его .sha256; tap выгружается ниже);
+      # .sha256 для DMG и установщика дописывает следующий шаг.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           merge-multiple: true
           path: ${{ runner.temp }}/dist
+      # .sha256 рядом с DMG и установщиком (у пакета Arch он уже есть): по нему приложение сверяет скачанное.
+      - name: sha256 для DMG и установщика Windows
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          for f in slvs-"$VERSION"-arm64.dmg slvs-"$VERSION"-x64-setup.exe; do
+            [ -f "$f" ] || { echo "::error::Нет $f"; ls -la; exit 1; }
+            sha256sum "$f" > "$f.sha256"
+            sha256sum -c "$f.sha256"
+          done
       # Шаблоны desk-rs/packaging → файлы tap: владелец и репозиторий — отсюда, версия и sha256 — из сборок.
       - name: Cask, манифест Scoop, README tap, заметки релиза
         run: |

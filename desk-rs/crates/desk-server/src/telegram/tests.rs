@@ -553,7 +553,7 @@ async fn update_command_and_later() {
     let t = start(true).await;
     let tg = t.e.desk.telegram.clone();
     t.fake.message(OWNER, "/update", None);
-    wait(|| card_text(&t, "нет install.json"), "без установки").await;
+    wait(|| card_text(&t, "недоступно для этой установки"), "без установки").await;
     let r = install(&t, "exit 0\n");
     t.fake.message(OWNER, "/update", None);
     wait_long(|| card_text(&t, &format!("Установлена последняя версия: {}", &r.installed[..7])), "последняя версия").await;

@@ -141,6 +141,22 @@ fn update_card_escaped_limited_and_blocked() {
     assert_eq!(short("abc"), "abc");
 }
 
+/// Готовая сборка: версии и заметки релиза; менеджер пакетов — команда без «Обновить».
+#[test]
+fn release_card_shows_version_notes_and_command() {
+    use crate::update::CheckResult;
+    let c = CheckResult { available: true, current: "0.1.11".into(), latest: "0.1.12".into(), kind: "nsis".into(), notes: "<i>Исправления</i>".into(), ..Default::default() };
+    let r = update_card(&c, None, false, "", &[]);
+    let v = visible(&r.text);
+    assert!(v.contains("Установлена: 0.1.11 → новая: 0.1.12") && r.text.contains("&lt;i&gt;Исправления"), "{v}");
+    assert_eq!(r.rows[0][0], ("⬆️ Обновить".to_string(), Act::Update));
+    let brew = CheckResult { kind: "brew".into(), command: Some("brew upgrade --cask slvs".into()), ..c };
+    let r = update_card(&brew, None, false, "", &[]);
+    assert!(visible(&r.text).contains("brew upgrade --cask slvs"));
+    assert_eq!(r.rows, vec![vec![("Позже".to_string(), Act::Later)]]);
+    assert_eq!(short("0.1.12-3-gabc1234"), "0.1.12-3-gabc1234");
+}
+
 #[test]
 fn long_command_fits_telegram_limit() {
     let words: Vec<String> = (0..900).map(|i| format!("step{i}")).collect();

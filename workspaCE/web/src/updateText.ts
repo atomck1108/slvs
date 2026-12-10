@@ -1,6 +1,16 @@
 import type { UpdateStatus } from '../../shared/types.ts';
 import { plural } from './format.ts';
 
+/** Готовая сборка (DMG, установщик Windows, пакет Arch, Scoop, Homebrew), а не клон исходников. */
+export function isRelease(s: Pick<UpdateStatus, 'kind'>): boolean {
+  return !!s.kind && s.kind !== 'source';
+}
+
+/** Коммит — первые 7 знаков; версия готовой сборки («0.1.12») — целиком. */
+export function shortRef(ref: string): string {
+  return ref.includes('.') ? ref : ref.slice(0, 7);
+}
+
 /** Ключ «Позже»: новое в origin и HEAD клона. */
 export function updateKey(s: Pick<UpdateStatus, 'latest' | 'head'>): string {
   return s.head ? `${s.latest}:${s.head}` : s.latest;

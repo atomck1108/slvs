@@ -1,7 +1,7 @@
-// Типы API: обновление S.L.V.S. из клона. Все импортируются через shared/types.ts.
+// Типы API: обновление S.L.V.S. из клона или готовой сборки из релиза. Все импортируются через shared/types.ts.
 
 export interface UpdateStatus {
-  /** Есть install.json — приложение поставлено скриптом из клона. */
+  /** Обновление из программы есть: клон с install.json или готовая сборка из релиза. */
   configured: boolean;
   available: boolean;
   current: string;
@@ -28,6 +28,16 @@ export interface UpdateStatus {
   noOrigin: boolean;
   /** Адрес origin клона (пусто — не подключён). */
   originUrl: string;
+  /** Как поставлено приложение: source — клон с install.json; готовая сборка — nsis | scoop | dmg | brew | arch. */
+  kind?: string;
+  /** Заметки релиза (готовая сборка). */
+  notes?: string;
+  /** Страница релиза (готовая сборка). */
+  releaseUrl?: string;
+  /** Готовую сборку обновляет менеджер пакетов или root: команда вместо кнопки «Обновить». */
+  command?: string;
+  /** Файл релиза для этой платформы. */
+  asset?: string;
   /** Проект панели с клоном установки: в нём веб предлагает подключить свой репозиторий. */
   installProject?: string;
   checking: boolean;

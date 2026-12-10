@@ -128,6 +128,13 @@ pub(super) fn place(f: &Field) {
         f.scroll.set_size_request(w, h as i32);
     }
     f.scroll.show();
+    // Пока поле росло, а его окно ещё не вырастало, GTK прокручивал текст за кареткой вверх; когда всё
+    // уместилось, этот сдвиг остаётся (верх обрезан, снизу пусто): без прокрутки — нулевой.
+    if content <= h {
+        if let Some(adj) = f.view.vadjustment().filter(|a| a.value() != 0.0) {
+            adj.set_value(0.0);
+        }
+    }
     if h as i32 != old {
         let id = {
             let mut st = f.st.borrow_mut();

@@ -149,10 +149,10 @@ impl Telegram {
 
     /// `/update`: проверить и прислать карточку; `None` — карточка отправлена.
     pub(super) async fn update_command(&self, desk: &Arc<Desk>) -> Option<String> {
-        if desk.updater.install_info().is_none() {
-            return Some("Обновление из программы недоступно: нет install.json — поставьте S.L.V.S. скриптом install-linux.sh.".into());
-        }
         let s = desk.updater.status().await;
+        if !s.configured {
+            return Some("Обновление из программы недоступно для этой установки: поставьте S.L.V.S. скриптом install-linux.sh или из релиза (DMG, установщик Windows, пакет Arch).".into());
+        }
         if is_running(s.state) {
             let stage = s.stage.map(|st| format!(": {} ({}/{})", st.label, st.index, st.total)).unwrap_or_default();
             return Some(format!("{}{stage}, {}%", crate::update::ALREADY, (s.progress * 100.0).round() as i64));
@@ -164,7 +164,8 @@ impl Telegram {
             return Some(format!("Проверка не удалась: {e}"));
         }
         if !s.check.available {
-            return Some(format!("Установлена последняя версия: {} (ветка {}).", render::short(&s.check.current), s.check.branch));
+            let branch = if s.check.branch.is_empty() { String::new() } else { format!(" (ветка {})", s.check.branch) };
+            return Some(format!("Установлена последняя версия: {}{branch}.", render::short(&s.check.current)));
         }
         self.reconcile_update(desk, true).await;
         None

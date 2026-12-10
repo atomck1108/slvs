@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UpdateStatus } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
-import { useDesk, type ToastTone } from '../desk.ts';
+import { copyText, useDesk, type ToastTone } from '../desk.ts';
 import { plural } from '../format.ts';
 import { Icon } from './Icon.tsx';
-import { updateKey, updateTaskLine, updateTitle } from '../updateText.ts';
+import { isRelease, shortRef, updateKey, updateTaskLine, updateTitle } from '../updateText.ts';
 
 const DISMISSED_KEY = 'slvs.update.dismissed';
 const FAILED_KEY = 'slvs.update.failedDismissed';
@@ -29,7 +29,7 @@ function writeKey(key: string, value: string) {
   }
 }
 
-const short = (sha: string) => sha.slice(0, 7);
+const short = shortRef;
 
 function minutes(sec: number): string {
   if (sec < 60) return 'меньше минуты';
@@ -39,7 +39,8 @@ function minutes(sec: number): string {
 
 /**
  * Плашка «Вышла новая версия» под верхней панелью: что нового, «Обновить» и ход сборки с полосой.
- * На ПК и на привязанном телефоне (`remote`); только если приложение поставлено из клона.
+ * На ПК и на привязанном телефоне (`remote`). Клон с install.json — коммиты и сборка; готовая сборка —
+ * версия и заметки релиза, скачивание и установка кнопкой (Windows, macOS) или команда менеджера пакетов.
  */
 export function UpdateBanner({
   eventTick,
@@ -109,7 +110,7 @@ export function UpdateBanner({
     lastManual.current = manualTick;
     void api<UpdateStatus>('/api/update').then((s) => {
       setStatus(s);
-      if (!s.configured) notify('Обновление из программы недоступно: поставьте S.L.V.S. скриптом install-linux.sh', 'error');
+      if (!s.configured) notify('Обновление из программы недоступно для этой установки: поставьте S.L.V.S. скриптом install-linux.sh или из релиза', 'error');
       else if (s.error) notify(`Проверка обновлений: ${s.error}`, 'error');
       else if (s.available) {
         setDismissed(null);
@@ -357,12 +358,17 @@ export function UpdateBanner({
   const local = status.localCount ?? 0;
   const localCommits = status.localCommits ?? [];
   const merged = task?.state === 'merged';
+  const release = isRelease(status);
+  const notes = release ? (status.notes ?? '') : '';
+  const command = release ? status.command : undefined;
   return (
     <div className={`update-banner${open ? ' open' : ''}`}>
       <div className="update-row">
         <Icon name="download" />
-        <span className="update-title">{merged ? updateTaskLine(task) : updateTitle(n, local)}</span>
-        {status.commits.length + localCommits.length > 0 && (
+        <span className="update-title">
+          {release ? `Вышла S.L.V.S. ${status.latest} (у вас ${status.current})` : merged ? updateTaskLine(task) : updateTitle(n, local)}
+        </span>
+        {status.commits.length + localCommits.length + notes.length > 0 && (
           <button
             className="btn ghost small"
             onClick={() => setOpen(!open)}
@@ -372,24 +378,47 @@ export function UpdateBanner({
           </button>
         )}
         <div className="update-actions">
-          <button
-            className="btn primary small"
-            onClick={() => void apply()}
-            disabled={!status.canApply || starting}
-            title={
-              status.blocked ??
-              (merged
-                ? 'сборка влитого обновления; приложение перезапустится само, прежняя сборка останется для отката'
-                : status.noOrigin
-                  ? `локальные коммиты клона (слитые задачи доски) и сборка; приложение перезапустится само`
-                  : status.diverged
-                    ? `задача обновления: слияние origin/${status.branch} с вашими правками в отдельном worktree, проверки и ревью; клон не трогается, ставится потом этой же кнопкой`
-                    : `git pull и сборка (${status.branch}); приложение перезапустится само`)
-            }
-          >
-            {starting ? <span className="spinner small" /> : null}
-            {merged ? 'Установить' : 'Обновить'}
-          </button>
+          {release && status.releaseUrl && (
+            <a
+              className="btn ghost small"
+              href={status.releaseUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Релиз
+            </a>
+          )}
+          {command ? (
+            <button
+              className="btn primary small"
+              onClick={() => void copyText(command, notify)}
+              title="Эту установку обновляет менеджер пакетов: выполните команду в терминале"
+            >
+              <Icon name="copy" />
+              Скопировать команду
+            </button>
+          ) : (
+            <button
+              className="btn primary small"
+              onClick={() => void apply()}
+              disabled={!status.canApply || starting}
+              title={
+                status.blocked ??
+                (release
+                  ? `скачать ${status.asset ?? 'файл релиза'}, сверить размер и sha256, установить; приложение перезапустится само, при ошибке останется прежняя версия`
+                  : merged
+                    ? 'сборка влитого обновления; приложение перезапустится само, прежняя сборка останется для отката'
+                    : status.noOrigin
+                      ? `локальные коммиты клона (слитые задачи доски) и сборка; приложение перезапустится само`
+                      : status.diverged
+                        ? `задача обновления: слияние origin/${status.branch} с вашими правками в отдельном worktree, проверки и ревью; клон не трогается, ставится потом этой же кнопкой`
+                        : `git pull и сборка (${status.branch}); приложение перезапустится само`)
+              }
+            >
+              {starting ? <span className="spinner small" /> : null}
+              {merged ? 'Установить' : 'Обновить'}
+            </button>
+          )}
           <button
             className="btn ghost small"
             onClick={() => {
@@ -402,6 +431,11 @@ export function UpdateBanner({
           </button>
         </div>
       </div>
+      {command && (
+        <div className="update-note">
+          Эту установку обновляет {status.kind === 'arch' ? 'pacman (нужен root)' : status.kind === 'brew' ? 'Homebrew' : 'Scoop'}: <code>{command}</code>
+        </div>
+      )}
       {(status.blocked || status.error) && (
         <div className="update-note">{status.blocked ?? `Последняя проверка не удалась: ${status.error}`}</div>
       )}
@@ -411,7 +445,8 @@ export function UpdateBanner({
           {status.installProject && <a href={`#/p/${status.installProject}/settings`}>Подключить свой репозиторий</a>}
         </div>
       )}
-      {open && (
+      {open && notes && <div className="update-notes">{notes}</div>}
+      {open && !release && (
         <ul className="update-commits">
           {status.commits.map((c) => (
             <li key={c.sha}>

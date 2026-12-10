@@ -60,6 +60,8 @@ struct FieldState {
     trace_pending: bool,
     /// Отрисовка сразу после изменения уже заказана (`paint_now`).
     paint_queued: bool,
+    /// Перестановка поля после раскладки уже заказана (`queue_place`).
+    place_queued: bool,
     undo: Vec<(String, i32)>,
     redo: Vec<(String, i32)>,
     last_edit: Option<(Instant, bool)>,

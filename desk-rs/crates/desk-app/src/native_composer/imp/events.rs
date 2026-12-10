@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// Поставить поле на место после раскладки (раз за проход главного цикла, сколько бы сигналов ни пришло).
+fn queue_place(f: &Field) {
+    if std::mem::replace(&mut f.st.borrow_mut().place_queued, true) {
+        return;
+    }
+    let f2 = f.clone();
+    glib::idle_add_local_once(move || {
+        f2.st.borrow_mut().place_queued = false;
+        place(&f2);
+    });
+}
+
 pub(super) fn connect(f: &Field) {
     let view = &f.view;
     let Some(buffer) = view.buffer() else { return };
@@ -29,8 +41,7 @@ pub(super) fn connect(f: &Field) {
             }
             paint_now(&field);
             // Высота по тексту — когда GTK разложит строки (после кадра).
-            let f2 = field.clone();
-            glib::idle_add_local_once(move || place(&f2));
+            queue_place(&field);
         });
     }
     {
@@ -39,10 +50,16 @@ pub(super) fn connect(f: &Field) {
     }
     {
         let field = f.clone();
-        view.connect_size_allocate(move |_, _| {
-            let f2 = field.clone();
-            glib::idle_add_local_once(move || place(&f2));
-        });
+        view.connect_size_allocate(move |_, _| queue_place(&field));
+    }
+    {
+        // GTK раскладывает длинный текст по частям, в простое: высота строк уточняется уже после
+        // `changed` буфера и без смены размера окна поля. Единственный след — `upper` адъюстмента:
+        // без этого поле оставалось ниже текста, пока не нажмут что-нибудь ещё.
+        if let Some(adj) = view.vadjustment() {
+            let field = f.clone();
+            adj.connect_changed(move |_| queue_place(&field));
+        }
     }
     {
         let st = f.st.clone();

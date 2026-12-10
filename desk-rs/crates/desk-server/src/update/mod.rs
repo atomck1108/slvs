@@ -1,8 +1,10 @@
 //! Обновление S.L.V.S. из клона исходников: проверка новых коммитов, сборка и переустановка
-//! кнопкой из интерфейса.
+//! кнопкой из интерфейса. Готовые сборки (DMG, установщик Windows, пакет Arch, Scoop, Homebrew) —
+//! из релизов публичного зеркала: `release.rs` (вид установки, GitHub, версии, sha256) и `binary.rs`
+//! (скачивание, установка, перезапуск).
 //!
 //! * `desk-rs/scripts/install-linux.sh` пишет `DATA_DIR/install.json`: клон, ветка, коммит сборки.
-//!   Без этого файла (старая установка) обновление молчит.
+//!   Без этого файла — готовая сборка ([`InstallKind`]); сборка из `target/` и прочее — молчит.
 //! * Проверка: `git fetch origin <ветка>` в клоне и сравнение установленного коммита с
 //!   `origin/<ветка>` («новое в origin») и с HEAD клона («локальные изменения, не установлены»: их
 //!   вливает в клон доска, когда S.L.V.S. — её проект, `board/selfproj.rs`) — при старте, раз в 30
@@ -133,6 +135,20 @@ pub struct CheckResult {
     pub no_origin: bool,
     /// Адрес `origin` клона (пусто — нет).
     pub origin_url: String,
+    /// Как поставлено приложение: source (клон) или готовая сборка — nsis | scoop | dmg | brew | arch.
+    pub kind: String,
+    /// Заметки релиза (готовая сборка).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    /// Страница релиза (готовая сборка).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub release_url: String,
+    /// Готовую сборку обновляет менеджер пакетов или root: команда вместо кнопки.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Файл релиза для этой платформы (готовая сборка).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
 }
 
 /// Идущее или последнее неудачное обновление (`DATA_DIR/update-run.json`).
@@ -238,10 +254,14 @@ pub struct UpdateStatus {
     /// Прежняя сборка для отката (`None` — нечем откатываться).
     pub rollback: Option<RollbackInfo>,
 }
+mod binary;
 mod check;
 mod env;
 mod merge_task;
 mod progress;
+mod release;
+#[cfg(test)]
+mod release_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -249,6 +269,8 @@ pub use check::*;
 pub use env::*;
 pub use merge_task::*;
 pub use progress::*;
+pub use release::*;
+pub use binary::*;
 
 // ---------- обновлятор ----------
 
@@ -258,6 +280,8 @@ struct Inner {
     checking: bool,
     /// Наибольшая показанная доля для обновления, начатого в `run_started` (полоса не идёт назад).
     max_progress: (i64, f64),
+    /// Идёт установка готовой сборки (`binary.rs`).
+    bin: Option<BinRun>,
 }
 
 pub struct Updater {
@@ -269,6 +293,15 @@ pub struct Updater {
     check_lock: tokio::sync::Mutex<()>,
     /// Идёт `apply` (проверка и слияние до запуска скрипта): второй вызов сразу получает отказ.
     applying: AtomicBool,
+    /// Версия этой сборки ([`crate::VERSION`]; в тестах — своя).
+    pub(crate) version: String,
+    http: reqwest::Client,
+    /// Адрес GitHub API ([`GITHUB_API`]; в тестах — заглушка).
+    pub(crate) api_base: String,
+    /// Зеркало с релизами ([`PUBLIC_REPO`]; `None` — готовая сборка релизы не проверяет).
+    pub(crate) repo: Option<String>,
+    /// Подменённое описание установки (тесты); `None` — [`Probe::current`].
+    pub(crate) probe: Mutex<Option<Probe>>,
 }
 
 /// Сбрасывает [`Updater::applying`], чем бы ни кончился `apply`.
@@ -294,7 +327,24 @@ pub fn now_secs() -> i64 {
 
 impl Updater {
     pub fn new(data_dir: PathBuf, bus: Bus, baked: Option<String>) -> Arc<Updater> {
-        Arc::new(Updater { data_dir, bus, baked, inner: Mutex::new(Inner::default()), check_lock: tokio::sync::Mutex::new(()), applying: AtomicBool::new(false) })
+        let repo = PUBLIC_REPO.map(str::to_string);
+        Self::with(data_dir, bus, baked, crate::VERSION.to_string(), GITHUB_API.to_string(), repo, None)
+    }
+
+    pub(crate) fn with(data_dir: PathBuf, bus: Bus, baked: Option<String>, version: String, api_base: String, repo: Option<String>, probe: Option<Probe>) -> Arc<Updater> {
+        Arc::new(Updater {
+            data_dir,
+            bus,
+            baked,
+            inner: Mutex::new(Inner::default()),
+            check_lock: tokio::sync::Mutex::new(()),
+            applying: AtomicBool::new(false),
+            version,
+            http: http_client(),
+            api_base,
+            repo,
+            probe: Mutex::new(probe),
+        })
     }
 
     pub fn install_info(&self) -> Option<InstallInfo> {
@@ -355,13 +405,21 @@ impl Updater {
         info.commit.clone()
     }
 
-    /// Проверка обновлений (без `install.json` — `None`).
+    /// Проверка обновлений: клон (`install.json`) или релиз зеркала для готовой сборки (по запросу —
+    /// сразу, не дожидаясь часа). Установка, которая не обновляется из программы, — `None`.
     pub async fn check(&self) -> Option<CheckResult> {
-        let info = self.install_info()?;
+        let Some(info) = self.install_info() else {
+            let kind = self.install_kind();
+            return match self.tracks_releases(kind) {
+                true => Some(self.check_release(kind, true).await),
+                false => None,
+            };
+        };
         let _guard = self.check_lock.lock().await;
         self.inner.lock().unwrap().checking = true;
         let current = self.current_commit(&info).await;
-        let result = check_repo(Path::new(&info.repo), &info.branch, &current).await;
+        let mut result = check_repo(Path::new(&info.repo), &info.branch, &current).await;
+        result.kind = InstallKind::Source.key().to_string();
         {
             let mut inner = self.inner.lock().unwrap();
             inner.checking = false;
@@ -392,7 +450,7 @@ impl Updater {
     /// Состояние для интерфейса; заодно подводит итог закончившегося обновления.
     pub async fn status(&self) -> UpdateStatus {
         let Some(info) = self.install_info() else {
-            return UpdateStatus { state: "idle", ..Default::default() };
+            return self.binary_status(self.install_kind());
         };
         let mut s = UpdateStatus { configured: true, state: "idle", ..Default::default() };
         {
@@ -402,6 +460,7 @@ impl Updater {
                 current: info.commit.clone(),
                 branch: info.branch.clone(),
                 repo: info.repo.clone(),
+                kind: InstallKind::Source.key().to_string(),
                 ..Default::default()
             });
         }
@@ -681,7 +740,7 @@ impl Updater {
 /// Что сделало «Обновить».
 #[derive(Debug, Clone, PartialEq)]
 pub enum Started {
-    /// Идёт сборка и установка.
+    /// Идёт сборка и установка (готовая сборка — скачивание и установка релиза).
     Build,
     /// Заведена задача обновления (свои правки + новое в origin).
     Task { project: String, id: String, number: u64 },
@@ -691,6 +750,12 @@ pub enum Started {
 /// origin — задача обновления в проекте с клоном установки (`board/selfproj.rs`). Пока она не
 /// закрыта, второй не заводится.
 pub async fn start(desk: &Arc<crate::Desk>) -> Result<Started, String> {
+    if desk.updater.install_info().is_none() {
+        // Готовая сборка: скачать и поставить релиз зеркала; перед закрытием — снимок для продолжения.
+        let d = desk.clone();
+        desk.updater.apply_binary(Box::new(move || crate::resume::on_shutdown(&d, "update"))).await?;
+        return Ok(Started::Build);
+    }
     if let Some(v) = crate::board::selfproj::update_task_view(desk).await.filter(|v| matches!(v.state, "running" | "blocked")) {
         return Err(format!("Уже идёт задача обновления #{} «{}»", v.number, v.title));
     }
@@ -803,16 +868,23 @@ pub fn spawn_detached(script: &Path, args: &[&str], cwd: &Path, lock: &Path, log
     Ok(())
 }
 
-/// Проверка при старте и раз в 30 минут; изменения — событием во фронт.
+/// Проверка при старте и раз в 30 минут (релизы зеркала для готовой сборки — не чаще раза в час,
+/// [`RELEASE_EVERY_SECS`]); изменения — событием во фронт. Только проверка: ставит человек.
 pub async fn check_loop(updater: Arc<Updater>) {
     tokio::time::sleep(Duration::from_secs(5)).await;
     loop {
-        if updater.install_info().is_some() {
-            let before = updater.inner.lock().unwrap().check.as_ref().map(|c| c.latest.clone());
-            let after = updater.check().await.map(|c| c.latest);
-            if after != before {
-                updater.bus.emit(DeskEvent::UpdateChanged { manual: false });
+        let before = updater.inner.lock().unwrap().check.as_ref().map(|c| (c.latest.clone(), c.error.is_some()));
+        let after = if updater.install_info().is_some() {
+            updater.check().await
+        } else {
+            let kind = updater.install_kind();
+            match updater.tracks_releases(kind) {
+                true => Some(updater.check_release(kind, false).await),
+                false => None,
             }
+        };
+        if after.map(|c| (c.latest, c.error.is_some())) != before {
+            updater.bus.emit(DeskEvent::UpdateChanged { manual: false });
         }
         tokio::time::sleep(CHECK_EVERY).await;
     }

@@ -5,8 +5,11 @@ use super::*;
 /// Сколько новых коммитов показать в карточке новой версии.
 pub const UPDATE_COMMITS: usize = 8;
 
-/// Короткий коммит: «a1b2c3d».
+/// Короткий коммит: «a1b2c3d»; версия готовой сборки («0.1.12») — целиком.
 pub fn short(sha: &str) -> &str {
+    if sha.contains('.') {
+        return sha;
+    }
     sha.get(..7).unwrap_or(sha)
 }
 
@@ -22,6 +25,9 @@ fn commit_list(commits: &[crate::update::UpdateCommit], total: usize) -> String 
 /// Карточка «Новая версия»: версии, коротко коммиты, «Обновить» / «Позже» (или почему кнопкой нельзя).
 /// `retry` — прошлое обновление не удалось: кнопка «Повторить».
 pub fn update_card(c: &crate::update::CheckResult, blocked: Option<&str>, retry: bool, panel_url: &str, known: &[&str]) -> Rendered {
+    if !c.kind.is_empty() && c.kind != "source" {
+        return release_card(c, blocked, retry, panel_url, known);
+    }
     let mut lines = vec![Line("⬆️ Новая версия S.L.V.S.".into())];
     let to = if c.count > 0 { short(&c.latest) } else { short(&c.head) };
     lines.push(Line(format!("Установлена: {} → новая: {to} (ветка {})", short(&c.current), c.branch)));
@@ -41,6 +47,39 @@ pub fn update_card(c: &crate::update::CheckResult, blocked: Option<&str>, retry:
         lines.push(Line(format!("⚠️ Кнопкой не обновить: {}", clip(b, 300))));
     } else {
         lines.push(Line("Сборка идёт в фоне, потом панель перезапустится; итог придёт сюда.".into()));
+        row.push((if retry { "🔄 Повторить" } else { "⬆️ Обновить" }.to_string(), Act::Update));
+    }
+    row.push(("Позже".to_string(), Act::Later));
+    if !panel_url.trim().is_empty() {
+        lines.push(blank());
+        lines.push(Line(format!("Панель: {}", panel_url.trim())));
+    }
+    Rendered { text: assemble(lines, known), rows: vec![row] }
+}
+
+/// Сколько символов заметок релиза показать в карточке.
+const NOTES_IN_CARD: usize = 800;
+
+/// Карточка новой версии готовой сборки: версии, заметки релиза; «Обновить» — если программа ставит
+/// сама (Windows, macOS), иначе команда менеджера пакетов.
+fn release_card(c: &crate::update::CheckResult, blocked: Option<&str>, retry: bool, panel_url: &str, known: &[&str]) -> Rendered {
+    let mut lines = vec![Line(format!("⬆️ Вышла S.L.V.S. {}", c.latest)), Line(format!("Установлена: {} → новая: {}", c.current, c.latest))];
+    if !c.notes.is_empty() {
+        lines.push(blank());
+        lines.push(Long(clip(&c.notes, NOTES_IN_CARD)));
+    }
+    if !c.release_url.is_empty() {
+        lines.push(Line(format!("Релиз: {}", c.release_url)));
+    }
+    let mut row = Vec::new();
+    lines.push(blank());
+    if let Some(cmd) = &c.command {
+        lines.push(Line("Эту установку обновляет менеджер пакетов — выполните в терминале:".into()));
+        lines.push(Code("", cmd.clone()));
+    } else if let Some(b) = blocked {
+        lines.push(Line(format!("⚠️ Кнопкой не обновить: {}", clip(b, 300))));
+    } else {
+        lines.push(Line("Скачается файл релиза, сверится sha256, потом установка и перезапуск панели; итог придёт сюда.".into()));
         row.push((if retry { "🔄 Повторить" } else { "⬆️ Обновить" }.to_string(), Act::Update));
     }
     row.push(("Позже".to_string(), Act::Later));

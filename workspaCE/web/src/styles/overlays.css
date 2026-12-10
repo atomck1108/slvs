@@ -192,6 +192,14 @@
   gap: 3px;
 }
 
+.update-notes {
+  padding: 6px 0 2px 26px;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .update-commits code {
   font-family: var(--mono);
   font-size: 12px;
