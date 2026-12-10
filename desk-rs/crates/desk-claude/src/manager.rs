@@ -2,7 +2,7 @@
 //! и маршруты `/api/claude/*` из app.ts без HTTP).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -53,6 +53,42 @@ pub fn find_claude() -> PathBuf {
     if let Some(p) = std::env::var_os("CLAUDE_PATH").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);
     }
+    search_claude().unwrap_or_else(|| PathBuf::from("claude"))
+}
+
+/// Идёт установка Claude Code (мастер панели): ошибка «нет Claude Code» просит подождать.
+pub static CLAUDE_INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Бинарник для новой сессии: заданный, если он есть; иначе — поиск заново (Claude Code поставили
+/// после старта панели или `CLAUDE_PATH` устарел). Не нашли и так — ошибка с подсказкой, что делать.
+pub fn usable_claude(chosen: &Path) -> anyhow::Result<PathBuf> {
+    pick_claude(chosen, claude_present, search_claude).ok_or_else(|| {
+        if CLAUDE_INSTALLING.load(std::sync::atomic::Ordering::Relaxed) {
+            anyhow::anyhow!("Claude Code не установлен — идёт установка (Настройки → Программы), повторите через минуту")
+        } else {
+            anyhow::anyhow!(
+                "Claude Code не установлен (не найден {}) — Настройки → Программы → «Поставить недостающее»",
+                chosen.display()
+            )
+        }
+    })
+}
+
+/// Сохранённый путь, если он есть, иначе найденный заново; `None` — нет нигде.
+fn pick_claude(chosen: &Path, present: impl Fn(&Path) -> bool, search: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+    if present(chosen) {
+        return Some(chosen.to_path_buf());
+    }
+    search()
+}
+
+/// Путь — файл (на Windows и с `PATHEXT`); голое имя — есть в `PATH`.
+fn claude_present(p: &Path) -> bool {
+    crate::command::which(p.as_os_str()).is_some()
+}
+
+/// `claude` в `PATH` и местах установки по умолчанию, без `CLAUDE_PATH`.
+pub fn search_claude() -> Option<PathBuf> {
     let names: Vec<String> = if cfg!(windows) {
         let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT".into());
         std::iter::once("claude.exe".to_string())
@@ -71,11 +107,11 @@ pub fn find_claude() -> PathBuf {
         for name in &names {
             let candidate = dir.join(name);
             if candidate.is_file() {
-                return candidate;
+                return Some(candidate);
             }
         }
     }
-    PathBuf::from("claude")
+    None
 }
 
 #[derive(Debug, Clone)]
@@ -551,5 +587,22 @@ impl SessionManager {
 
     pub fn stored_count(&self, project: &str, task: &str) -> usize {
         self.shared.store.count(project, task)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_is_searched_again_only_when_the_saved_one_is_gone() {
+        let saved = Path::new("/opt/claude");
+        let found = PathBuf::from("/home/u/.local/bin/claude");
+        // Есть — берём его, не ищем.
+        assert_eq!(pick_claude(saved, |_| true, || panic!("не искать")), Some(saved.to_path_buf()));
+        // Нет (поставили после старта, CLAUDE_PATH устарел) — ищем заново.
+        assert_eq!(pick_claude(saved, |_| false, || Some(found.clone())), Some(found));
+        // Нет нигде — ошибка с подсказкой у вызывающего.
+        assert_eq!(pick_claude(Path::new("claude"), |_| false, || None), None);
     }
 }

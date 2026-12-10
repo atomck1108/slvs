@@ -13,7 +13,6 @@ import { DiskBanner } from './components/DiskSettings.tsx';
 import { SetupBanner } from './components/SetupSettings.tsx';
 import { workTaskRefLabel } from './components/WorkTaskList.tsx';
 import { DeskContext, LinkContext, type DeskContextValue, type LinkContextValue } from './desk.ts';
-import { generalActions, taskActions, workGeneralActions, workTaskActions } from './prompts.ts';
 import { clip, useHashRoute } from './app/route.ts';
 import { usePairing } from './app/usePairing.ts';
 import { useProjects } from './app/useProjects.ts';
@@ -114,22 +113,19 @@ export function App() {
     ? {
         taskKey: selectedId ? String(selectedId) : null,
         taskLabel: selectedId ? clip(`#${selectedId}${selectedTask ? ` · ${selectedTask.title}` : ''}`) : null,
-        actions: selectedTask ? taskActions(selectedTask) : generalActions,
         cwd: status.data?.claude.cwd ?? null,
       }
     : {
         taskKey: workKey,
         taskLabel: workKey ? (workTask ? clip(`${workTaskRefLabel(workTask)} ${workTask.title}`.trim()) : workKey) : null,
-        actions: project ? (workTask ? workTaskActions(project, workTask) : workGeneralActions(project)) : [],
         cwd: project?.claudeCwd ?? null,
       };
-  // Чат поверх страницы (кнопка «Чат», карточка, «Куратор»): свой ключ и подпись, быстрые действия — общие.
+  // Чат поверх страницы (кнопка «Чат», карточка, «Куратор»): свой ключ и подпись.
   const claude = chatPlace
     ? {
         ...pageChat,
         taskKey: chatPlace.key,
         taskLabel: chatPlace.key === null ? null : chatPlace.label,
-        actions: chatPlace.key === null ? (isRedmine ? generalActions : project ? workGeneralActions(project) : []) : pageChat.taskKey === chatPlace.key ? pageChat.actions : [],
       }
     : pageChat;
   const hasSelection = Boolean(selectedId || workKey);
@@ -279,7 +275,6 @@ export function App() {
               onCurator={project?.features.board ? goCurator : undefined}
               taskLabel={claude.taskLabel}
               cwd={claude.cwd}
-              actions={claude.actions}
               focusSessionId={chat.focusSession}
               onFocusUsed={chat.clearFocus}
               request={chat.request}

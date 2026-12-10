@@ -1,10 +1,14 @@
 //! Мастер первого запуска: чего не хватает панели — Git, Node.js, Claude Code, CLIProxyAPI — и
 //! установка недостающего одной кнопкой.
 //!
-//! Ставит сам только на Windows (без прав администратора: Node.js — архивом в
-//! `%LOCALAPPDATA%\slvs-tools\node`, Claude Code — официальным установщиком в `~\.local\bin`, Git — через
-//! winget для пользователя, CLIProxyAPI — релизом с GitHub и автозапуском ключом Run). На Linux и macOS
-//! это делают `install-linux.sh` / `install-macos.sh`, мастер только показывает, чего нет.
+//! Всё без прав администратора. Windows: Node.js — архивом в `%LOCALAPPDATA%\slvs-tools\node`, Claude Code —
+//! официальным установщиком в `~\.local\bin`, Git — через winget для пользователя, CLIProxyAPI — релизом
+//! с GitHub и автозапуском ключом Run. Linux и macOS: Claude Code — официальным `install.sh` в
+//! `~/.local/bin` (запасной путь — npm), CLIProxyAPI — релизом с GitHub; Git на macOS — окно Apple
+//! `xcode-select --install`; остальное — подсказкой (пакетный менеджер системы).
+//!
+//! Без Claude Code на Linux и macOS сервер при старте ставит его сам ([`auto_install_claude`]).
+//! Необязательные программы (gh, uv, Node.js на Linux/macOS) только показываются: в `missing` не входят.
 //!
 //! Без окна — [`cli`]: `slvs.exe --setup` (установщик NSIS после копирования файлов) и
 //! `slvs.exe --cliproxy-autostart` (ключ Run: поднять прокси без консольного окна и выйти).
@@ -30,6 +34,9 @@ pub const SETUP_ARG: &str = "--setup";
 /// Node.js: та же ветка, что ставит install-macos.sh.
 const NODE_DIST: &str = "https://nodejs.org/dist/latest-v24.x";
 const CLAUDE_INSTALL_PS1: &str = "https://claude.ai/install.ps1";
+const CLAUDE_INSTALL_SH: &str = "https://claude.ai/install.sh";
+/// Подсказка о входе после установки Claude Code.
+const LOGIN_HINT: &str = "войдите: откройте терминал и выполните claude, либо подключите CLIProxy (Настройки → CLIProxy)";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +48,10 @@ pub struct Tool {
     pub version: Option<String>,
     /// Что сделать, если нет (или что ещё не так).
     pub hint: String,
+    /// Мастер ставит сам на этой ОС (иначе — только подсказка).
+    pub installable: bool,
+    /// Необязательная: без неё панель работает, в `missing` не входит.
+    pub optional: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -56,11 +67,39 @@ pub struct RunState {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub os: &'static str,
-    /// Мастер умеет ставить сам (Windows).
+    /// Мастер умеет поставить сам хоть что-то из обязательного на этой ОС.
     pub can_install: bool,
     pub tools: Vec<Tool>,
+    /// Ключи недостающих обязательных программ.
     pub missing: Vec<&'static str>,
+    /// Claude Code есть, но без входа: ни CLIProxy, ни учётных данных — подсказка, не помеха.
+    pub login: Option<String>,
     pub run: RunState,
+}
+
+/// Как мастер обходится с программой на ОС (`std::env::consts::OS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Kind {
+    optional: bool,
+    installable: bool,
+}
+
+fn kind(key: &str, os: &str) -> Kind {
+    let windows = os == "windows";
+    match key {
+        // macOS: окно Apple с Command Line Tools (`xcode-select --install`), Linux — пакетный менеджер.
+        "git" => Kind { optional: false, installable: windows || os == "macos" },
+        // Windows: нужен для MCP на npx и ставится архивом; Linux/macOS — пакетным менеджером, по желанию.
+        "node" => Kind { optional: !windows, installable: windows },
+        "claude" | "cliproxy" => Kind { optional: false, installable: true },
+        // gh, uv и прочие — только подсказка.
+        _ => Kind { optional: true, installable: false },
+    }
+}
+
+/// Недостающие обязательные.
+fn missing_of(tools: &[Tool]) -> Vec<&'static str> {
+    tools.iter().filter(|t| !t.found && !t.optional).map(|t| t.key).collect()
 }
 
 static RUN: Mutex<Option<RunState>> = Mutex::new(None);
@@ -81,30 +120,55 @@ async fn version_of(program: &Path, args: &[&str]) -> Option<String> {
 }
 
 fn tool(key: &'static str, label: &'static str, path: Option<PathBuf>, version: Option<String>, hint: &str) -> Tool {
-    Tool { key, label, found: path.is_some(), path: path.map(|p| p.display().to_string()), version, hint: hint.to_string() }
+    let k = kind(key, std::env::consts::OS);
+    Tool {
+        key,
+        label,
+        found: path.is_some(),
+        path: path.map(|p| p.display().to_string()),
+        version,
+        hint: hint.to_string(),
+        installable: k.installable,
+        optional: k.optional,
+    }
 }
 
-/// Claude Code: то же, что ищет менеджер сессий (`CLAUDE_PATH`, `PATH`, `~/.local/bin`).
+/// Программа из `PATH` и её версия.
+async fn probe(name: &str) -> (Option<PathBuf>, Option<String>) {
+    let path = which(name.as_ref());
+    let version = match &path {
+        Some(p) => version_of(p, &["--version"]).await,
+        None => None,
+    };
+    (path, version)
+}
+
+/// Claude Code: то же, что ищет менеджер сессий (`CLAUDE_PATH`, `PATH`, `~/.local/bin`); устаревший
+/// `CLAUDE_PATH` не мешает найти поставленный.
 fn claude_path() -> Option<PathBuf> {
-    let p = desk_claude::manager::find_claude();
-    if p.is_file() {
-        return Some(p);
-    }
-    which(p.as_os_str())
+    which(desk_claude::manager::find_claude().as_os_str()).or_else(desk_claude::manager::search_claude)
+}
+
+/// Claude Code вошёл сам: файл учётных данных (Linux, Windows), `oauthAccount` в `.claude.json`
+/// (macOS держит токен в Keychain) или ключ API в окружении.
+fn claude_has_login() -> bool {
+    let env_key = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].iter().any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
+    let dir = desk_claude::history::claude_config_dir();
+    let home = dirs::home_dir().unwrap_or_default();
+    let account = [home.join(".claude.json"), dir.join(".claude.json")]
+        .iter()
+        .any(|f| std::fs::read_to_string(f).is_ok_and(|s| s.contains("\"oauthAccount\"")));
+    env_key || account || dir.join(".credentials.json").is_file()
 }
 
 pub async fn status(ctx: &Ctx) -> Status {
     let windows = cfg!(windows);
-    let git = which("git".as_ref());
-    let git_v = match &git {
-        Some(p) => version_of(p, &["--version"]).await,
-        None => None,
-    };
-    let node = which("node".as_ref());
-    let node_v = match &node {
-        Some(p) => version_of(p, &["--version"]).await,
-        None => None,
-    };
+    let (git, git_v) = probe("git").await;
+    // macOS без Command Line Tools: `/usr/bin/git` — заглушка, `--version` падает. Git есть, только если ответил.
+    let git = git.filter(|_| git_v.is_some());
+    let (node, node_v) = probe("node").await;
+    let (gh, gh_v) = probe("gh").await;
+    let (uv, uv_v) = probe("uv").await;
     let claude = claude_path();
     let claude_v = match &claude {
         Some(p) => version_of(p, &["--version"]).await,
@@ -118,17 +182,30 @@ pub async fn status(ctx: &Ctx) -> Status {
         (Some(_), true, Some(false)) => "Работает; автозапуск выключен (Настройки → CLIProxy)".into(),
         _ => "Работает".into(),
     };
+    let git_hint = if windows {
+        "Git for Windows: нужен Claude Code (Git Bash) и доске (ветки задач)"
+    } else if cfg!(target_os = "macos") {
+        "Нужен доске (ветки задач) и обновлению: ставится окном Apple «Command Line Tools» (xcode-select --install)"
+    } else {
+        "Нужен доске (ветки задач) и обновлению: поставьте git пакетным менеджером системы"
+    };
+    let reachable = d.reachable;
     let tools = vec![
-        tool("git", "Git", git, git_v, if windows { "Git for Windows: нужен Claude Code (Git Bash) и доске (ветки задач)" } else { "Поставьте git пакетным менеджером системы" }),
-        tool("node", "Node.js", node, node_v, if windows { "Для MCP-серверов на npx и сборки интерфейса" } else { "Поставьте Node.js 22+ (install-linux.sh / install-macos.sh ставят сами)" }),
-        tool("claude", "Claude Code", claude, claude_v, if windows { "CLI агентов панели; после установки войдите один раз: откройте терминал, наберите claude" } else { "curl -fsSL https://claude.ai/install.sh | bash" }),
+        tool("git", "Git", git, git_v, git_hint),
+        tool("claude", "Claude Code", claude, claude_v, "CLI агентов панели; ставится в ~/.local/bin без прав администратора. После установки войдите один раз: claude в терминале (не нужно с CLIProxy или ключом API)"),
         proxy,
+        tool("node", "Node.js", node, node_v, if windows { "Для MCP-серверов на npx и сборки интерфейса" } else { "Необязательно: MCP-серверы на npx и задачи JS-проектов — Node.js 22+ пакетным менеджером системы" }),
+        tool("gh", "GitHub CLI", gh, gh_v, "Необязательно: задачи и PR GitHub, слежение за CI — https://cli.github.com, затем gh auth login"),
+        tool("uv", "uv", uv, uv_v, "Необязательно: проверка безопасности MCP и скиллов — после uv: uv tool install git+https://github.com/NVIDIA/skillspector.git"),
     ];
-    let missing = tools.iter().filter(|t| !t.found).map(|t| t.key).collect();
-    Status { os: std::env::consts::OS, can_install: windows, tools, missing, run: run_state() }
+    let missing = missing_of(&tools);
+    let claude_found = tools.iter().any(|t| t.key == "claude" && t.found);
+    let login = (claude_found && !reachable && !claude_has_login()).then(|| format!("Claude Code без входа — {LOGIN_HINT}"));
+    let can_install = tools.iter().any(|t| !t.optional && t.installable);
+    Status { os: std::env::consts::OS, can_install, tools, missing, login, run: run_state() }
 }
 
-// ---------- установка (Windows) ----------
+// ---------- установка ----------
 
 /// Куда ставится Node.js архивом.
 pub fn node_dir() -> PathBuf {
@@ -209,7 +286,32 @@ async fn add_user_path(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn install_git(log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+/// Шаг установки удался — или передан окну, где его надо закончить самому.
+enum Step {
+    Done,
+    /// Ждёт пользователя: что сделать.
+    Pending(String),
+}
+
+/// macOS: Git — из Command Line Tools; `xcode-select --install` открывает окно Apple (без прав администратора).
+async fn install_git_macos(log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
+    log("Git: открываю установщик Apple Command Line Tools (xcode-select --install)…".into());
+    let mut cmd = tokio_command("xcode-select");
+    cmd.arg("--install").stdin(std::process::Stdio::null()).kill_on_drop(true);
+    let out = tokio::time::timeout(Duration::from_secs(60), cmd.output()).await.map_err(|_| anyhow!("xcode-select: нет ответа за минуту"))??;
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    // Уже стоят (а git не ответил) или окно уже открыто — xcode-select сам говорит, что не так.
+    if !out.status.success() {
+        let last = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
+        bail!("xcode-select: код {:?}: {last}", out.status.code());
+    }
+    Ok(Step::Pending("завершите установку в окне Apple «Command Line Tools», затем нажмите «Проверить ещё раз»".into()))
+}
+
+async fn install_git(log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
+    if cfg!(target_os = "macos") {
+        return install_git_macos(log).await;
+    }
     let winget = which("winget".as_ref()).ok_or_else(|| anyhow!("нет winget — поставьте Git for Windows с https://git-scm.com/download/win"))?;
     log("Git: ставлю через winget (Git.Git, для пользователя)…".into());
     let mut cmd = tokio_command(&winget);
@@ -225,7 +327,7 @@ async fn install_git(log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
     for base in [local_app_data().join("Programs").join("Git"), PathBuf::from(std::env::var("ProgramFiles").unwrap_or_default()).join("Git")] {
         add_process_path(&base.join("cmd"));
     }
-    Ok(())
+    Ok(Step::Done)
 }
 
 /// Имя архива Node.js для Windows x64 из `SHASUMS256.txt` и его сумма.
@@ -277,7 +379,83 @@ async fn install_node(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Resul
     Ok(())
 }
 
-async fn install_claude(log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+/// Без управляющих последовательностей терминала (цвета install.sh).
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // CSI: `ESC [ … буква`; прочее — `ESC` и один знак.
+            if chars.next() == Some('[') {
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else if c != '\r' {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Linux, macOS: официальный `install.sh` — файлом, `bash` от пользователя; ставит в `~/.local/bin`.
+async fn run_install_sh(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+    log(format!("Claude Code: официальный установщик ({CLAUDE_INSTALL_SH}) в ~/.local/bin, без прав администратора…"));
+    let res = ctx.http.get(CLAUDE_INSTALL_SH).header("user-agent", "slvs-desk").timeout(Duration::from_secs(120)).send().await.with_context(|| format!("не скачать {CLAUDE_INSTALL_SH}"))?;
+    if !res.status().is_success() {
+        bail!("{CLAUDE_INSTALL_SH}: HTTP {}", res.status().as_u16());
+    }
+    let body = res.bytes().await?;
+    let file = std::env::temp_dir().join(format!("slvs-claude-install-{}.sh", std::process::id()));
+    std::fs::write(&file, &body).with_context(|| format!("не записать {}", file.display()))?;
+    let mut cmd = tokio_command("bash");
+    cmd.arg(&file).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    let out = tokio::time::timeout(Duration::from_secs(900), cmd.output()).await;
+    let _ = std::fs::remove_file(&file);
+    let out = out.map_err(|_| anyhow!("install.sh: не закончил за 15 минут"))?.context("не запустить bash")?;
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let lines: Vec<String> = text.lines().map(plain).map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    for l in lines.iter().skip(lines.len().saturating_sub(12)) {
+        log(format!("  {l}"));
+    }
+    if !out.status.success() {
+        bail!("install.sh: код {:?}", out.status.code());
+    }
+    Ok(())
+}
+
+/// Запасной путь — npm (если Node.js есть). Linux, macOS: `--prefix ~/.local` — без root, в `~/.local/bin`.
+async fn install_claude_npm(why: String, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+    let Some(npm) = which("npm".as_ref()) else {
+        bail!("Claude Code не найден после установки ({why}); npm нет — запасной путь недоступен");
+    };
+    log(format!("Claude Code: установщик не помог ({why}) — ставлю через npm…"));
+    let mut cmd = tokio_command(&npm);
+    cmd.args(["install", "-g"]);
+    if !cfg!(windows) {
+        cmd.arg("--prefix").arg(dirs::home_dir().unwrap_or_default().join(".local"));
+    }
+    cmd.arg("@anthropic-ai/claude-code").stdin(std::process::Stdio::null()).kill_on_drop(true);
+    let out = tokio::time::timeout(Duration::from_secs(900), cmd.output()).await.map_err(|_| anyhow!("npm: не закончил за 15 минут"))??;
+    if out.status.success() && claude_path().is_some() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let last = err.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("claude не найден");
+    bail!("npm: код {:?}: {last}", out.status.code())
+}
+
+async fn install_claude(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
+    if !cfg!(windows) {
+        let r = run_install_sh(ctx, log).await;
+        if claude_path().is_none() {
+            install_claude_npm(r.err().map(|e| format!("{e:#}")).unwrap_or_else(|| "claude не найден".into()), log).await?;
+        }
+        log(format!("Claude Code: {}", claude_path().map(|p| p.display().to_string()).unwrap_or_default()));
+        return Ok(Step::Pending(format!("стоит; если ещё не входили — {LOGIN_HINT}")));
+    }
     log("Claude Code: официальный установщик (claude.ai/install.ps1)…".into());
     // Файлом, не `irm | iex`: скрипт начинается с `param(...)`, и Invoke-Expression в Windows
     // PowerShell 5.1 падает на нём (CommandNotFoundException).
@@ -289,23 +467,13 @@ async fn install_claude(log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
     );
     let r = powershell(&script, Duration::from_secs(900)).await;
     add_user_path(&local_bin()).await?;
-    if claude_path().is_some() {
-        return Ok(());
+    if claude_path().is_none() {
+        install_claude_npm(r.err().map(|e| format!("{e:#}")).unwrap_or_else(|| "claude не найден".into()), log).await?;
     }
-    // Запасной путь — npm (если Node.js уже есть).
-    if let Some(npm) = which("npm".as_ref()) {
-        log(format!("Claude Code: установщик не помог ({}) — ставлю через npm…", r.err().map(|e| format!("{e:#}")).unwrap_or_else(|| "claude не найден".into())));
-        let mut cmd = tokio_command(&npm);
-        cmd.args(["install", "-g", "@anthropic-ai/claude-code"]).stdin(std::process::Stdio::null()).kill_on_drop(true);
-        let out = tokio::time::timeout(Duration::from_secs(900), cmd.output()).await.map_err(|_| anyhow!("npm: не закончил за 15 минут"))??;
-        if out.status.success() && claude_path().is_some() {
-            return Ok(());
-        }
-    }
-    bail!("Claude Code не найден после установки")
+    Ok(Step::Done)
 }
 
-async fn install_cliproxy(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+async fn install_cliproxy(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
     let d = detect::detect(ctx).await;
     if d.binary.is_none() {
         log("CLIProxyAPI: скачиваю последний релиз с GitHub…".into());
@@ -319,31 +487,35 @@ async fn install_cliproxy(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::R
     if !d.reachable {
         log(format!("CLIProxyAPI: {}", service::start(ctx, &d).await?));
     }
-    Ok(())
+    Ok(Step::Done)
 }
 
-/// Поставить всё, чего нет. Ошибка одного шага не останавливает остальные; `Err` — если что-то не встало.
+/// Поставить всё обязательное, чего нет (необязательное мастер не трогает). Ошибка одного шага не
+/// останавливает остальные; `Err` — если что-то не встало или не ставится на этой ОС.
 pub async fn install_missing(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
-    if !cfg!(windows) {
-        bail!("Мастер ставит программы сам только на Windows: на Linux и macOS их ставит install-linux.sh / install-macos.sh");
-    }
     extend_process_path();
     let st = status(ctx).await;
     let mut failed: Vec<&str> = Vec::new();
-    for t in &st.tools {
+    for t in st.tools.iter().filter(|t| !t.optional) {
         if t.found && t.key != "cliproxy" {
             log(format!("{}: есть{}", t.label, t.version.as_deref().map(|v| format!(" ({v})")).unwrap_or_default()));
             continue;
         }
+        if !t.installable {
+            log(format!("{}: нет — сам не ставлю на этой ОС. {}", t.label, t.hint));
+            failed.push(t.label);
+            continue;
+        }
         let r = match t.key {
             "git" => install_git(log).await,
-            "node" => install_node(ctx, log).await,
-            "claude" => install_claude(log).await,
+            "node" => install_node(ctx, log).await.map(|()| Step::Done),
+            "claude" => install_claude(ctx, log).await,
             "cliproxy" => install_cliproxy(ctx, log).await,
-            _ => Ok(()),
+            _ => Ok(Step::Done),
         };
         match r {
-            Ok(()) => log(format!("{}: готово", t.label)),
+            Ok(Step::Done) => log(format!("{}: готово", t.label)),
+            Ok(Step::Pending(what)) => log(format!("{}: {what}", t.label)),
             Err(e) => {
                 log(format!("{}: не вышло — {e:#}", t.label));
                 failed.push(t.label);
@@ -363,15 +535,26 @@ async fn status_route(State(desk): State<AppState>) -> Response {
     Json(status(&Ctx::from_desk(&desk)).await).into_response()
 }
 
-async fn install_route(State(desk): State<AppState>) -> Response {
+/// Что ставит фоновый прогон.
+#[derive(Clone, Copy)]
+enum Job {
+    /// Кнопка мастера: всё обязательное.
+    Missing,
+    /// Старт сервера без Claude Code (Linux, macOS).
+    Claude,
+}
+
+/// Фоновая установка с журналом в [`RUN`] (его показывают плашка и Настройки → Программы); уже идёт — её состояние.
+fn start_run(ctx: Ctx, job: Job) -> RunState {
     {
         let mut run = RUN.lock().unwrap();
         if let Some(r) = run.as_ref().filter(|r| r.running) {
-            return Json(r.clone()).into_response();
+            return r.clone();
         }
         *run = Some(RunState { running: true, ..Default::default() });
     }
-    let ctx = Ctx::from_desk(&desk);
+    // Ошибка «нет Claude Code» в чате просит подождать, пока идёт установка.
+    desk_claude::manager::CLAUDE_INSTALLING.store(true, std::sync::atomic::Ordering::Relaxed);
     tokio::spawn(async move {
         let log = |line: String| {
             tracing::info!("мастер установки: {line}");
@@ -379,17 +562,45 @@ async fn install_route(State(desk): State<AppState>) -> Response {
                 r.lines.push(line);
             }
         };
-        let res = install_missing(&ctx, &log).await;
+        let res = match job {
+            Job::Missing => install_missing(&ctx, &log).await,
+            Job::Claude => {
+                log("Claude Code не найден — ставлю сам, без прав администратора…".into());
+                install_claude(&ctx, &log).await.map(|step| match step {
+                    Step::Done => log("Claude Code: готово".into()),
+                    Step::Pending(what) => log(format!("Claude Code: {what}")),
+                })
+            }
+        };
         if let Err(e) = &res {
             log(format!("Итог: {e:#}"));
         }
+        desk_claude::manager::CLAUDE_INSTALLING.store(false, std::sync::atomic::Ordering::Relaxed);
         if let Some(r) = RUN.lock().unwrap().as_mut() {
             r.running = false;
             r.finished = true;
             r.ok = Some(res.is_ok());
         }
     });
-    Json(run_state()).into_response()
+    run_state()
+}
+
+/// Старт сервера (не `DESK_CLAUDE=stub`): на Linux и macOS без Claude Code — поставить его в фоне.
+/// Windows ставит установщик NSIS (`--setup`) и кнопка мастера. Вызывать внутри tokio.
+pub fn auto_install_claude(desk: &crate::desk::Desk) {
+    if cfg!(windows) || claude_path().is_some() {
+        return;
+    }
+    // Свой путь из конфига (`claude.executable`) — тоже Claude Code.
+    if desk.config().claude.executable.as_deref().is_some_and(|p| which(p.as_ref()).is_some()) {
+        return;
+    }
+    tracing::warn!("Claude Code не найден — ставлю в фоне (Настройки → Программы)");
+    start_run(Ctx::from_desk(desk), Job::Claude);
+}
+
+async fn install_route(State(desk): State<AppState>) -> Response {
+    Json(start_run(Ctx::from_desk(&desk), Job::Missing)).into_response()
 }
 
 pub fn routes() -> Router<AppState> {
@@ -461,6 +672,36 @@ mod tests {
         let sums = "aaa  node-v24.1.0-darwin-arm64.tar.gz\nbbb  node-v24.1.0-win-x64.zip\nccc  node-v24.1.0-win-x64.7z\n";
         assert_eq!(node_zip(sums), Some(("node-v24.1.0-win-x64.zip".into(), "bbb".into())));
         assert_eq!(node_zip("x  node-v24.1.0-linux-x64.tar.xz\n"), None);
+    }
+
+    #[test]
+    fn required_and_optional_by_os() {
+        let k = |key, os| {
+            let k = kind(key, os);
+            (k.optional, k.installable)
+        };
+        // Claude Code и CLIProxy обязательны и ставятся везде.
+        for os in ["windows", "linux", "macos"] {
+            assert_eq!(k("claude", os), (false, true), "{os}");
+            assert_eq!(k("cliproxy", os), (false, true), "{os}");
+            assert_eq!(k("gh", os), (true, false), "{os}");
+            assert_eq!(k("uv", os), (true, false), "{os}");
+        }
+        // Git обязателен; сам — winget и окно Apple, на Linux — подсказка.
+        assert_eq!(k("git", "windows"), (false, true));
+        assert_eq!(k("git", "macos"), (false, true));
+        assert_eq!(k("git", "linux"), (false, false));
+        // Node.js: на Windows ставится, на Linux/macOS по желанию.
+        assert_eq!(k("node", "windows"), (false, true));
+        assert_eq!(k("node", "linux"), (true, false));
+        // В missing — только недостающее обязательное.
+        let t = |key: &'static str, found, optional| Tool { key, label: key, found, path: None, version: None, hint: String::new(), installable: false, optional };
+        assert_eq!(missing_of(&[t("git", true, false), t("claude", false, false), t("gh", false, true)]), vec!["claude"]);
+    }
+
+    #[test]
+    fn ansi_is_stripped_from_installer_output() {
+        assert_eq!(plain("\u{1b}[1;32m✔\u{1b}[0m Claude Code installed\r"), "✔ Claude Code installed");
     }
 
     #[test]

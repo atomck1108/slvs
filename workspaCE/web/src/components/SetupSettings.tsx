@@ -1,11 +1,38 @@
 import { useEffect, useState } from 'react';
 import { api, errorText, useApi } from '../api.ts';
-import { setupBannerText, toolLine, type SetupRun, type SetupStatus } from '../setupText.ts';
+import { setupBanner, toolLine, type SetupRun, type SetupStatus, type SetupTool } from '../setupText.ts';
 import { Icon } from './Icon.tsx';
 
+/** Опрос раз в 2 с, пока идёт установка. */
+function usePollWhileRunning(running: boolean, setTick: (f: (t: number) => number) => void) {
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => setTick((t) => t + 1), 2000);
+    return () => window.clearInterval(id);
+  }, [running, setTick]);
+}
+
+function ToolRows({ tools }: { tools: SetupTool[] }) {
+  return (
+    <>
+      {tools.map((t) => (
+        <tr key={t.key}>
+          <td>{t.found ? '✓' : t.optional ? '–' : '✗'}</td>
+          <td>
+            <b>{t.label}</b>
+          </td>
+          <td className={t.found ? '' : 'muted'}>{toolLine(t)}</td>
+          <td className="muted">{t.hint}</td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
 /**
- * «Настройки» → «Программы»: мастер первого запуска. Показывает Git, Node.js, Claude Code и CLIProxyAPI;
- * на Windows ставит недостающее одной кнопкой (`POST /api/setup/install`, `desk-server/src/tools_setup.rs`).
+ * «Настройки» → «Программы»: мастер первого запуска. Обязательное (Git, Claude Code, CLIProxyAPI, на Windows
+ * и Node.js) ставит одной кнопкой там, где умеет (`POST /api/setup/install`, `desk-server/src/tools_setup.rs`);
+ * остальное и необязательное (gh, uv, Node.js на Linux/macOS) — подсказкой.
  */
 export function SetupSettings() {
   const [tick, setTick] = useState(0);
@@ -15,11 +42,7 @@ export function SetupSettings() {
   const running = (run ?? data?.run)?.running ?? false;
 
   // Пока идёт установка — опрашиваем журнал раз в 2 с.
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => setTick((t) => t + 1), 2000);
-    return () => window.clearInterval(id);
-  }, [running]);
+  usePollWhileRunning(running, setTick);
   useEffect(() => {
     if (data) setRun(data.run);
   }, [data]);
@@ -48,24 +71,25 @@ export function SetupSettings() {
     <section className="card">
       <div className="card-title">Программы</div>
       <p className="muted small">
-        {data.canInstall
-          ? 'Что нужно панели. Недостающее ставится одной кнопкой, без прав администратора.'
-          : 'Что нужно панели. На Linux и macOS недостающее ставят install-linux.sh и install-macos.sh.'}
+        Что нужно панели. Недостающее ставится кнопкой, без прав администратора; чего мастер на этой системе не
+        ставит — подсказка рядом.
       </p>
       <table className="small">
         <tbody>
-          {data.tools.map((t) => (
-            <tr key={t.key}>
-              <td>{t.found ? '✓' : '✗'}</td>
-              <td>
-                <b>{t.label}</b>
-              </td>
-              <td className={t.found ? '' : 'muted'}>{toolLine(t)}</td>
-              <td className="muted">{t.hint}</td>
-            </tr>
-          ))}
+          <ToolRows tools={data.tools.filter((t) => !t.optional)} />
         </tbody>
       </table>
+      {data.login && <p className="small">{data.login}</p>}
+      {data.tools.some((t) => t.optional) && (
+        <>
+          <p className="muted small">Необязательно — для отдельных возможностей:</p>
+          <table className="small">
+            <tbody>
+              <ToolRows tools={data.tools.filter((t) => t.optional)} />
+            </tbody>
+          </table>
+        </>
+      )}
       <div className="row">
         {data.canInstall && (
           <button
@@ -93,25 +117,27 @@ export function SetupSettings() {
   );
 }
 
-/** Плашка над страницей: на Windows чего-то не хватает — ссылка на мастер. */
+/** Плашка над страницей: не хватает обязательного (на любой ОС) или идёт установка — ссылка на мастер. */
 export function SetupBanner() {
-  const { data } = useApi<SetupStatus>('/api/setup');
+  const [tick, setTick] = useState(0);
+  const { data } = useApi<SetupStatus>('/api/setup', tick);
   const [hidden, setHidden] = useState(false);
-  const text = setupBannerText(data ?? null);
-  if (!text || hidden) return null;
+  const banner = setupBanner(data ?? null);
+  usePollWhileRunning(banner?.running ?? false, setTick);
+  if (!banner || hidden) return null;
   return (
     <div
-      className="update-banner failed"
-      role="alert"
+      className={banner.running ? 'update-banner' : 'update-banner failed'}
+      role={banner.running ? 'status' : 'alert'}
     >
-      <Icon name="alert" />
+      <Icon name={banner.running ? 'download' : 'alert'} />
       <div className="update-row">
-        <span>{text}</span>
+        <span>{banner.text}</span>
         <a
           className="btn small"
           href="#/p/_setup/settings"
         >
-          Поставить
+          {banner.canInstall ? 'Поставить' : 'Подробнее'}
         </a>
         <button
           type="button"

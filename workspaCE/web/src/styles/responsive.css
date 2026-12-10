@@ -120,9 +120,6 @@
   .rstep::before {
     display: none;
   }
-  .qa-grid {
-    grid-template-columns: 1fr;
-  }
   .nav a {
     padding: 6px 8px;
   }

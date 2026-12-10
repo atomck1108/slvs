@@ -1,23 +1,35 @@
 import assert from 'node:assert/strict';
-import { setupBannerText, type SetupStatus } from './setupText.ts';
+import { setupBanner, type SetupStatus, type SetupTool } from './setupText.ts';
 
+const t = (key: string, found: boolean, installable: boolean, optional = false): SetupTool => ({
+  key,
+  label: key,
+  found,
+  hint: `hint-${key}`,
+  installable,
+  optional,
+});
 const base: SetupStatus = {
-  os: 'windows',
+  os: 'linux',
   canInstall: true,
-  tools: [
-    { key: 'git', label: 'Git', found: true, version: 'git version 2.47.0', hint: '' },
-    { key: 'claude', label: 'Claude Code', found: false, hint: '' },
-    { key: 'cliproxy', label: 'CLIProxyAPI', found: false, hint: '' },
-  ],
-  missing: ['claude', 'cliproxy'],
+  tools: [t('git', true, false), t('claude', false, true), t('gh', false, false, true)],
+  missing: ['claude'],
   run: { running: false, finished: false, lines: [] },
 };
 
-// Плашка: на Windows перечисляет недостающее.
-assert.match(setupBannerText(base) ?? '', /Claude Code, CLIProxyAPI/);
-// Молчит, где мастер не ставит сам, во время установки и когда всё есть.
-assert.equal(setupBannerText({ ...base, os: 'linux', canInstall: false }), null);
-assert.equal(setupBannerText({ ...base, run: { ...base.run, running: true } }), null);
-assert.equal(setupBannerText({ ...base, missing: [] }), null);
+// Не хватает Claude Code на Linux: плашка с кнопкой, необязательный gh не упомянут.
+const b = setupBanner(base);
+assert.equal(b?.canInstall, true);
+assert.match(b?.text ?? '', /не хватает: claude\.$/);
+// Чего мастер не ставит на этой ОС — подсказка вместо кнопки.
+const manual = setupBanner({ ...base, tools: [t('git', false, false), t('claude', true, true)], missing: ['git'] });
+assert.equal(manual?.canInstall, false);
+assert.match(manual?.text ?? '', /git: hint-git/);
+// Идёт установка — её ход, без кнопки.
+const run = setupBanner({ ...base, run: { running: true, finished: false, lines: ['Claude Code: официальный установщик…'] } });
+assert.equal(run?.running, true);
+assert.match(run?.text ?? '', /официальный установщик/);
+// Всё обязательное есть — молчит.
+assert.equal(setupBanner({ ...base, tools: [t('claude', true, true), t('gh', false, false, true)], missing: [] }), null);
 
 console.log('setupText: ok');

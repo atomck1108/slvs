@@ -10,9 +10,11 @@ license=('unknown')
 # Системные библиотеки: прямые NEEDED бинарника (readelf -d) плюс значок в трее (libayatana-appindicator,
 # грузится через dlopen) и SVG-иконки GTK (librsvg).
 depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'libayatana-appindicator'
-         'librsvg' 'dbus' 'openssl' 'libgcc' 'glibc' 'hicolor-icon-theme')
-optdepends=('git: задачи доски в ветках репозиториев проектов'
-            'nodejs: Claude Code через npm, если его установщик не сработал'
+         'librsvg' 'dbus' 'openssl' 'libgcc' 'glibc' 'hicolor-icon-theme'
+         'git')  # задачи доски в ветках, источник проектов, обновление — без git панель не работает
+optdepends=('nodejs: MCP-серверы на npx; Claude Code через npm, если его установщик не сработал'
+            'github-cli: задачи и PR GitHub, слежение за CI'
+            'uv: проверка безопасности MCP и скиллов (SkillSpector)'
             'xdg-utils: открытие ссылок в браузере')
 options=('!debug')
 

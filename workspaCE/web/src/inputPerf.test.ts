@@ -55,7 +55,7 @@ for (const setter of ['setSessionsTick', 'setUsageTick', 'setTick'])
   assert.match(app, new RegExp(`afterTyping\\('app:[a-z]+', \\(\\) => ${setter}\\(`), `App: ${setter} по событию — через afterTyping`);
 assert.match(plan, /useVisibleInterval\(bump,/, 'AgentPlan: таймер плана — через afterTyping');
 
-// CSS: поле ввода — граница раскладки (нажатие не раскладывает окно), над полем нет области прокрутки.
+// CSS: поле ввода — граница раскладки (нажатие не раскладывает окно), 
 // styles.css — только @import файлов областей (styles/*.css); читаем их в том же порядке.
 const css = [...readFileSync(join(root, 'styles.css'), 'utf8').matchAll(/@import '([^']+)';/g)]
   .map((m) => readFileSync(join(root, m[1]), 'utf8'))
@@ -63,7 +63,6 @@ const css = [...readFileSync(join(root, 'styles.css'), 'utf8').matchAll(/@import
 const rule = (sel: string) => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ?? '';
 assert.match(rule('.composer-box textarea'), /contain:\s*strict/, 'у поля ввода contain: strict');
 assert.match(rule('.composer-box textarea'), /min-height:/, 'пустое поле с contain — высотой в строку (min-height)');
-assert.ok(!/overflow/.test(rule('.qa-chips')), 'быстрые действия над полем переносятся, а не прокручиваются (вне сенсорного экрана)');
 
 // Метка «печатают» без DOM (тесты в node): работает и не трогает document.
 const t0 = 1_000_000;

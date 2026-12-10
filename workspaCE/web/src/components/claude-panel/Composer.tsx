@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ChatAttachment } from '../../../../shared/types.ts';
 import { formatCost } from '../../format.ts';
-import type { QuickAction } from '../../prompts.ts';
 import { filesFromPaths, formatSize, handleDrop, handlePaste, readSystemClipboard, snapshotFiles, toPending, type PendingFile } from '../Attachments.tsx';
 import { isFileDrag, parseUriList } from '../../attach.ts';
 import { NativeField } from '../../nativeComposer.ts';
@@ -34,7 +33,6 @@ export const Composer = memo(function Composer({
   projectId,
   draftKey,
   hasTask,
-  actions,
   running,
   disabled,
   onSend,
@@ -61,7 +59,6 @@ export const Composer = memo(function Composer({
   /** Текущая модель отказывалась от картинок: спросить перед отправкой. */
   imageWarning: string | null;
   hasTask: boolean;
-  actions: QuickAction[];
   running: boolean;
   disabled: boolean;
   onSend: (text: string, withContext: boolean, files?: File[], opts?: SendOptions) => Promise<boolean>;
@@ -445,23 +442,6 @@ export const Composer = memo(function Composer({
       ref={root}
       className={`composer${dragging ? ' dragging' : ''}`}
     >
-      {actions.length > 0 && (
-        <div className="qa-chips">
-          {actions.map((a) => (
-            <button
-              key={a.key}
-              className="chip action"
-              title={a.hint}
-              disabled={disabled}
-              onClick={() => {
-                void onSend(a.text, hasTask);
-              }}
-            >
-              {a.label}
-            </button>
-          ))}
-        </div>
-      )}
       {editing !== null && (
         <div className="composer-edit">
           <Icon name="edit" />

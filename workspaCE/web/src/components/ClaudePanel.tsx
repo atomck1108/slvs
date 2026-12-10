@@ -5,7 +5,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardChats, PermissionModeName, SessionUsage, SessionsForContext } from '../../../shared/types.ts';
 import { errorText, useApi, useLocalStorage } from '../api.ts';
 import { useDesk } from '../desk.ts';
-import type { QuickAction } from '../prompts.ts';
 import { LogDialog } from './SessionDiag.tsx';
 import { useChatDelete } from './ChatsManager.tsx';
 import { providerLabel, useModelChoice, useModels } from './ModelPicker.tsx';
@@ -50,7 +49,6 @@ interface Props {
   taskLabel: string | null;
   /** Рабочая папка Claude для подсказки. */
   cwd: string | null;
-  actions: QuickAction[];
   request: ClaudeRequest | null;
   /** Открыть эту сессию (например, только что запущенного координатора). */
   focusSessionId?: string | null;
@@ -67,8 +65,7 @@ interface Props {
 
 /**
  * Панель перерисовывается только со своими данными: App рендерится от событий панели, тостов, ширины
- * окна — это не повод пересобирать ленту, план и композер (быстрые действия App строит заново на каждый
- * рендер — сравниваем по содержимому).
+ * окна — это не повод пересобирать ленту, план и композер.
  */
 const NO_EXTRAS: ChatExtras = {};
 const noExtras = (_: ChatExtrasInput): ChatExtras => NO_EXTRAS;
@@ -80,19 +77,10 @@ function useChatExtras(p: ChatExtrasInput): ChatExtras {
 
 export const ClaudePanel = memo(ClaudePanelView, (a, b) => {
   for (const k of Object.keys(b) as (keyof Props)[]) {
-    if (k === 'actions') {
-      if (a.actions !== b.actions && !sameActions(a.actions, b.actions)) return false;
-    } else if (a[k] !== b[k]) return false;
+    if (a[k] !== b[k]) return false;
   }
   return Object.keys(a).length === Object.keys(b).length;
 });
-
-function sameActions(a: QuickAction[], b: QuickAction[]): boolean {
-  return a.length === b.length && a.every((x, i) => x.key === b[i].key && x.label === b[i].label && x.text === b[i].text && x.hint === b[i].hint);
-}
-
-/** Пустой список быстрых действий — один объект: memo композера не сбрасывается. */
-const NO_ACTIONS: QuickAction[] = [];
 
 function ClaudePanelView({
   projectId,
@@ -100,7 +88,6 @@ function ClaudePanelView({
   onCurator: goCurator,
   taskLabel,
   cwd,
-  actions,
   request,
   focusSessionId,
   onFocusUsed,
@@ -395,11 +382,8 @@ function ClaudePanelView({
         <EmptyState
           taskLabel={taskLabel}
           cwd={cwd}
-          actions={actions}
           curator={boardMode}
           stored={boardMode ? [] : stored}
-          starting={cmd.starting}
-          onAction={(a) => void send(a.text, taskKey !== null)}
           onResume={(id) => void start(id).catch((e: unknown) => notify(errorText(e), 'error'))}
           onDelete={(s) => history.askDelete({ kind: 'one', id: s.sdkSessionId, title: s.title })}
           onManage={() => {
@@ -502,7 +486,6 @@ function ClaudePanelView({
         projectId={projectId}
         draftKey={draftKey}
         hasTask={taskKey !== null}
-        actions={selected ? actions : NO_ACTIONS}
         running={status === 'running'}
         disabled={cmd.starting}
         onSend={send}

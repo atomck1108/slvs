@@ -62,21 +62,6 @@ export function taskActions(task: TaskSummary): QuickAction[] {
   return actions;
 }
 
-export const generalActions: QuickAction[] = [
-  {
-    key: 'overview',
-    label: 'Сводка на сегодня',
-    hint: 'Redmine + «План работ»',
-    text: 'Пройдись по моим открытым задачам в Redmine и «Плану работ» в Obsidian: что в каком состоянии и с чего лучше начать сегодня? Ничего не меняй.',
-  },
-  {
-    key: 'repos',
-    label: 'Состояние репозиториев',
-    hint: 'Ветки и незакоммиченные правки',
-    text: 'Посмотри все репозитории проекта: какие ветки открыты, где есть незакоммиченные или незапушенные изменения и к каким задачам они относятся. Ничего не меняй.',
-  },
-];
-
 // ---------- рабочие проекты ----------
 
 /** Чем задача названа для Claude: «задача #12 доски», «задача доски agtx …», «issue #12», «баг №3». */
@@ -87,44 +72,6 @@ export function workTaskRef(task: WorkTask): string {
   if (task.issue) return `issue #${task.issue.number} «${task.title}»`;
   if (task.bug) return `баг №${task.bug.number} из реестра «${task.title}»`;
   return `задачу «${task.title}» (заметка ${task.note?.relPath ?? ''})`;
-}
-
-export function workGeneralActions(project: ProjectInfo): QuickAction[] {
-  const f = project.features;
-  const sources = [f.github && 'GitHub issues и PR', f.board && 'доску проекта', f.bugs && 'реестр багов', f.notes && 'заметки в Obsidian']
-    .filter(Boolean)
-    .join(', ');
-  const actions: QuickAction[] = [
-    {
-      key: 'overview',
-      label: 'Сводка по проекту',
-      hint: sources || 'Репозитории и ветки',
-      text: `Пройдись по проекту ${project.name}${sources ? `: ${sources}` : ''}. Что в каком состоянии и с чего лучше начать? Ничего не меняй.`,
-    },
-    {
-      key: 'repos',
-      label: 'Состояние репозиториев',
-      hint: 'Ветки и незакоммиченные правки',
-      text: `Посмотри репозитории проекта ${project.name}: открытые ветки, незакоммиченные и незапушенные изменения. Ничего не меняй.`,
-    },
-  ];
-  if (f.board) {
-    actions.push({
-      key: 'board',
-      label: 'Разобрать доску',
-      hint: 'Кто застрял и ждёт ответа',
-      text: 'Посмотри доску проекта (list_tasks, get_notifications): какие задачи стоят, какой агент ждёт ответа, что можно продвинуть. Ничего не двигай без моего согласия.',
-    });
-  }
-  if (f.bugs) {
-    actions.push({
-      key: 'bugs',
-      label: 'Разобрать реестр багов',
-      hint: 'Порядок и срочность',
-      text: `Пройдись по открытым багам в ${f.bugs}: сгруппируй по сервисам и срочности и предложи порядок работы. Ничего не меняй.`,
-    });
-  }
-  return actions;
 }
 
 export function workTaskActions(project: ProjectInfo, task: WorkTask): QuickAction[] {

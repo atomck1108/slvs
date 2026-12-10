@@ -65,7 +65,8 @@ impl DeskSession {
         let launch_env_models: Vec<(String, String)> =
             env.iter().filter(|(k, _)| k == "ANTHROPIC_MODEL" || crate::model_env::SLOT_VARS.contains(&k.as_str())).cloned().collect();
         let log = shared.logs_dir.as_ref().map(|d| SessionLog::open(d, &id)).unwrap_or_else(SessionLog::disabled);
-        let executable = opts.launch.executable.clone().unwrap_or_else(|| shared.executable.clone());
+        let executable = crate::manager::usable_claude(&opts.launch.executable.clone().unwrap_or_else(|| shared.executable.clone()))
+            .inspect_err(|e| log.write("spawn", &format!("не запустился: {e:#}")))?;
         let cli_args = args.to_args();
         let mut names: Vec<&str> = env.iter().map(|(k, _)| k.as_str()).collect();
         names.sort_unstable();

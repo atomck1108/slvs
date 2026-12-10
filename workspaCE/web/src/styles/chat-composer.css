@@ -133,24 +133,6 @@
   border-top: 1px solid var(--border);
 }
 
-/* Быстрые действия переносятся, а не прокручиваются: переполненная область прокрутки над полем ввода
- * стоила в WebKitGTK ~10 мс каждого кадра с нажатием (чат куратора: три чипа не влезают). Прокрутка — только
- * на сенсорном экране (телефон, там место по высоте дороже, а кадры дешёвые). */
-.qa-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-bottom: 8px;
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .qa-chips {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-}
-
 .composer-box {
   display: flex;
   align-items: flex-end;

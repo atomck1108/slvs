@@ -54,6 +54,8 @@ pub fn attach_claude(desk: &Arc<Desk>) {
     let backend = crate::claude_backend::DeskClaudeBackend::with_retries(desk.paths.data_dir.clone(), desk.host(), desk.config().loop_guard, desk.config().failover.server_error_retries, context_limits(desk));
     backend.manager().set_send_during_turn(desk.config().send_during_turn);
     desk.set_claude(backend);
+    // Linux, macOS: нет Claude Code — поставить в фоне; ход виден в плашке и Настройки → Программы.
+    crate::tools_setup::auto_install_claude(desk);
 }
 
 /// Пределы запроса (`board.context.requestLimits`) и окна моделей (`models.fallback.contextWindows`).
