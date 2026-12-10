@@ -13,6 +13,7 @@ pub fn build_config(merged: &Value, env: &dyn Env, desk_root: &Path) -> anyhow::
 /// верхнего уровня. Общие для панели ключи (порт, волт, модели, доска, удалённый вход…) — по-прежнему из слоёв.
 pub fn build_config_with(merged: &Value, store: Option<&StoreInput>, env: &dyn Env, desk_root: &Path) -> anyhow::Result<DeskConfig> {
     let home = env.home();
+    let lang = crate::i18n::resolve(get_str(&merged["ui"], "lang"), env);
     let rp = |p: &str| resolve_path(p, &home);
     let parent = path_string(&normalize(&desk_root.join("..")));
 
@@ -66,7 +67,7 @@ pub fn build_config_with(merged: &Value, store: Option<&StoreInput>, env: &dyn E
         vec![desk_root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]
     });
 
-    let ctx = ProjectCtx { vault_path: &vault_path, home: &home, redmine_url: &redmine_url, from_store: store.is_some(), ignore: &ignore_repos };
+    let ctx = ProjectCtx { vault_path: &vault_path, home: &home, redmine_url: &redmine_url, from_store: store.is_some(), ignore: &ignore_repos, lang };
     let mut projects = Vec::new();
     let mut main_overrides = Value::Null;
     if let Some(st) = store {
@@ -74,12 +75,15 @@ pub fn build_config_with(merged: &Value, store: Option<&StoreInput>, env: &dyn E
             let mut p = work_project(raw, &ctx)?;
             p.redmine_api_key = st.secrets[&p.id]["redmineApiKey"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| Secret(s.into()));
             if projects.iter().any(|x: &WorkProject| x.id == p.id) {
-                anyhow::bail!("Проект «{}» в хранилище дважды", p.id);
+                match lang {
+                    crate::i18n::Lang::Ru => anyhow::bail!("Проект «{}» в хранилище дважды", p.id),
+                    crate::i18n::Lang::En => anyhow::bail!("Project \"{}\" is in the store twice", p.id),
+                }
             }
             projects.push(p);
         }
         if projects.is_empty() {
-            anyhow::bail!("В хранилище настроек нет проектов");
+            anyhow::bail!("{}", lang.tr("В хранилище настроек нет проектов", "The settings store has no projects"));
         }
     } else {
         for raw in merged.get("projects").and_then(Value::as_array).into_iter().flatten() {
@@ -166,6 +170,7 @@ pub fn build_config_with(merged: &Value, store: Option<&StoreInput>, env: &dyn E
         (main, projects, board, board_project, vault, project_hints, redmine_url, key, merged["projects"].clone())
     };
     Ok(DeskConfig {
+        lang,
         port: parse_port(env.var("DESK_PORT"), merged.get("port"), 4317),
         repos_root,
         vault_path,

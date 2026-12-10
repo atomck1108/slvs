@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { ProjectInfo, SessionState } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
+import { t } from '../i18n/index.ts';
 import { boardChatKey, chatEntryOf, curatorJump, onDraftTaskChat, onFinishedTaskChat, openTaskChat, withChatEntry, type ChatEntry, type FinishedTaskChat } from '../taskChat.ts';
 import { chatNavState, depthOf, isChatEntry, stepsToPage } from '../navHistory.ts';
 import type { ClaudeRequest } from '../components/ClaudePanel.tsx';
@@ -143,7 +144,7 @@ export function useChatRouting({ route, routeRef, narrow, claudeOpen, setClaudeO
         history.pushState(withChatEntry(history.state, to), '');
         applyEntry(to);
       } catch (e) {
-        notify(`Чат куратора не открылся: ${errorText(e)}`, 'error');
+        notify(t('chat.routing.curatorFail', { error: errorText(e) }), 'error');
       }
     },
     [narrow, applyEntry, notify],
@@ -152,22 +153,22 @@ export function useChatRouting({ route, routeRef, narrow, claudeOpen, setClaudeO
   const continueFinished = (chat: FinishedTaskChat) => {
     void openTaskChat(chat.project, chat.task, true)
       .then((s) => s && showChat({ project: chat.project, key: s.taskKey ?? boardChatKey(chat.task), label: `#${chat.number}`, session: s.id }))
-      .catch((e: unknown) => notify(`Разговор задачи #${chat.number} не продолжился: ${errorText(e)}`, 'error'));
+      .catch((e: unknown) => notify(t('chat.routing.continueFail', { number: chat.number, error: errorText(e) }), 'error'));
   };
 
   // Чат задачи — один на задачу, из любого места. Задача доски: сервер решает, что открыть (живая
   // сессия, продолжение, читалка Done, пустой чат Backlog — `taskChat.ts`); Redmine и задача проекта —
   // чат по их ключу (сервер сводит его к агенту, если задача уже на доске).
   const openChatFor = useCallback(
-    (t: TaskChatTarget) => {
-      if ('board' in t) {
-        void openTaskChat(t.project, t.board)
-          .then((s) => s && showChat({ project: t.project, key: s.taskKey ?? boardChatKey(t.board), label: t.label, session: s.id }))
-          .catch((e: unknown) => notify(`Чат задачи не открылся: ${errorText(e)}`, 'error'));
+    (target: TaskChatTarget) => {
+      if ('board' in target) {
+        void openTaskChat(target.project, target.board)
+          .then((s) => s && showChat({ project: target.project, key: s.taskKey ?? boardChatKey(target.board), label: target.label, session: s.id }))
+          .catch((e: unknown) => notify(t('chat.routing.taskFail', { error: errorText(e) }), 'error'));
         return;
       }
-      if ('redmine' in t) showChat({ project: t.project, key: String(t.redmine), label: t.label ?? `#${t.redmine}` });
-      else showChat({ project: t.project, key: t.key, label: t.label });
+      if ('redmine' in target) showChat({ project: target.project, key: String(target.redmine), label: target.label ?? `#${target.redmine}` });
+      else showChat({ project: target.project, key: target.key, label: target.label });
     },
     [showChat, notify],
   );
@@ -187,7 +188,7 @@ export function useChatRouting({ route, routeRef, narrow, claudeOpen, setClaudeO
         showChat({ project, key: s.taskKey ?? taskKey, label: s.title ?? null, session: s.id });
         return true;
       } catch (e) {
-        notify(`Чат не продолжить: ${errorText(e)}`, 'error');
+        notify(t('chat.routing.chatFail', { error: errorText(e) }), 'error');
         return false;
       }
     },
@@ -201,7 +202,7 @@ export function useChatRouting({ route, routeRef, narrow, claudeOpen, setClaudeO
       void openTaskChat(project, number)
         .then((s) => s && showChat({ project, key: s.taskKey ?? null, label: `#${number}`, session: s.id }))
         .catch((e: unknown) => {
-          notify(`Чат задачи #${number} не открылся: ${errorText(e)}`, 'error');
+          notify(t('chat.routing.taskNumFail', { number, error: errorText(e) }), 'error');
           if (parseHash(location.hash).project === project) location.hash = `#/p/${encodeURIComponent(project)}/board?task=${number}`;
         });
     },

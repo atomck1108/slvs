@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ProjectMcpChange } from '../../../../shared/types.ts';
+import { t } from '../../i18n/index.ts';
 import { VerdictView } from './verdict.tsx';
 import { blocking, parseTools } from './mcpLogic.ts';
 import { DecisionFooter, EnvFields, Warnings } from './cardParts.tsx';
@@ -14,10 +15,10 @@ export function McpCard({ change, busy, onDecide }: { change: ProjectMcpChange; 
     <div className="mcp-server small mcp-card">
       <div>
         <b>
-          {change.op === 'add' ? 'Добавить' : change.op === 'update' ? 'Изменить' : 'Убрать'} <code>{change.name}</code>
+          {change.op === 'add' ? t('integrations.mcpCard.add') : change.op === 'update' ? t('common.edit') : t('integrations.mcpCard.remove')} <code>{change.name}</code>
         </b>{' '}
         <span className="muted">
-          · {change.by === 'curator' ? 'куратор' : 'вы'}
+          · {change.by === 'curator' ? t('integrations.mcpCard.curator') : t('integrations.mcpCard.you')}
           {change.source && ` · ${change.source}`}
         </span>
       </div>
@@ -27,11 +28,11 @@ export function McpCard({ change, busy, onDecide }: { change: ProjectMcpChange; 
       <VerdictView v={change.scan} />
       {change.op !== 'remove' && (
         <label className="mcp-field">
-          Только чтение (без карточки):{' '}
+          {t('integrations.mcpCard.readOnly')}{' '}
           <input
             value={readonly}
             onChange={(e) => setReadonly(e.target.value)}
-            placeholder="инструменты через запятую"
+            placeholder={t('integrations.mcpCard.toolsPlaceholder')}
           />
         </label>
       )}

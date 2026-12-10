@@ -4,6 +4,7 @@ import { api, errorText, useApi, useDeskEvents } from '../api.ts';
 import { refreshesModels } from '../modelsEvents.ts';
 import { useBothub } from '../desk.ts';
 import { dateTime, relativeTime } from '../format.ts';
+import { t, tMap, useLang } from '../i18n/index.ts';
 import { CardFold } from './CardFold.tsx';
 import { Icon } from './Icon.tsx';
 import { ModelPicker, shortModel, useModels } from './ModelPicker.tsx';
@@ -21,22 +22,23 @@ import {
   visibleChain,
 } from '../failoverChain.ts';
 
-const ROLE_LABEL: Record<FailoverRole, string> = {
-  default: 'Чаты',
-  curator: 'Куратор доски',
-  task: 'Агенты задач',
-};
+const ROLE_LABEL = tMap<FailoverRole>({
+  default: 'settings.fo.role.default',
+  curator: 'settings.fo.role.curator',
+  task: 'settings.fo.role.task',
+});
 
 function useFailover(project: string) {
   const [tick, setTick] = useState(0);
   useDeskEvents((e) => {
-    if (e.type === 'model-failover' || refreshesModels(e) || e.type === 'claude-stop') setTick((t) => t + 1);
+    if (e.type === 'model-failover' || refreshesModels(e) || e.type === 'claude-stop') setTick((n) => n + 1);
   });
   return useApi<FailoverView>(`/api/models/fallback${project ? `?project=${encodeURIComponent(project)}` : ''}`, tick);
 }
 
 /** Настройки «Переключение моделей»: цепочки по ролям, перетаскиваются мышью или стрелками. */
 export function FailoverSettings({ projects }: { projects: Pick<ProjectInfo, 'id' | 'name'>[] }) {
+  useLang();
   const [project, setProject] = useState('');
   const view = useFailover(project);
   const bothub = useBothub();
@@ -72,50 +74,45 @@ export function FailoverSettings({ projects }: { projects: Pick<ProjectInfo, 'id
     >
       <h2 className="card-title">
         <Icon name="settings" />
-        Переключение моделей
-        {v && !v.enabled && <span className="chip tiny warn">выключено (models.fallback.enabled)</span>}
+        {t('settings.fo.title')}
+        {v && !v.enabled && <span className="chip tiny warn">{t('settings.fo.disabled')}</span>}
       </h2>
       <p className="muted small">
-        Модель недоступна — лимит подписки Claude (95 %), кончились деньги или квота провайдера, модель не поддерживается, 5xx подряд — панель сама берёт следующую доступную модель
-        роли и повторяет сорванное сообщение. Исчерпанные провайдеры пропускаются.
-        {bothub
-          ? ' BotHub (оплата по факту), поставленный в цепочку здесь или в конфиге, берётся всегда — это и есть согласие; во встроенной цепочке, в «Авто» и для доски — только с переключателем ниже.'
-          : ''}{' '}
-        {v?.returnToPreferred !== false ? 'Когда своя модель снова доступна, сессия возвращается на неё между ходами.' : ''} Не больше {v?.maxSwitchesPerHour ?? 4} переключений
-        сессии за час.
+        {t('settings.fo.hint')}
+        {bothub ? ` ${t('settings.fo.hintBothub')}` : ''}{' '}
+        {v?.returnToPreferred !== false ? t('settings.fo.hintReturn') : ''} {t('settings.fo.hintMax', { n: v?.maxSwitchesPerHour ?? 4 })}
       </p>
       {v && bothub && (
         <label
           className="check small"
-          title="router.allowPaid в DATA_DIR/desk.config.json — действует сразу, без перезапуска панели"
+          title={t('settings.fo.paidTitle')}
         >
           <input
             type="checkbox"
             checked={v.allowPaid}
             onChange={(e) => void setPaid(e.target.checked)}
           />
-          Оплата по факту (BotHub): «Авто», доска и встроенная цепочка тоже могут брать BotHub
+          {t('settings.fo.paid')}
         </label>
       )}
       {trap.length > 0 && (
         <div className="banner warn">
-          BotHub в цепочке, но оплата по факту запрещена: в цепочке {trap.map((r) => `«${ROLE_LABEL[r as FailoverRole]}»`).join(', ')} (встроенной) модели BotHub сейчас
-          пропускаются. Включите «Оплата по факту (BotHub)» или задайте цепочку здесь — своя цепочка с BotHub работает без флага.
+          {t('settings.fo.trap', { roles: trap.map((r) => `«${ROLE_LABEL[r as FailoverRole]}»`).join(', ') })}
         </div>
       )}
       <label className="failover-project small">
-        Цепочки для{' '}
+        {t('settings.fo.chainsFor')}{' '}
         <select
           value={project}
           onChange={(e) => setProject(e.target.value)}
         >
-          <option value="">всех проектов</option>
+          <option value="">{t('settings.fo.allProjects')}</option>
           {projects.map((p) => (
             <option
               key={p.id}
               value={p.id}
             >
-              проекта «{p.name}»
+              {t('settings.fo.ofProject', { name: p.name })}
             </option>
           ))}
         </select>
@@ -156,7 +153,7 @@ function RoleChain({
   const [over, setOver] = useState<number | null>(null);
   const list = visibleChain(chain.chain, bothub);
   const label = (id: string) => groupLabel(id) ?? shortModel(id, models?.models);
-  const sourceText = chain.source === 'saved' ? 'задана здесь' : chain.source === 'config' ? 'из desk.config.json' : 'по умолчанию';
+  const sourceText = chain.source === 'saved' ? t('settings.fo.srcSaved') : chain.source === 'config' ? t('settings.fo.srcConfig') : t('settings.fo.srcDefault');
   return (
     <div className="failover-role">
       <div className="failover-role-head">
@@ -166,14 +163,14 @@ function RoleChain({
           <button
             className="link-btn small"
             onClick={() => onSave(null)}
-            title="Сбросить на цепочку из конфига или встроенную"
+            title={t('settings.fo.resetTitle')}
           >
-            сбросить
+            {t('settings.fo.reset')}
           </button>
         )}
       </div>
       <ol className="failover-list">
-        <li className="failover-item preferred muted small">своя модель сессии</li>
+        <li className="failover-item preferred muted small">{t('settings.fo.own')}</li>
         {list.map((id, i) => (
           <li
             key={id}
@@ -218,8 +215,8 @@ function RoleChain({
                 className="icon-btn tiny"
                 disabled={i === 0}
                 onClick={() => onSave(moveItem(list, i, i - 1))}
-                title="Выше"
-                aria-label="Выше"
+                title={t('settings.fo.up')}
+                aria-label={t('settings.fo.up')}
               >
                 ↑
               </button>
@@ -227,16 +224,16 @@ function RoleChain({
                 className="icon-btn tiny"
                 disabled={i === list.length - 1}
                 onClick={() => onSave(moveItem(list, i, i + 1))}
-                title="Ниже"
-                aria-label="Ниже"
+                title={t('settings.fo.down')}
+                aria-label={t('settings.fo.down')}
               >
                 ↓
               </button>
               <button
                 className="icon-btn tiny"
                 onClick={() => onSave(list.filter((x) => x !== id))}
-                title="Убрать"
-                aria-label="Убрать"
+                title={t('settings.fo.remove')}
+                aria-label={t('settings.fo.remove')}
               >
                 ×
               </button>
@@ -249,8 +246,8 @@ function RoleChain({
           info={models}
           value=""
           projectId={projectId}
-          defaultLabel="+ модель или группа"
-          title="Добавить в цепочку"
+          defaultLabel={t('settings.fo.addLabel')}
+          title={t('settings.fo.addTitle')}
           special={GROUPS.filter((g) => !list.includes(g.value) && (bothub || !isBothubEntry(g.value)))}
           onChange={(id) => {
             if (id && !list.includes(id)) onSave([...list, id]);
@@ -282,8 +279,8 @@ function ExpandedChain({ expanded, models }: { expanded: FailoverChain['expanded
         open={!long}
       >
         <summary>
-          Сейчас: {expanded.length} {plural(expanded.length, 'модель', 'модели', 'моделей')}, доступно {available}
-          {first && <span className="muted"> · первая — {shortModel(first.id, models)}</span>}
+          {t('settings.fo.now', { n: expanded.length, available })}
+          {first && <span className="muted"> · {t('settings.fo.first', { model: shortModel(first.id, models) })}</span>}
         </summary>
         {groups.map((g, gi) => (
           <ProviderRun
@@ -298,8 +295,8 @@ function ExpandedChain({ expanded, models }: { expanded: FailoverChain['expanded
         <ul className="failover-skipped small muted">
           {skipped.map((r) => (
             <li key={r.reason}>
-              пропущены ({r.ids.length}): {r.reason} — {r.ids.slice(0, 3).map((id) => shortModel(id, models)).join(', ')}
-              {r.ids.length > 3 ? ` и ещё ${r.ids.length - 3}` : ''}
+              {t('settings.fo.skipped', { count: r.ids.length })}: {r.reason} — {r.ids.slice(0, 3).map((id) => shortModel(id, models)).join(', ')}
+              {r.ids.length > 3 ? ` ${t('settings.fo.andMore', { n: r.ids.length - 3 })}` : ''}
             </li>
           ))}
         </ul>
@@ -313,7 +310,7 @@ function ProviderRun({ group, total, models }: { group: ProviderGroup<FailoverCh
   const count = group.shown.length + group.hidden.length;
   const items = all ? [...group.shown, ...group.hidden] : group.shown;
   // «10 из 214»: на виду десяток, остальные — под «показать все» (или их отрезал сервер, GROUP_LIMIT).
-  const of = group.hidden.length > 0 ? `${group.shown.length} из ${count}` : total && total > count ? `${count} из ${total}` : String(count);
+  const of = group.hidden.length > 0 ? t('settings.fo.xOfY', { x: group.shown.length, y: count }) : total && total > count ? t('settings.fo.xOfY', { x: count, y: total }) : String(count);
   const body = (
     <span className="failover-run-models">
       {items.map((m, i) => (
@@ -321,7 +318,7 @@ function ProviderRun({ group, total, models }: { group: ProviderGroup<FailoverCh
           {i > 0 && ' → '}
           <span
             className={m.reason ? 'failover-off' : 'failover-on'}
-            title={m.reason ? `${m.id}: ${m.reason}` : `${m.id}: доступна`}
+            title={m.reason ? `${m.id}: ${m.reason}` : `${m.id}: ${t('settings.fo.available')}`}
           >
             {shortModel(m.id, models)}
           </span>
@@ -332,7 +329,7 @@ function ProviderRun({ group, total, models }: { group: ProviderGroup<FailoverCh
           className="link-btn small"
           onClick={() => setAll((a) => !a)}
         >
-          {all ? 'свернуть' : `показать все (${count})`}
+          {all ? t('settings.fo.collapse') : t('settings.fo.showAll', { count })}
         </button>
       )}
     </span>
@@ -347,30 +344,23 @@ function ProviderRun({ group, total, models }: { group: ProviderGroup<FailoverCh
   return (
     <details className="failover-run">
       <summary>
-        <span className="failover-run-name">{group.label}</span> · {of}, доступно {group.available}
+        <span className="failover-run-name">{group.label}</span> · {of}, {t('settings.fo.availableN', { n: group.available })}
       </summary>
       {body}
     </details>
   );
 }
 
-function plural(n: number, one: string, few: string, many: string): string {
-  const d = n % 10;
-  const h = n % 100;
-  if (d === 1 && h !== 11) return one;
-  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return few;
-  return many;
-}
-
-const KIND_TEXT: Record<FailoverEvent['kind'], string> = {
-  switch: 'переключено',
-  return: 'вернулась',
-  none: 'не на что',
-  capped: 'много за час',
-};
+const KIND_TEXT = tMap<FailoverEvent['kind']>({
+  switch: 'settings.fo.kind.switch',
+  return: 'settings.fo.kind.return',
+  none: 'settings.fo.kind.none',
+  capped: 'settings.fo.kind.capped',
+});
 
 /** Список «Переключения» на странице «Лимиты». */
 export function FailoverLog() {
+  useLang();
   const view = useFailover('');
   const events = view.data?.events ?? [];
   const switched = view.data?.switched ?? [];
@@ -380,18 +370,18 @@ export function FailoverLog() {
       title={
         <>
           <Icon name="history" />
-          Переключения
-          {switched.length > 0 && <span className="chip tiny warn">на запасной: {switched.length}</span>}
+          {t('settings.fo.log')}
+          {switched.length > 0 && <span className="chip tiny warn">{t('settings.fo.onFallback', { n: switched.length })}</span>}
         </>
       }
-      hint={events.length > 0 ? `событий: ${events.length}` : undefined}
+      hint={events.length > 0 ? t('settings.fo.events', { n: events.length }) : undefined}
     >
       <p className="muted small">
-        Цепочки запасных моделей настраиваются в{' '}
-        <a href="#/p/_failover/settings">Настройки → Переключение моделей</a>.
+        {t('settings.fo.logHint')}{' '}
+        <a href="#/p/_failover/settings">{t('settings.fo.logLink')}</a>.
       </p>
       {events.length === 0 ? (
-        <div className="empty-small">Переключений ещё не было.</div>
+        <div className="empty-small">{t('settings.fo.noEvents')}</div>
       ) : (
         <ul className="failover-events">
           {events.map((e) => (
@@ -409,11 +399,11 @@ export function FailoverLog() {
                 className="failover-title"
                 title={e.title}
               >
-                {e.taskId ? `Задача · ${e.title.replace(/^Задача · /, '')}` : e.title}
+                {e.taskId ? `${t('settings.fo.taskPrefix')} · ${e.title.replace(/^Задача · /, '')}` : e.title /* i18n-ok: server title prefix */}
               </span>
               <span className="failover-move">
-                <code>{e.from ?? 'по умолчанию'}</code> → <code>{e.to ?? (e.kind === 'switch' || e.kind === 'return' ? 'по умолчанию' : '—')}</code>
-                {e.restarted && <span className="chip tiny muted">перезапуск</span>}
+                <code>{e.from ?? t('settings.fo.byDefault')}</code> → <code>{e.to ?? (e.kind === 'switch' || e.kind === 'return' ? t('settings.fo.byDefault') : '—')}</code>
+                {e.restarted && <span className="chip tiny muted">{t('settings.fo.restarted')}</span>}
               </span>
               <span className={`chip tiny ${e.kind === 'switch' || e.kind === 'return' ? 'ok' : 'warn'}`}>{KIND_TEXT[e.kind]}</span>
               <span className="failover-reason small muted">{e.reason}</span>

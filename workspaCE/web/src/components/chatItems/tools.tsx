@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ChatItem } from '../../../../shared/types.ts';
 import { shortPath, useDesk } from '../../desk.ts';
 import { inputNote, toolBrief, type GroupStatus } from '../../toolBrief.ts';
+import { t } from '../../i18n/index.ts';
 import { Icon } from '../Icon.tsx';
 import { TimeStamp } from './basics.tsx';
 import { str, obj, toolSummary, toolLabel, clipLines } from './toolText.ts';
@@ -142,8 +143,8 @@ export function ToolBody({ item }: { item: Extract<ChatItem, { kind: 'tool' }> }
       />
       {item.result !== null && (
         <>
-          <div className="tool-result-label">{item.status === 'denied' ? 'Отказ' : 'Результат'}</div>
-          <pre className="code-block result">{item.result || '(пусто)'}</pre>
+          <div className="tool-result-label">{item.status === 'denied' ? t('chat.tool.denied') : t('chat.tool.result')}</div>
+          <pre className="code-block result">{item.result || t('chat.tool.empty')}</pre>
         </>
       )}
     </div>

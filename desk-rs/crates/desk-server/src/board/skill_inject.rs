@@ -465,7 +465,7 @@ pub fn phase_note(desk: &Desk, pid: &str, task_id: &str, phase: &str, sid: &str)
 /// `GET /api/p/:pid/board/skills` — скиллы с настройками и вызовами по моделям за 30 дней.
 async fn route_get(State(desk): State<AppState>, AxPath(pid): AxPath<String>) -> Result<HttpResponse, ApiError> {
     if !super::native(&desk.config(), &pid) {
-        return Err(ApiError::new(404, "У проекта нет своей доски"));
+        return Err(super::no_board(&desk.config()));
     }
     let entry = super::tuning::entry(&desk, &pid).unwrap_or(Value::Null);
     let skills = discover(&desk, &pid);

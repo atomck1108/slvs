@@ -1,15 +1,15 @@
 import type { BusyStatus } from '../../shared/types.ts';
-import { plural } from './format.ts';
+import { t } from './i18n/index.ts';
 
 /** Подсказка счётчика запросов в обработке: всего и по проектам, агенты и кураторы отдельно. */
 export function busyTitle(busy: BusyStatus | null): string {
-  if (!busy) return 'Запросы в обработке: проверяю…';
-  if (!busy.total) return 'Запросы в обработке: никто не работает';
+  if (!busy) return t('board.busy.checking');
+  if (!busy.total) return t('board.busy.idle');
   const lines = busy.projects.map((p) => {
     const parts: string[] = [];
-    if (p.agents) parts.push(plural(p.agents, 'агент', 'агента', 'агентов'));
-    if (p.curators) parts.push(plural(p.curators, 'куратор', 'куратора', 'кураторов'));
+    if (p.agents) parts.push(t('board.busy.agents', { n: p.agents }));
+    if (p.curators) parts.push(t('board.busy.curators', { n: p.curators }));
     return `${p.name}: ${parts.join(', ')}`;
   });
-  return [`Запросы в обработке: ${busy.total}`, ...lines].join('\n');
+  return [t('board.busy.total', { n: busy.total }), ...lines].join('\n');
 }

@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 
+use desk_server::i18n::Lang;
 use tauri_plugin_opener::OpenerExt;
 
 /// Схемы, которые открывает система.
@@ -22,22 +23,26 @@ pub enum Target {
 
 /// Куда вести ссылку; `Err` — объяснение для страницы.
 pub fn target(raw: &str) -> Result<Target, String> {
-    let u = url::Url::parse(raw.trim()).map_err(|e| format!("Не адрес: {e}"))?;
+    let lang = crate::lang();
+    let u = url::Url::parse(raw.trim()).map_err(|e| format!("{}: {e}", lang.tr("Не адрес", "Not an address")))?;
     let scheme = u.scheme().to_ascii_lowercase();
     if EXTERNAL.contains(&scheme.as_str()) {
         return Ok(Target::Url(u.to_string()));
     }
     if scheme == "file" {
         if u.host_str().is_some_and(|h| !h.is_empty() && h != "localhost") {
-            return Err("Файл на другом компьютере не открываю".into());
+            return Err(lang.tr("Файл на другом компьютере не открываю", "Files on another computer are not opened").into());
         }
-        let path = u.to_file_path().map_err(|_| "Не путь к файлу".to_string())?;
+        let path = u.to_file_path().map_err(|_| lang.tr("Не путь к файлу", "Not a file path").to_string())?;
         if !path.is_absolute() || !path.exists() {
-            return Err(format!("Нет такого файла: {}", path.display()));
+            return Err(format!("{}: {}", lang.tr("Нет такого файла", "No such file"), path.display()));
         }
         return Ok(Target::Reveal(path));
     }
-    Err(format!("Ссылки «{scheme}:» не открываю"))
+    Err(match lang {
+        Lang::Ru => format!("Ссылки «{scheme}:» не открываю"),
+        Lang::En => format!("\"{scheme}:\" links are not opened"),
+    })
 }
 
 /// Открыть ссылку со страницы панели в системе.

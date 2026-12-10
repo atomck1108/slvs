@@ -8,9 +8,10 @@ import { noteTyping } from '../../typing.ts';
 import { Icon } from '../Icon.tsx';
 import { ownerTyping } from '../../ownerTyping.ts';
 import { useAgentName } from '../../agent.ts';
+import { t, useLang } from '../../i18n/index.ts';
 import { TOUCH } from './layout.ts';
 import type { SendOptions } from './useSessionCommands.ts';
-import { readDraft, readDraftFiles, reviveDraft, writeDraft, writeDraftFiles } from '../../chatDrafts.ts';
+import { DRAFT_OFFER_EVENT, readDraft, readDraftFiles, reviveDraft, writeDraft, writeDraftFiles } from '../../chatDrafts.ts';
 import { useComposerAutofocus } from './useComposerAutofocus.ts';
 
 /** Текст в поле ввода снаружи: правка последнего сообщения (`replace`) или возврат неотправленного. */
@@ -68,6 +69,7 @@ export const Composer = memo(function Composer({
   /** Расход BotHub/Cursor за сессию; есть — показывается вместо $. */
   spend?: string;
 }) {
+  useLang();
   const agent = useAgentName();
   // Поле ввода неуправляемое: текст живёт в DOM, React перерисовывает композер, только когда поле стало
   // пустым или непустым (кнопка «Отправить»). Нажатие не рендерит React и не раскладывает окно лишний раз.
@@ -262,6 +264,19 @@ export const Composer = memo(function Composer({
       dead = true;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Текст, предложенный этому чату снаружи (`offerDraft`), — в пустое поле.
+  useEffect(() => {
+    const offer = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; text: string }>).detail;
+      if (d?.id !== draftKey || stash.current) return;
+      void fieldText().then((cur) => {
+        if (!cur.trim()) setValue(d.text);
+        focusField();
+      });
+    };
+    window.addEventListener(DRAFT_OFFER_EVENT, offer);
+    return () => window.removeEventListener(DRAFT_OFFER_EVENT, offer);
+  }, [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Вложения черновика: загруженные — в localStorage, ещё не отправленные файлы — в IndexedDB.
   useEffect(() => {
     if (!loaded.current || stash.current) return;
@@ -388,7 +403,7 @@ export const Composer = memo(function Composer({
           .then(({ files: got, text }) => {
             if (got.length) return add(got);
             if (text) native.current?.insert(text);
-            else fail('В системном буфере нет картинки или файла');
+            else fail(t('chat.composer.clipboardEmpty'));
           })
           .catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
       },
@@ -396,7 +411,7 @@ export const Composer = memo(function Composer({
         const { addFiles: add, onError: fail } = nativeEvents.current;
         void filesFromPaths(parseUriList(uris))
           .then((got) => add(got))
-          .catch((e: unknown) => fail(`Не приложить: ${e instanceof Error ? e.message : String(e)}`));
+          .catch((e: unknown) => fail(t('chat.composer.attachFail', { error: e instanceof Error ? e.message : String(e) })));
       },
       key: (key) => nativeEvents.current.fieldKey(key),
       change: () => nativeEvents.current.saveSoon(),
@@ -445,13 +460,13 @@ export const Composer = memo(function Composer({
       {editing !== null && (
         <div className="composer-edit">
           <Icon name="edit" />
-          <span>Правка последнего сообщения: отправка заменит его, ответ на него тоже уберётся</span>
+          <span>{t('chat.composer.editing')}</span>
           <button
             className="link-btn"
             onClick={cancelEdit}
-            title="Отменить правку (Esc): сообщение останется как было"
+            title={t('chat.composer.cancelEditTitle')}
           >
-            отменить
+            {t('chat.composer.cancelEdit')}
           </button>
         </div>
       )}
@@ -461,7 +476,7 @@ export const Composer = memo(function Composer({
             <div
               key={a.url}
               className={`attach-item${a.image ? ' image' : ''}`}
-              title={`${a.name} · из прежнего сообщения`}
+              title={t('chat.composer.keptTitle', { name: a.name })}
             >
               {a.image ? (
                 <img
@@ -476,8 +491,8 @@ export const Composer = memo(function Composer({
               <button
                 className="attach-remove"
                 onClick={() => setKept((prev) => prev.filter((x) => x.url !== a.url))}
-                title="Убрать"
-                aria-label={`Убрать ${a.name}`}
+                title={t('chat.composer.remove')}
+                aria-label={t('chat.composer.removeFile', { name: a.name })}
               >
                 <Icon name="x" />
               </button>
@@ -502,8 +517,8 @@ export const Composer = memo(function Composer({
               <button
                 className="attach-remove"
                 onClick={() => removeFile(f.id)}
-                title="Убрать"
-                aria-label={`Убрать ${f.file.name}`}
+                title={t('chat.composer.remove')}
+                aria-label={t('chat.composer.removeFile', { name: f.file.name })}
               >
                 <Icon name="x" />
               </button>
@@ -513,7 +528,7 @@ export const Composer = memo(function Composer({
       )}
       {warnImages && imageWarning && (
         <div className="composer-warn">
-          <span>{imageWarning} Отправить без картинок или сменить модель (выбор модели выше)?</span>
+          <span>{t('chat.composer.imageWarning', { warning: imageWarning })}</span>
           <button
             className="btn small"
             onClick={() => {
@@ -524,13 +539,13 @@ export const Composer = memo(function Composer({
               setWarnImages(false);
             }}
           >
-            Убрать картинки
+            {t('chat.composer.removeImages')}
           </button>
           <button
             className="btn small"
             onClick={() => void submit(true)}
           >
-            Всё равно отправить
+            {t('chat.composer.sendAnyway')}
           </button>
         </div>
       )}
@@ -549,8 +564,8 @@ export const Composer = memo(function Composer({
           className="send-btn attach"
           onClick={() => picker.current?.click()}
           disabled={disabled}
-          title="Приложить файлы или картинки (можно вставить Ctrl+V или перетащить)"
-          aria-label="Приложить файлы"
+          title={t('chat.composer.attachTitle')}
+          aria-label={t('chat.composer.attachLabel')}
         >
           <Icon name="clip" />
         </button>
@@ -558,12 +573,12 @@ export const Composer = memo(function Composer({
           className="send-btn attach paste-btn"
           onClick={() =>
             void readSystemClipboard()
-              .then(({ files }) => (files.length ? addFiles(files) : onError('В системном буфере нет картинки или файла')))
+              .then(({ files }) => (files.length ? addFiles(files) : onError(t('chat.composer.clipboardEmpty'))))
               .catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)))
           }
           disabled={disabled}
-          title="Вставить картинку или файлы из системного буфера (если Ctrl+V их не вставил)"
-          aria-label="Вставить из буфера обмена"
+          title={t('chat.composer.pasteTitle')}
+          aria-label={t('chat.composer.pasteLabel')}
         >
           <Icon name="copy" />
         </button>
@@ -575,7 +590,7 @@ export const Composer = memo(function Composer({
           readOnly={nativeOn}
           tabIndex={nativeOn ? -1 : undefined}
           onFocus={nativeOn ? () => native.current?.focus() : undefined}
-          placeholder={hasTask ? 'Что сделать по задаче?' : `Спросите ${agent}…`}
+          placeholder={hasTask ? t('chat.composer.placeholderTask') : t('chat.composer.placeholderAsk', { agent })}
           onChange={(e) => {
             noteTyping();
             const filled = e.target.value.trim().length > 0;
@@ -608,7 +623,7 @@ export const Composer = memo(function Composer({
           <button
             className="send-btn stop"
             onClick={onInterrupt}
-            title="Остановить"
+            title={t('chat.composer.stop')}
           >
             <Icon name="stop" />
           </button>
@@ -617,7 +632,7 @@ export const Composer = memo(function Composer({
           className="send-btn"
           onClick={() => void submit()}
           disabled={!canSend}
-          title="Отправить (Enter)"
+          title={t('chat.composer.send')}
         >
           <Icon name="send" />
         </button>
@@ -626,9 +641,9 @@ export const Composer = memo(function Composer({
         <span />
         <span
           className="muted small nowrap"
-          title={'Shift+Enter — перенос строки\nCtrl+W — расширить выделение (слово → путь → кавычки → скобки → строка → абзац → всё)\nCtrl+Shift+W — сузить обратно'}
+          title={t('chat.composer.keysTitle')}
         >
-          <span className="hide-touch">Enter — отправить · Shift+Enter — перенос</span>
+          <span className="hide-touch">{t('chat.composer.keys')}</span>
           {spend || cost > 0 ? <span className="hide-touch"> · </span> : null}
           {spend ? spend : cost > 0 ? formatCost(cost) : ''}
         </span>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, useApi } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import { useAction, Msg } from './ui.tsx';
 
 // ---------- конфиг ----------
@@ -38,8 +39,8 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
   if (!c.exists || !f || !c.fields) {
     return (
       <section className="card">
-        <div className="card-title">Конфигурация</div>
-        <p className="muted small">Файла конфига нет{c.path ? ` (${c.path})` : ''} — не подключено.</p>
+        <div className="card-title">{t('integrations.config.title')}</div>
+        <p className="muted small">{t('integrations.config.noFile', { path: c.path ? ` (${c.path})` : '' })}</p>
       </section>
     );
   }
@@ -52,24 +53,24 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
     run(restart ? 'restart' : 'save', async () => (await api<{ message: string }>('/api/cliproxy/admin/config', { json: { fields: changed, restart } })).message);
   return (
     <section className="card">
-      <div className="card-title">Конфигурация</div>
+      <div className="card-title">{t('integrations.config.title')}</div>
       <p className="muted small">
-        {c.path} · {c.layout === 'v8' ? 'раскладка v8' : 'старая раскладка'}. Меняются только эти значения; комментарии и прочие ключи
-        остаются. Перед записью — копия (*.bak-дата{c.backups ? `, сейчас ${c.backups}` : ''}).
+        {c.path} · {c.layout === 'v8' ? t('integrations.config.layoutV8') : t('integrations.config.layoutOld')}.{' '}
+        {t('integrations.config.note', { backups: c.backups ? t('integrations.config.backupsNow', { n: c.backups }) : '' })}
       </p>
       <fieldset
         className="settings-grid"
       >
         <label className="field">
-          <span>Адрес (host)</span>
+          <span>{t('integrations.config.host')}</span>
           <input
             value={f.host ?? ''}
-            placeholder="пусто — все интерфейсы"
+            placeholder={t('integrations.config.hostPlaceholder')}
             onChange={(e) => set('host', e.target.value)}
           />
         </label>
         <label className="field">
-          <span>Порт</span>
+          <span>{t('integrations.config.port')}</span>
           <input
             inputMode="numeric"
             value={f.port ?? ''}
@@ -77,22 +78,22 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
           />
         </label>
         <label className="field">
-          <span>Папка учёток (auth-dir)</span>
+          <span>{t('integrations.config.authDir')}</span>
           <input
             value={f.authDir ?? ''}
             onChange={(e) => set('authDir', e.target.value)}
           />
         </label>
         <label className="field">
-          <span>Прокси для запросов (proxy-url)</span>
+          <span>{t('integrations.config.proxyUrl')}</span>
           <input
             value={f.proxyUrl ?? ''}
-            placeholder="socks5://… или пусто"
+            placeholder={t('integrations.config.proxyPlaceholder')}
             onChange={(e) => set('proxyUrl', e.target.value)}
           />
         </label>
         <label className="field">
-          <span>Выбор учётки (routing.strategy)</span>
+          <span>{t('integrations.config.strategy')}</span>
           <select
             value={f.routingStrategy ?? 'round-robin'}
             onChange={(e) => set('routingStrategy', e.target.value)}
@@ -103,7 +104,7 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
           </select>
         </label>
         <label className="field">
-          <span>Повторы запроса (request-retry)</span>
+          <span>{t('integrations.config.retry')}</span>
           <input
             inputMode="numeric"
             value={f.requestRetry ?? ''}
@@ -111,7 +112,7 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
           />
         </label>
         <label className="field">
-          <span>Пауза повтора, с (max-retry-interval)</span>
+          <span>{t('integrations.config.retryInterval')}</span>
           <input
             inputMode="numeric"
             value={f.maxRetryInterval ?? ''}
@@ -121,10 +122,10 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
         <div className="cpx-toggles">
           {(
             [
-              ['loggingToFile', 'Журнал в файл'],
-              ['requestLog', 'Журнал запросов'],
-              ['debug', 'Отладка'],
-              ['allowRemote', 'Управление не только с localhost'],
+              ['loggingToFile', t('integrations.config.logToFile')],
+              ['requestLog', t('integrations.config.requestLog')],
+              ['debug', t('integrations.config.debug')],
+              ['allowRemote', t('integrations.config.allowRemote')],
             ] as const
           ).map(([k, label]) => (
             <label
@@ -148,7 +149,7 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
           disabled={!dirty || busy !== null}
           onClick={() => void save(true)}
         >
-          Сохранить и перезапустить
+          {t('integrations.config.saveRestart')}
         </button>
         <button
           type="button"
@@ -156,7 +157,7 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
           disabled={!dirty || busy !== null}
           onClick={() => void save(false)}
         >
-          Только сохранить
+          {t('integrations.config.saveOnly')}
         </button>
         {dirty && (
           <button
@@ -164,7 +165,7 @@ export function ConfigCard({ tick, onChanged }: { tick: number; onChanged: () =>
             className="btn"
             onClick={() => setF(orig)}
           >
-            Отменить
+            {t('common.cancel')}
           </button>
         )}
       </div>

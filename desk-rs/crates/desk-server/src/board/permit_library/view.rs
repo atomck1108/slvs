@@ -57,12 +57,33 @@ pub fn view(desk: &Desk, pid: &str) -> Result<Value, ApiError> {
         "git": if p.git == GitPolicy::Merge { "merge" } else { "ask" },
         "autonomy": p.autonomy,
         "categories": CATEGORIES,
+        "categoryLabels": CATEGORIES.iter().map(|c| (c.to_string(), category_label(c, cfg.lang))).collect::<serde_json::Map<_, _>>(),
         "entries": entries,
         "learned": perms.learned,
         "suggestAfter": perms.suggest_after,
         "chatRules": { "bash": chat.bash, "tools": chat.tools },
         "stored": crate::project_store::store_shared(&desk.paths.data_dir).is_some(),
     }))
+}
+
+/// Подпись встроенной категории на языке панели (сама категория — ключ записи в библиотеке, по-русски).
+fn category_label(cat: &str, lang: crate::i18n::Lang) -> Value {
+    use super::{CAT_BUILD, CAT_DANGER, CAT_DB, CAT_FILES, CAT_GIT, CAT_MCP, CAT_NET, CAT_PKG, CAT_PUBLISH, CAT_READ, CAT_WEB};
+    let en = match cat {
+        CAT_READ => "Reading and search",
+        CAT_FILES => "Files",
+        CAT_GIT => "Git, local",
+        CAT_PUBLISH => "Git publishing",
+        CAT_BUILD => "Build and tests",
+        CAT_PKG => "Packages",
+        CAT_NET => "Network",
+        CAT_DB => "Databases (read only)",
+        CAT_MCP => "MCP servers",
+        CAT_WEB => "Web search and pages",
+        CAT_DANGER => "Dangerous (owner only)",
+        other => other,
+    };
+    json!(lang.tr(cat, en))
 }
 
 /// Правила «Разрешать всегда» из чата (их держит менеджер сессий; без него — `permissions.json`).

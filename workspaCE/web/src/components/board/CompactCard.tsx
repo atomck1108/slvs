@@ -1,6 +1,7 @@
 // Компактная карточка задачи доски (вид по умолчанию).
 import { memo } from 'react';
 import { api } from '../../api.ts';
+import { t as tr, useLang } from '../../i18n/index.ts';
 import { relativeTime } from '../../format.ts';
 import { externalSource } from '../../externalAgents.ts';
 import { RedmineCardChips } from '../RedmineBoard.tsx';
@@ -35,6 +36,7 @@ export const CompactCard = memo(function CompactCard({
   up,
   down,
 }: CardProps) {
+  useLang();
   const { project, dragProps, freeze, setPriority, call, reroute, cardClick, chatTarget, cardActions, runAction, setDiffOf, setStatsOf } = ctx;
   const actions = cardActions(t);
   const primary = actions.find((a) => a.primary) ?? actions[0];
@@ -70,13 +72,13 @@ export const CompactCard = memo(function CompactCard({
             {PHASE_TEXT[t.phaseStatus] ?? t.phaseStatus}
           </span>
         )}
-        {frozen && <span className="chip tiny frozen">{t.curator ? 'делает куратор' : 'заморожена'}</span>}
+        {frozen && <span className="chip tiny frozen">{t.curator ? tr('board.card.byCurator') : tr('board.card.frozen')}</span>}
         {externalSource(t.source) && (
           <span
             className="chip tiny muted"
-            title="Заведена внешним агентом (MCP по токену из «Настройки → Внешние агенты»)"
+            title={tr('board.card.externalTitle')}
           >
-            от {externalSource(t.source)}
+            {tr('board.card.from', { name: externalSource(t.source) ?? '' })}
           </span>
         )}
         <strong
@@ -101,26 +103,26 @@ export const CompactCard = memo(function CompactCard({
         {modelId && (
           <span
             className="bc-model"
-            title={`Модель: ${modelName(modelId, models)}${t.launchedModel ? ' (запущен)' : ''}`}
+            title={`${tr('board.model.model')} ${modelName(modelId, models)}${t.launchedModel ? ` ${tr('board.card.launchedSuffix')}` : ''}`}
           >
             <span className={`bc-dot mp-p-${provider ?? 'claude'}`} />
-            {modelName(modelId, models).replace(/^Claude Code по умолчанию$/, 'по умолч.')}
+            {modelName(modelId, models) === tr('board.model.default') ? tr('board.model.defaultShort') : modelName(modelId, models)}
           </span>
         )}
         {t.failoverPause && t.status !== 'done' && (
           <span
             className="chip tiny warn bc-failover"
-            title={`Своя модель недоступна, а модели не слабее нет — задача ждёт и продолжит сама: ${t.failoverPause}`}
+            title={tr('board.card.failoverPauseTitle', { reason: t.failoverPause })}
           >
-            пауза: нет равной модели
+            {tr('board.card.failoverPause')}
           </span>
         )}
         {t.failoverReason && t.status !== 'done' && (
           <span
             className="chip tiny warn bc-failover"
-            title={`Переключено автоматически: ${t.failoverReason}. Вернётся на свою модель, когда она снова будет доступна.`}
+            title={tr('board.card.failoverTitle', { reason: t.failoverReason })}
           >
-            переключено ({t.failoverReason})
+            {tr('board.card.failover', { reason: t.failoverReason })}
           </span>
         )}
         {t.branch && (
@@ -131,9 +133,9 @@ export const CompactCard = memo(function CompactCard({
             {t.branch.replace(/^task\/[0-9a-f]{8}-/, '').slice(0, 18)}
           </code>
         )}
-        {t.readonly && <span title="Агент agtx ещё работает: ведите задачу на доске agtx">из agtx</span>}
-        {t.agtxRef && <span title={`Пришла из agtx: ${t.agtxRef}`}>agtx {t.agtxRef.slice(0, 8)}</span>}
-        {!t.depsSatisfied && t.status !== 'done' && <span className="warn">ждёт зависимостей</span>}
+        {t.readonly && <span title={tr('board.card.agtxTitle')}>{tr('board.card.fromAgtx')}</span>}
+        {t.agtxRef && <span title={tr('board.card.agtxRefTitle', { ref: t.agtxRef })}>agtx {t.agtxRef.slice(0, 8)}</span>}
+        {!t.depsSatisfied && t.status !== 'done' && <span className="warn">{tr('board.card.waitingDeps')}</span>}
         <RedmineCardChips
           board={data}
           task={t}
@@ -162,7 +164,7 @@ export const CompactCard = memo(function CompactCard({
       {t.planLine && (
         <p
           className="board-card-plan small muted"
-          title={`План агента: ${t.planLine}`}
+          title={tr('board.card.planTitle', { line: t.planLine })}
         >
           {t.planLine}
         </p>
@@ -175,7 +177,7 @@ export const CompactCard = memo(function CompactCard({
           {alert}
         </p>
       )}
-      {t.dormant && !frozen && <p className="board-card-dormant small bc-line">Стоит: {t.dormant}</p>}
+      {t.dormant && !frozen && <p className="board-card-dormant small bc-line">{tr('board.card.dormant', { reason: t.dormant })}</p>}
       <div className="bc-actions">
         {primary && (
           <button
@@ -192,8 +194,8 @@ export const CompactCard = memo(function CompactCard({
         <details className="bc-more">
           <summary
             className="icon-btn"
-            title="Ещё действия и подробности"
-            aria-label="Ещё"
+            title={tr('board.card.moreTitle')}
+            aria-label={tr('common.more')}
           >
             ⋯
           </summary>
@@ -218,7 +220,7 @@ export const CompactCard = memo(function CompactCard({
                 className="menu-item"
                 onClick={() => setDiffOf(t)}
               >
-                Дифф
+                {tr('board.card.diff')}
               </button>
             )}
             {t.status !== 'backlog' && (
@@ -226,25 +228,25 @@ export const CompactCard = memo(function CompactCard({
                 className="menu-item"
                 onClick={() => setStatsOf(t)}
               >
-                Статистика задачи
+                {tr('board.card.stats')}
               </button>
             )}
             {!t.readonly && t.status === 'review' && data?.gitPolicy !== 'ask' && !t.prUrl && (
               <button
                 className="menu-item"
                 disabled={busy !== null}
-                onClick={() => void call(`${t.id}:pr`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/pr`, { json: {} }), 'PR открыт')}
+                onClick={() => void call(`${t.id}:pr`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/pr`, { json: {} }), tr('board.card.prOpened'))}
               >
-                PR: запушить и открыть
+                {tr('board.card.pushAndOpenPr')}
               </button>
             )}
             {stop && (
               <button
                 className="menu-item"
                 disabled={busy !== null}
-                onClick={() => void call(`${t.id}:cancel`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/cancel`, { json: {} }), 'Агент остановлен')}
+                onClick={() => void call(`${t.id}:cancel`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/cancel`, { json: {} }), tr('board.card.agentStopped'))}
               >
-                Стоп: прервать агента
+                {tr('board.card.stopAgent')}
               </button>
             )}
             {movable && (
@@ -253,7 +255,7 @@ export const CompactCard = memo(function CompactCard({
                 disabled={busy !== null}
                 onClick={() => void freeze(t, !frozen)}
               >
-                {frozen ? (t.curator ? 'Вернуть агенту' : 'Разморозить') : 'Заморозить'}
+                {frozen ? (t.curator ? tr('board.card.giveBack') : tr('board.card.unfreeze')) : tr('board.card.freeze')}
               </button>
             )}
             {movable && (
@@ -263,14 +265,14 @@ export const CompactCard = memo(function CompactCard({
                   disabled={busy !== null || !up}
                   onClick={() => up && void setPriority(t.id, up.level, up.before)}
                 >
-                  ↑ выше
+                  ↑ {tr('board.card.higher')}
                 </button>
                 <button
                   className="menu-item"
                   disabled={busy !== null || !down}
                   onClick={() => down && void setPriority(t.id, down.level, down.before)}
                 >
-                  ↓ ниже
+                  ↓ {tr('board.card.lower')}
                 </button>
               </span>
             )}
@@ -279,12 +281,12 @@ export const CompactCard = memo(function CompactCard({
                 className="menu-item danger"
                 disabled={busy !== null}
                 onClick={() => {
-                  if (confirm(`Удалить задачу «${t.title}» с доски?`)) {
-                    void call(`${t.id}:delete`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}`, { method: 'DELETE' }), 'Задача удалена');
+                  if (confirm(tr('board.card.deleteConfirm', { title: t.title }))) {
+                    void call(`${t.id}:delete`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}`, { method: 'DELETE' }), tr('board.card.deleted'));
                   }
                 }}
               >
-                Удалить из Backlog
+                {tr('board.card.deleteFromBacklog')}
               </button>
             )}
             {data?.models && t.status !== 'done' && (
@@ -308,17 +310,17 @@ export const CompactCard = memo(function CompactCard({
             )}
             {t.peers && Object.keys(t.peers).length > 0 && (
               <div className="bc-menu-block small muted">
-                Связь: {Object.entries(t.peers).map(([id, m]) => `${id} (${m === 'message' ? 'переписка' : 'чтение'})`).join(', ')}
+                {tr('board.card.peers', { list: Object.entries(t.peers).map(([id, m]) => `${id} (${m === 'message' ? tr('board.card.peerMessage') : tr('board.card.peerRead')})`).join(', ') })}
               </div>
             )}
-            {t.source === 'curator' && <div className="bc-menu-block small muted">Заведена куратором</div>}
-            {externalSource(t.source) && <div className="bc-menu-block small muted">Заведена внешним агентом «{externalSource(t.source)}»</div>}
+            {t.source === 'curator' && <div className="bc-menu-block small muted">{tr('board.card.createdByCurator')}</div>}
+            {externalSource(t.source) && <div className="bc-menu-block small muted">{tr('board.card.createdByExternal', { name: externalSource(t.source) ?? '' })}</div>}
           </div>
         </details>
       </div>
       {t.lastReport && (
         <details className="board-card-report">
-          <summary className="small muted">Итог агента</summary>
+          <summary className="small muted">{tr('board.card.agentReport')}</summary>
           <p className="small">{t.lastReport}</p>
         </details>
       )}

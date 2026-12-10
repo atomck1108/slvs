@@ -1,6 +1,7 @@
 // Подробная карточка задачи доски (вид «Подробно»).
 import { memo } from 'react';
 import { api } from '../../api.ts';
+import { t as tr, useLang } from '../../i18n/index.ts';
 import { relativeTime } from '../../format.ts';
 import { externalSource } from '../../externalAgents.ts';
 import { RedmineCardChips } from '../RedmineBoard.tsx';
@@ -33,6 +34,7 @@ export const FullCard = memo(function FullCard({
   down,
   selected,
 }: CardProps & { selected: boolean }) {
+  useLang();
   const { project, dragProps, freeze, setPriority, call, move, reroute, cardClick, chatTarget, setStarting, setDiffOf } = ctx;
   return (
     <article
@@ -53,7 +55,7 @@ export const FullCard = memo(function FullCard({
           <span className={`chip tiny prio prio-${t.priority}`}>{PRIORITIES.find((p) => p.value === t.priority)?.label}</span>
         )}
         {stageChip && <span className={`chip tiny stage-${t.status}`}>{STATUS_LABEL[t.status]}</span>}
-        {frozen && <span className="chip tiny frozen">{t.curator ? 'делает куратор' : 'заморожена'}</span>}
+        {frozen && <span className="chip tiny frozen">{t.curator ? tr('board.card.byCurator') : tr('board.card.frozen')}</span>}
         <RedmineCardChips
           board={data}
           task={t}
@@ -69,23 +71,23 @@ export const FullCard = memo(function FullCard({
             {t.phaseAgeSecs !== null ? ` · ${age(t.phaseAgeSecs)}` : ''}
           </span>
         )}
-        {!t.depsSatisfied && t.status !== 'done' && <span className="chip tiny warn">ждёт зависимостей</span>}
-        {t.readonly && <span className="chip tiny muted" title="Агент agtx ещё работает: ведите задачу на доске agtx">из agtx</span>}
-        {t.source === 'curator' && <span className="chip tiny muted">от куратора</span>}
+        {!t.depsSatisfied && t.status !== 'done' && <span className="chip tiny warn">{tr('board.card.waitingDeps')}</span>}
+        {t.readonly && <span className="chip tiny muted" title={tr('board.card.agtxTitle')}>{tr('board.card.fromAgtx')}</span>}
+        {t.source === 'curator' && <span className="chip tiny muted">{tr('board.card.fromCurator')}</span>}
         {externalSource(t.source) && (
           <span
             className="chip tiny muted"
-            title="Заведена внешним агентом (MCP по токену из «Настройки → Внешние агенты»)"
+            title={tr('board.card.externalTitle')}
           >
-            от {externalSource(t.source)}
+            {tr('board.card.from', { name: externalSource(t.source) ?? '' })}
           </span>
         )}
         {t.peers && Object.keys(t.peers).length > 0 && (
           <span
             className="chip tiny muted"
-            title={Object.entries(t.peers).map(([id, m]) => `${id}: ${m === 'message' ? 'переписка' : 'чтение'}`).join('\n')}
+            title={Object.entries(t.peers).map(([id, m]) => `${id}: ${m === 'message' ? tr('board.card.peerMessage') : tr('board.card.peerRead')}`).join('\n')}
           >
-            связь: {Object.keys(t.peers).length}
+            {tr('board.card.peersCount', { n: Object.keys(t.peers).length })}
           </span>
         )}
       </div>
@@ -102,16 +104,16 @@ export const FullCard = memo(function FullCard({
       {t.planLine && (
         <p
           className="board-card-plan small muted"
-          title={`План агента: ${t.planLine}`}
+          title={tr('board.card.planTitle', { line: t.planLine })}
         >
           {t.planLine}
         </p>
       )}
       {(t.blockedReason || t.escalation) && t.blockedReason !== t.dormant && <p className="board-card-alert">{t.blockedReason ?? t.escalation}</p>}
-      {t.dormant && !frozen && <p className="board-card-dormant small">Стоит: {t.dormant}</p>}
+      {t.dormant && !frozen && <p className="board-card-dormant small">{tr('board.card.dormant', { reason: t.dormant })}</p>}
       {t.lastReport && (
         <details className="board-card-report">
-          <summary className="small muted">Итог агента</summary>
+          <summary className="small muted">{tr('board.card.agentReport')}</summary>
           <p className="small">{t.lastReport}</p>
         </details>
       )}
@@ -173,15 +175,15 @@ export const FullCard = memo(function FullCard({
             className="btn small ghost"
             onClick={() => setDiffOf(t)}
           >
-            Дифф
+            {tr('board.card.diff')}
           </button>
         )}
         {!t.readonly && t.status === 'review' && data?.gitPolicy !== 'ask' && !t.prUrl && (
           <button
             className="btn small ghost"
             disabled={busy !== null}
-            title="Запушить ветку задачи и открыть PR через gh"
-            onClick={() => void call(`${t.id}:pr`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/pr`, { json: {} }), 'PR открыт')}
+            title={tr('board.card.pushPrTitle')}
+            onClick={() => void call(`${t.id}:pr`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/pr`, { json: {} }), tr('board.card.prOpened'))}
           >
             PR
           </button>
@@ -190,20 +192,20 @@ export const FullCard = memo(function FullCard({
           <button
             className="btn small ghost"
             disabled={busy !== null}
-            title="Прервать ход и закрыть сессию агента"
-            onClick={() => void call(`${t.id}:cancel`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/cancel`, { json: {} }), 'Агент остановлен')}
+            title={tr('board.card.cancelTitle')}
+            onClick={() => void call(`${t.id}:cancel`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/cancel`, { json: {} }), tr('board.card.agentStopped'))}
           >
-            <Icon name="stop" /> Стоп
+            <Icon name="stop" /> {tr('board.card.stop')}
           </button>
         )}
         {movable && (
           <button
             className="btn small ghost"
             disabled={busy !== null}
-            title={frozen ? 'Разморозить: ждавшая фаза снова встанет в очередь' : 'Заморозить: агент остановится, очередь не запустит задачу'}
+            title={frozen ? tr('board.card.unfreezeTitle') : tr('board.card.freezeTitle')}
             onClick={() => void freeze(t, !frozen)}
           >
-            {frozen ? (t.curator ? 'Вернуть агенту' : 'Разморозить') : 'Заморозить'}
+            {frozen ? (t.curator ? tr('board.card.giveBack') : tr('board.card.unfreeze')) : tr('board.card.freeze')}
           </button>
         )}
         {movable && (
@@ -211,7 +213,7 @@ export const FullCard = memo(function FullCard({
             <button
               className="icon-btn"
               disabled={busy !== null || !up}
-              title="Выше в очереди"
+              title={tr('board.card.higherInQueue')}
               onClick={() => up && void setPriority(t.id, up.level, up.before)}
             >
               ↑
@@ -219,7 +221,7 @@ export const FullCard = memo(function FullCard({
             <button
               className="icon-btn"
               disabled={busy !== null || !down}
-              title="Ниже в очереди"
+              title={tr('board.card.lowerInQueue')}
               onClick={() => down && void setPriority(t.id, down.level, down.before)}
             >
               ↓
@@ -229,11 +231,11 @@ export const FullCard = memo(function FullCard({
         {t.status === 'backlog' && (
           <button
             className="icon-btn"
-            title="Удалить задачу из Backlog"
+            title={tr('board.card.deleteTitle')}
             disabled={busy !== null}
             onClick={() => {
-              if (confirm(`Удалить задачу «${t.title}» с доски?`)) {
-                void call(`${t.id}:delete`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}`, { method: 'DELETE' }), 'Задача удалена');
+              if (confirm(tr('board.card.deleteConfirm', { title: t.title }))) {
+                void call(`${t.id}:delete`, () => api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}`, { method: 'DELETE' }), tr('board.card.deleted'));
               }
             }}
           >

@@ -1,6 +1,7 @@
 import type { ChatItem } from '../../shared/types.ts';
 import { clip, toolBrief, type ToolItem } from './toolBrief.ts';
 import { spanMs } from './format.ts';
+import { t } from './i18n/index.ts';
 
 /** Вызов субагента: Task (старое имя) или Agent. Его сообщения и инструменты — с `parentId` = id вызова. */
 export function isSubagentCall(item: ChatItem): item is ToolItem {
@@ -68,5 +69,5 @@ export function subagentSummary(call: ToolItem | null, items: ChatItem[], max = 
 export function subagentTitle(call: ToolItem | null): { description: string; type: string; prompt: string } {
   const input = (call?.input ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  return { description: str(input.description) || 'Субагент', type: str(input.subagent_type) || (call ? 'general-purpose' : ''), prompt: str(input.prompt) };
+  return { description: str(input.description) || t('chat.subagent.default'), type: str(input.subagent_type) || (call ? 'general-purpose' : ''), prompt: str(input.prompt) };
 }

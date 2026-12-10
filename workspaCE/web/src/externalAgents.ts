@@ -1,4 +1,5 @@
 /** Внешние агенты (Claude Code или Codex из терминала): MCP доски по токену (`desk-server/src/board/external.rs`). */
+import { tMap, t } from './i18n/index.ts';
 
 export type ExternalScope = 'read' | 'manage';
 
@@ -26,7 +27,7 @@ export interface ExternalStatus {
   created?: { token: string; item: ExternalToken };
 }
 
-export const SCOPE_LABEL: Record<ExternalScope, string> = { read: 'только чтение', manage: 'управление' };
+export const SCOPE_LABEL: Record<ExternalScope, string> = tMap({ read: 'integrations.external.scopeRead', manage: 'integrations.external.scopeManage' });
 
 /** Готовая команда для терминала. */
 export function mcpAddCommand(url: string, token: string, name = 'slvs'): string {
@@ -41,6 +42,6 @@ export function externalSource(source: string | null | undefined): string | null
 
 /** Подпись допущенных проектов: «все проекты» или имена через запятую. */
 export function projectsLabel(ids: string[], projects: { id: string; name: string }[]): string {
-  if (!ids.length) return 'все проекты';
+  if (!ids.length) return t('integrations.external.allProjects');
   return ids.map((id) => projects.find((p) => p.id === id)?.name ?? id).join(', ');
 }

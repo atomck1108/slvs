@@ -3,6 +3,7 @@
 // название CLI-инструмента остаётся как есть.
 import { createContext, useContext } from 'react';
 import type { ModelEntry } from '../../shared/types.ts';
+import { t } from './i18n/index.ts';
 
 export type Family = 'claude' | 'openai' | 'gemini' | 'cursor' | 'bothub' | 'qwen' | 'grok' | 'kimi' | 'other';
 
@@ -88,7 +89,7 @@ export function agentLabel(model: string | null | undefined, models: ModelEntry[
 
 /** Подпись агента; `label` — `providerLabel` из ModelPicker. Неизвестное семейство — «Агент». */
 export function agentName(family: Family, label: (provider: string) => string): string {
-  return family === 'other' ? 'Агент' : label(family);
+  return family === 'other' ? t('chat.agent.other') : label(family);
 }
 
 /** Имя агента текущей сессии для подписей в ленте («Claude спрашивает», «OpenAI предлагает план»). */
@@ -100,5 +101,5 @@ export function useAgentName(): string {
 
 /** Заметка сервера «Сессия продолжена: Claude помнит…» — с семейством модели сессии вместо «Claude». */
 export function noticeText(text: string, agent: string): string {
-  return text.replace(/^Сессия продолжена: Claude помнит/, `Сессия продолжена: ${agent} помнит`);
+  return text.replace(/^Сессия продолжена: Claude помнит/, `Сессия продолжена: ${agent} помнит`); // i18n-ok: server note text
 }

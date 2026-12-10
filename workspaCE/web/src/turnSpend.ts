@@ -1,5 +1,6 @@
 import type { ChatItem, SessionUsage } from '../../shared/types.ts';
-import { formatBothubSpend, formatTokens, plural } from './format.ts';
+import { formatBothubSpend, formatTokens } from './format.ts';
+import { t } from './i18n/index.ts';
 
 /** Расход одного хода: запросы BotHub и/или токены Cursor. */
 export interface TurnSpend {
@@ -64,7 +65,7 @@ export function turnSpend(items: ChatItem[], usage: SessionUsage | null): Map<st
 
 /** «162 токена», «12,3 тыс. токенов». */
 function tokensWord(n: number): string {
-  return n < 10_000 ? plural(Math.round(n), 'токен', 'токена', 'токенов') : `${formatTokens(n)} токенов`;
+  return n < 10_000 ? t('chat.spend.tokens', { n: Math.round(n) }) : t('chat.spend.tokensMany', { n: formatTokens(n) });
 }
 
 /** Подпись расхода хода вместо `$0`. */
@@ -79,13 +80,13 @@ export function spendTitle(s: TurnSpend): string {
   const lines: string[] = [];
   if (s.bothub) {
     lines.push(
-      `BotHub: ${s.bothub.requests} запр., вход ${formatTokens(s.bothub.promptTokens)}, выход ${formatTokens(s.bothub.completionTokens)} токенов` +
+      t('chat.spend.bothub', { requests: s.bothub.requests, input: formatTokens(s.bothub.promptTokens), output: formatTokens(s.bothub.completionTokens) }) +
         (s.bothub.withCost ? `; ${s.labels.costLabel}: ${s.bothub.cost}` : ''),
     );
   }
   if (s.cursor) {
     lines.push(
-      `Cursor: вход ${formatTokens(s.cursor.input)}, кэш: чтение ${formatTokens(s.cursor.cacheRead)}, запись ${formatTokens(s.cursor.cacheCreation)}, выход ${formatTokens(s.cursor.output)}`,
+      t('chat.spend.cursor', { input: formatTokens(s.cursor.input), read: formatTokens(s.cursor.cacheRead), write: formatTokens(s.cursor.cacheCreation), output: formatTokens(s.cursor.output) }),
     );
   }
   return lines.join('\n');
@@ -113,7 +114,7 @@ export function sessionSpendText(usage: SessionUsage | null): string {
   const c = usage.cursor.records;
   if (c.length) {
     const total = c.reduce((n, r) => n + r.inputTokens + r.outputTokens + r.cacheReadTokens + r.cacheCreationTokens, 0);
-    parts.push(`Cursor ${formatTokens(total)} ток.`);
+    parts.push(t('chat.spend.cursorShort', { n: formatTokens(total) }));
   }
   return parts.join(' · ');
 }

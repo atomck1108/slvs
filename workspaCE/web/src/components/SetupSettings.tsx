@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText, useApi } from '../api.ts';
 import { setupBanner, toolLine, type SetupRun, type SetupStatus, type SetupTool } from '../setupText.ts';
 import { Icon } from './Icon.tsx';
+import { t } from '../i18n/index.ts';
 
 /** Опрос раз в 2 с, пока идёт установка. */
 function usePollWhileRunning(running: boolean, setTick: (f: (t: number) => number) => void) {
@@ -34,9 +35,13 @@ function ToolRows({ tools }: { tools: SetupTool[] }) {
  * и Node.js) ставит одной кнопкой там, где умеет (`POST /api/setup/install`, `desk-server/src/tools_setup.rs`);
  * остальное и необязательное (gh, uv, Node.js на Linux/macOS) — подсказкой.
  */
-export function SetupSettings() {
+export function SetupSettings({ onStatus }: { onStatus?: (s: SetupStatus) => void } = {}) {
   const [tick, setTick] = useState(0);
   const { data, error } = useApi<SetupStatus>('/api/setup', tick);
+  // Мастер первого запуска следит, всё ли обязательное на месте.
+  useEffect(() => {
+    if (data) onStatus?.(data);
+  }, [data, onStatus]);
   const [run, setRun] = useState<SetupRun | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const running = (run ?? data?.run)?.running ?? false;
@@ -50,8 +55,8 @@ export function SetupSettings() {
   if (!data) {
     return (
       <section className="card">
-        <div className="card-title">Программы</div>
-        <p className="muted small">{error ? `Недоступно: ${error}` : 'Проверяю, что установлено…'}</p>
+        <div className="card-title">{t('setup.settings.title')}</div>
+        <p className="muted small">{error ? t('setup.settings.unavailable', { error }) : t('setup.settings.checking')}</p>
       </section>
     );
   }
@@ -69,11 +74,8 @@ export function SetupSettings() {
 
   return (
     <section className="card">
-      <div className="card-title">Программы</div>
-      <p className="muted small">
-        Что нужно панели. Недостающее ставится кнопкой, без прав администратора; чего мастер на этой системе не
-        ставит — подсказка рядом.
-      </p>
+      <div className="card-title">{t('setup.settings.title')}</div>
+      <p className="muted small">{t('setup.settings.lead')}</p>
       <table className="small">
         <tbody>
           <ToolRows tools={data.tools.filter((t) => !t.optional)} />
@@ -82,7 +84,7 @@ export function SetupSettings() {
       {data.login && <p className="small">{data.login}</p>}
       {data.tools.some((t) => t.optional) && (
         <>
-          <p className="muted small">Необязательно — для отдельных возможностей:</p>
+          <p className="muted small">{t('setup.settings.optional')}</p>
           <table className="small">
             <tbody>
               <ToolRows tools={data.tools.filter((t) => t.optional)} />
@@ -98,7 +100,7 @@ export function SetupSettings() {
             disabled={running}
             onClick={install}
           >
-            {running ? 'Ставлю…' : data.missing.length ? 'Поставить недостающее' : 'Проверить и починить'}
+            {running ? t('setup.settings.installing') : data.missing.length ? t('setup.settings.installMissing') : t('setup.settings.checkFix')}
           </button>
         )}
         <button
@@ -107,12 +109,12 @@ export function SetupSettings() {
           disabled={running}
           onClick={() => setTick((t) => t + 1)}
         >
-          Проверить ещё раз
+          {t('setup.settings.recheck')}
         </button>
       </div>
       {note && <p className="error small">{note}</p>}
       {r.lines.length > 0 && <pre className="small">{r.lines.join('\n')}</pre>}
-      {r.finished && r.ok === false && <p className="error small">Не всё встало — подробности выше и в журнале setup.log.</p>}
+      {r.finished && r.ok === false && <p className="error small">{t('setup.settings.failed')}</p>}
     </section>
   );
 }
@@ -137,14 +139,14 @@ export function SetupBanner() {
           className="btn small"
           href="#/p/_setup/settings"
         >
-          {banner.canInstall ? 'Поставить' : 'Подробнее'}
+          {banner.canInstall ? t('setup.settings.install') : t('setup.settings.details')}
         </a>
         <button
           type="button"
           className="btn small ghost"
           onClick={() => setHidden(true)}
         >
-          Скрыть
+          {t('common.hide')}
         </button>
       </div>
     </div>

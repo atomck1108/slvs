@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText, useApi } from '../api.ts';
 import { SCOPE_LABEL, mcpAddCommand, projectsLabel, type ExternalScope, type ExternalStatus } from '../externalAgents.ts';
 import { relativeTime } from '../format.ts';
+import { t } from '../i18n/index.ts';
 import './ExternalAgents.css';
 
 /**
@@ -29,8 +30,8 @@ export function ExternalAgentsCard() {
   if (!s) {
     return (
       <section className="card">
-        <div className="card-title">Внешние агенты</div>
-        <p className="muted small">{error ? `Недоступно: ${error} (нужен Rust-сервер S.L.V.S.)` : 'Загрузка…'}</p>
+        <div className="card-title">{t('integrations.external.title')}</div>
+        <p className="muted small">{error ? t('integrations.external.unavailable', { error }) : t('common.loading')}</p>
       </section>
     );
   }
@@ -60,12 +61,12 @@ export function ExternalAgentsCard() {
     }
   };
   const revoke = async (id: string, tokenName: string) => {
-    if (!confirm(`Отозвать токен «${tokenName}»? Агент с ним сразу потеряет доступ.`)) return;
+    if (!confirm(t('integrations.external.confirmRevoke', { name: tokenName }))) return;
     await run(`/api/external-agents/tokens/${encodeURIComponent(id)}`, 'DELETE');
     if (created?.item.id === id) setCreated(null);
     setTick((x) => x + 1);
   };
-  const command = created ? mcpAddCommand(s.url, created.token) : mcpAddCommand(s.url, '<токен>');
+  const command = created ? mcpAddCommand(s.url, created.token) : mcpAddCommand(s.url, t('integrations.external.tokenPlaceholder'));
   const copy = () => {
     void navigator.clipboard?.writeText(command).then(() => setCopied(true));
   };
@@ -74,19 +75,17 @@ export function ExternalAgentsCard() {
   return (
     <section className="card ext-agents-card">
       <div className="card-title">
-        Внешние агенты
-        <span className={`chip tiny ${s.tokens.length ? 'ok' : 'muted'}`}>{s.tokens.length ? `токенов: ${s.tokens.length}` : 'нет токенов'}</span>
+        {t('integrations.external.title')}
+        <span className={`chip tiny ${s.tokens.length ? 'ok' : 'muted'}`}>{s.tokens.length ? t('integrations.external.tokenCount', { n: s.tokens.length }) : t('integrations.external.noTokens')}</span>
       </div>
       <p className="muted small">
-        Claude Code или Codex из обычного терминала подключаются к доске по MCP: смотрят проекты и задачи, ждут смены фазы, читают итог. С правами
-        «управление» они ещё заводят и запускают задачи, пишут агенту и останавливают его. Задачи от внешнего агента помечены на доске его именем, куратор
-        получает о них заметку. Разрешения агентов внешний клиент не одобряет.
+        {t('integrations.external.intro')}
       </p>
 
-      <h3 className="small">Новый токен</h3>
+      <h3 className="small">{t('integrations.external.newToken')}</h3>
       <div className="ext-agents-form">
         <label className="field">
-          <span>Имя</span>
+          <span>{t('integrations.providers.name')}</span>
           <input
             value={name}
             maxLength={60}
@@ -95,19 +94,19 @@ export function ExternalAgentsCard() {
           />
         </label>
         <label className="field">
-          <span>Права</span>
+          <span>{t('integrations.external.scope')}</span>
           <select
             value={scope}
             onChange={(e) => setScope(e.target.value as ExternalScope)}
           >
-            <option value="read">Только чтение: проекты, задачи, вывод</option>
-            <option value="manage">Управление: ещё создать, запустить, написать, остановить</option>
+            <option value="read">{t('integrations.external.optRead')}</option>
+            <option value="manage">{t('integrations.external.optManage')}</option>
           </select>
         </label>
       </div>
       {s.projects.length > 1 && (
         <div className="settings-inline small ext-agents-projects">
-          <span className="muted">Проекты (ничего не отмечено — все):</span>
+          <span className="muted">{t('integrations.external.projectsHint')}</span>
           {s.projects.map((p) => (
             <label
               key={p.id}
@@ -130,7 +129,7 @@ export function ExternalAgentsCard() {
           disabled={busy || !name.trim()}
           onClick={() => void create()}
         >
-          Создать токен
+          {t('integrations.external.create')}
         </button>
         {note && <span className="small warn-text">{note}</span>}
       </div>
@@ -138,8 +137,8 @@ export function ExternalAgentsCard() {
       {created && (
         <div className="banner ext-agents-created">
           <p className="small">
-            Токен «{created.item.name}» ({SCOPE_LABEL[created.item.scope]}) создан. <b>Он показан один раз</b>: в панели хранится только хэш. Скопируйте
-            команду и выполните её в терминале:
+            {t('integrations.external.created1', { name: created.item.name, scope: SCOPE_LABEL[created.item.scope] })} <b>{t('integrations.external.created2')}</b>{' '}
+            {t('integrations.external.created3')}
           </p>
           <code className="ext-agents-cmd">{command}</code>
           <div className="settings-inline">
@@ -148,52 +147,52 @@ export function ExternalAgentsCard() {
               className="btn small"
               onClick={copy}
             >
-              {copied ? 'Скопировано' : 'Копировать команду'}
+              {copied ? t('common.copied') : t('integrations.external.copyCommand')}
             </button>
             <button
               type="button"
               className="btn small ghost"
               onClick={() => setCreated(null)}
             >
-              Скрыть
+              {t('common.hide')}
             </button>
           </div>
         </div>
       )}
 
-      <h3 className="small">Токены</h3>
+      <h3 className="small">{t('integrations.external.tokens')}</h3>
       {s.tokens.length === 0 ? (
-        <p className="muted small">Пока нет. Команда подключения (токен подставится после создания):</p>
+        <p className="muted small">{t('integrations.external.noneYet')}</p>
       ) : (
         <table className="ext-agents-table small">
           <thead>
             <tr>
-              <th>Имя</th>
-              <th>Права</th>
-              <th>Проекты</th>
-              <th>Создан</th>
-              <th>Использован</th>
+              <th>{t('integrations.providers.name')}</th>
+              <th>{t('integrations.external.scope')}</th>
+              <th>{t('integrations.external.colProjects')}</th>
+              <th>{t('integrations.external.colCreated')}</th>
+              <th>{t('integrations.external.colUsed')}</th>
               <th />
             </tr>
           </thead>
           <tbody>
-            {s.tokens.map((t) => (
-              <tr key={t.id}>
+            {s.tokens.map((tok) => (
+              <tr key={tok.id}>
                 <td>
-                  <b>{t.name}</b> <code className="muted">{t.hint}</code>
+                  <b>{tok.name}</b> <code className="muted">{tok.hint}</code>
                 </td>
-                <td>{SCOPE_LABEL[t.scope]}</td>
-                <td>{projectsLabel(t.projects, s.projects)}</td>
-                <td title={t.createdAt}>{relativeTime(t.createdAt)}</td>
-                <td title={t.lastUsedAt ?? ''}>{t.lastUsedAt ? relativeTime(t.lastUsedAt) : 'ещё нет'}</td>
+                <td>{SCOPE_LABEL[tok.scope]}</td>
+                <td>{projectsLabel(tok.projects, s.projects)}</td>
+                <td title={tok.createdAt}>{relativeTime(tok.createdAt)}</td>
+                <td title={tok.lastUsedAt ?? ''}>{tok.lastUsedAt ? relativeTime(tok.lastUsedAt) : t('integrations.external.notYet')}</td>
                 <td>
                   <button
                     type="button"
                     className="btn small ghost"
                     disabled={busy}
-                    onClick={() => void revoke(t.id, t.name)}
+                    onClick={() => void revoke(tok.id, tok.name)}
                   >
-                    Отозвать
+                    {t('integrations.external.revoke')}
                   </button>
                 </td>
               </tr>
@@ -203,7 +202,7 @@ export function ExternalAgentsCard() {
       )}
       {!created && <code className="ext-agents-cmd muted">{command}</code>}
 
-      <h3 className="small">Доступ</h3>
+      <h3 className="small">{t('integrations.external.access')}</h3>
       <label className="settings-toggle small">
         <input
           type="checkbox"
@@ -211,13 +210,13 @@ export function ExternalAgentsCard() {
           disabled={busy}
           onChange={(e) => void run('/api/external-agents/settings', 'POST', { allowRemote: e.target.checked })}
         />
-        Пускать из LAN и Tailscale (через удалённый вход панели). Выключено — только с этого ПК (localhost).
+        {t('integrations.external.allowRemote')}
       </label>
       {s.allowRemote &&
         (s.remoteEnabled ? (
-          s.remoteUrls.length > 0 && <p className="muted small">Адрес в сети: {s.remoteUrls.map((u) => <code key={u}>{u} </code>)}</p>
+          s.remoteUrls.length > 0 && <p className="muted small">{t('integrations.external.remoteUrl')} {s.remoteUrls.map((u) => <code key={u}>{u} </code>)}</p>
         ) : (
-          <p className="muted small">Удалённый вход панели выключен: из сети подключиться не выйдет, пока его не включить.</p>
+          <p className="muted small">{t('integrations.external.remoteOff')}</p>
         ))}
     </section>
   );

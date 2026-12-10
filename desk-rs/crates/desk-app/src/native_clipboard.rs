@@ -33,10 +33,17 @@ impl ClipboardSource for Arboard {
 
 /// Чем сеанс мог бы дать буфер — для текста ошибки.
 fn session_hint(wayland: bool, x11: bool) -> &'static str {
+    let lang = crate::lang();
     match (wayland, x11) {
-        (false, false) => "нет WAYLAND_DISPLAY и DISPLAY — окно запущено вне графического сеанса",
-        (true, false) => "Wayland без протокола data-control, а DISPLAY (XWayland) не задан",
-        (_, true) => "X11/XWayland не отдал буфер",
+        (false, false) => lang.tr(
+            "нет WAYLAND_DISPLAY и DISPLAY — окно запущено вне графического сеанса",
+            "no WAYLAND_DISPLAY or DISPLAY: the window runs outside a graphical session",
+        ),
+        (true, false) => lang.tr(
+            "Wayland без протокола data-control, а DISPLAY (XWayland) не задан",
+            "Wayland without the data-control protocol, and DISPLAY (XWayland) is not set",
+        ),
+        (_, true) => lang.tr("X11/XWayland не отдал буфер", "X11/XWayland did not return the clipboard"),
     }
 }
 

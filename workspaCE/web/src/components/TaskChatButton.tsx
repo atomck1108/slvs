@@ -3,6 +3,7 @@
 // `openTaskChat` в DeskContext). Нажатие не доходит до карточки или строки под ней.
 import type { MouseEvent } from 'react';
 import { useDesk, type TaskChatTarget } from '../desk.ts';
+import { t as tr } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 
 export function TaskChatButton({ target, className = '' }: { target: TaskChatTarget; className?: string }) {
@@ -16,9 +17,9 @@ export function TaskChatButton({ target, className = '' }: { target: TaskChatTar
         e.preventDefault();
         openTaskChat(target);
       }}
-      title="Чат задачи: один на задачу — открывается справа"
+      title={tr('board.chat.title')}
     >
-      <Icon name="claude" /> Чат
+      <Icon name="claude" /> {tr('board.chat.label')}
     </button>
   );
 }

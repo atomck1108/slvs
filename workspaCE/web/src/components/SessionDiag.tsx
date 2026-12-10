@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatItem, ModelsInfo, SessionLogTail, SessionState, UpstreamErrors } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
+import { fmtDate, t, useLang } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import { loopDetail, loopTitle } from '../loopGuard.ts';
@@ -21,7 +22,7 @@ export const TOOLS_STALL = 300_000;
 function clock(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   const m = Math.floor(s / 60);
-  return m ? `${m}:${String(s % 60).padStart(2, '0')}` : `${s} с`;
+  return m ? `${m}:${String(s % 60).padStart(2, '0')}` : t('common.dur.s', { s });
 }
 
 function useNow(active: boolean): number {
@@ -50,7 +51,7 @@ function MoreToggle({ open, onToggle, label = '⋯' }: { open: boolean; onToggle
       className={`link-btn stall-more-btn${open ? ' on' : ''}`}
       onClick={onToggle}
       aria-expanded={open}
-      title={open ? 'Свернуть подробности' : 'Подробности и смена модели'}
+      title={open ? t('chat.diag.collapse') : t('chat.diag.details')}
     >
       {open ? '✕' : label}
     </button>
@@ -96,6 +97,7 @@ export function StallBar({
   const active = state.status === 'running' && !!turn;
   const now = useNow(active);
   const [upstream, setUpstream] = useState<UpstreamErrors | null>(null);
+  useLang();
   const [busy, setBusy] = useState(false);
   const fetchedFor = useRef<string | null>(null);
 
@@ -128,7 +130,7 @@ export function StallBar({
     setBusy(true);
     try {
       const r = await api<{ sent: number }>(`/api/claude/sessions/${sessionId}/retry`, { json: { model: model || null } });
-      onNotify(`Повтор на ${model || 'модели по умолчанию'}: сообщений ${r.sent}`, 'info');
+      onNotify(t('chat.diag.retried', { model: model || t('chat.diag.defaultModelGen'), sent: r.sent }), 'info');
     } catch (e) {
       onNotify(errorText(e), 'error');
     } finally {
@@ -140,15 +142,15 @@ export function StallBar({
 
   const r = turn.retry;
   const retryText = r
-    ? `CLI повторяет запрос${r.status ? `: ${r.status}` : ''} ${r.error ? `(${r.error})` : ''}, попытка ${r.attempt}/${r.maxRetries}${r.waitedMs ? `, ждал ответа ${clock(r.waitedMs)}` : ''}`
+    ? `${t('chat.diag.cliRetries')}${r.status ? `: ${r.status}` : ''} ${r.error ? `(${r.error})` : ''}, ${t('chat.diag.attempt', { attempt: r.attempt, max: r.maxRetries })}${r.waitedMs ? `, ${t('chat.diag.waited', { time: clock(r.waitedMs) })}` : ''}`
     : null;
 
-  const elapsed = `${agent} работает ${clock(now - started)}`;
+  const elapsed = t('chat.diag.working', { agent, time: clock(now - started) });
   let line: string;
-  if (tool) line = `${elapsed} · выполняется ${tool}`;
-  else if (quiet) line = `${elapsed} · нет ответа модели ${clock(silent)}`;
-  else if (tools) line = `${elapsed} · думает над результатом инструмента ${clock(silent)}`;
-  else line = `${elapsed}${turn.firstTokenAt ? '' : ' · ждём первый ответ'}`;
+  if (tool) line = `${elapsed} · ${t('chat.diag.running', { tool })}`;
+  else if (quiet) line = `${elapsed} · ${t('chat.diag.noReply', { time: clock(silent) })}`;
+  else if (tools) line = `${elapsed} · ${t('chat.diag.thinking', { time: clock(silent) })}`;
+  else line = `${elapsed}${turn.firstTokenAt ? '' : ` · ${t('chat.diag.waitFirst')}`}`;
 
   const open = openFor === turn.startedAt;
   const more = !!(retryText || turn.error) || stalled;
@@ -158,7 +160,7 @@ export function StallBar({
         <Icon name={stalled ? 'stop' : 'history'} />
         <span className="stall-text">
           <span>{line}</span>
-          {turn.messages > 1 && <span className="muted"> · сообщений в ходе: {turn.messages}</span>}
+          {turn.messages > 1 && <span className="muted"> · {t('chat.diag.messagesInTurn', { n: turn.messages })}</span>}
         </span>
         {compact && stalled && (
           <button
@@ -166,15 +168,15 @@ export function StallBar({
             onClick={interrupt}
             disabled={busy}
           >
-            Прервать
+            {t('chat.diag.interrupt')}
           </button>
         )}
         <button
           className="link-btn"
           onClick={onLog}
-          title="Журнал сессии: что приходило от CLI и когда"
+          title={t('chat.diag.logTitleStall')}
         >
-          Журнал
+          {t('chat.diag.logShort')}
         </button>
         {compact && more && (
           <MoreToggle
@@ -199,19 +201,19 @@ export function StallBar({
               {upstream.errorLogs.map((l) => (
                 <details key={l.name}>
                   <summary>
-                    CLIProxy: {l.name} ({new Date(l.modified * 1000).toLocaleTimeString()})
+                    CLIProxy: {l.name} ({fmtDate(l.modified * 1000, { timeStyle: 'medium' })})
                   </summary>
                   <pre className="stall-pre">{l.excerpt}</pre>
                 </details>
               ))}
               {upstream.lines.length > 0 && (
                 <details open={!upstream.errorLogs.length}>
-                  <summary>Журнал CLIProxy: строк с ошибками {upstream.lines.length}</summary>
+                  <summary>{t('chat.diag.proxyLog', { n: upstream.lines.length })}</summary>
                   <pre className="stall-pre">{upstream.lines.slice(-12).join('\n')}</pre>
                 </details>
               )}
               {upstream.ok && !upstream.errorLogs.length && !upstream.lines.length && (
-                <div className="muted">CLIProxy с начала хода ошибок не записал: запрос, похоже, ещё ждёт ответа провайдера.</div>
+                <div className="muted">{t('chat.diag.proxyNoErrors')}</div>
               )}
               {upstream.hint && <div className="muted">{upstream.hint}</div>}
             </div>
@@ -223,17 +225,17 @@ export function StallBar({
                 onClick={interrupt}
                 disabled={busy}
               >
-                Прервать
+                {t('chat.diag.interrupt')}
               </button>
             )}
-            <span className="muted small">Сменить модель и повторить:</span>
+            <span className="muted small">{t('chat.diag.changeAndRetry')}</span>
             <ModelPicker
               info={models}
               value=""
               onChange={(m) => void retry(m)}
               projectId={projectId}
-              defaultLabel="Модель по умолчанию"
-              title="Прервать ход, сменить модель и отправить заново неотвеченные сообщения и очередь"
+              defaultLabel={t('chat.diag.defaultModel')}
+              title={t('chat.diag.retryTitleStall')}
             />
           </div>
         </>
@@ -262,16 +264,17 @@ export function ExhaustedBar({
   /** Телефон: строка-заголовок, подробности и смена модели — по кнопке. */
   compact?: boolean;
 }) {
+  useLang();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const e = state.exhausted;
   if (!e) return null;
-  const fix = e.kind === 'quota' ? 'дождитесь новой квоты или смените модель' : e.kind === 'no_auth' ? 'проверьте учётку в CLIProxy или смените модель' : 'пополните или смените модель';
+  const fix = e.kind === 'quota' ? t('chat.diag.fixQuota') : e.kind === 'no_auth' ? t('chat.diag.fixAuth') : t('chat.diag.fixTopUp');
   const retry = async (model: string) => {
     setBusy(true);
     try {
       const r = await api<{ sent: number }>(`/api/claude/sessions/${sessionId}/retry`, { json: { model: model || null } });
-      onNotify(`Повтор на ${model || 'модели по умолчанию'}: сообщений ${r.sent}`, 'info');
+      onNotify(t('chat.diag.retried', { model: model || t('chat.diag.defaultModelGen'), sent: r.sent }), 'info');
     } catch (err) {
       onNotify(errorText(err), 'error');
     } finally {
@@ -290,7 +293,7 @@ export function ExhaustedBar({
           <MoreToggle
             open={open}
             onToggle={() => setOpen(!open)}
-            label="Сменить модель"
+            label={t('chat.stop.switch')}
           />
         )}
       </div>
@@ -305,14 +308,14 @@ export function ExhaustedBar({
         <div className="stall-error">{e.detail}</div>
       </div>
       <div className="stall-actions">
-        <span className="muted small">Сменить модель и повторить:</span>
+        <span className="muted small">{t('chat.diag.changeAndRetry')}</span>
         <ModelPicker
           info={models}
           value=""
           onChange={(m) => void retry(m)}
           projectId={projectId}
-          defaultLabel="Модель по умолчанию"
-          title="Сменить модель и отправить заново сообщения, на которые провайдер не ответил"
+          defaultLabel={t('chat.diag.defaultModel')}
+          title={t('chat.diag.retryTitleExhausted')}
         />
         {busy && <span className="muted small">…</span>}
       </div>
@@ -342,6 +345,7 @@ export function LoopBar({
   /** Телефон: строка-заголовок с «Прервать»/«Журнал»/«Скрыть», пояснение и смена модели — по «⋯». */
   compact?: boolean;
 }) {
+  useLang();
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState<string | null>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
@@ -352,7 +356,7 @@ export function LoopBar({
     setBusy(true);
     try {
       const r = await api<{ sent: number }>(`/api/claude/sessions/${sessionId}/retry`, { json: { model: model || null } });
-      onNotify(`Повтор на ${model || 'модели по умолчанию'}: сообщений ${r.sent}`, 'info');
+      onNotify(t('chat.diag.retried', { model: model || t('chat.diag.defaultModelGen'), sent: r.sent }), 'info');
     } catch (err) {
       onNotify(errorText(err), 'error');
     } finally {
@@ -373,22 +377,22 @@ export function LoopBar({
             onClick={interrupt}
             disabled={busy}
           >
-            Прервать
+            {t('chat.diag.interrupt')}
           </button>
         )}
         <button
           className="link-btn"
           onClick={onLog}
-          title="Журнал сессии: повторы, пустые результаты, блок записи на доску"
+          title={t('chat.diag.logTitleLoop')}
         >
-          Журнал
+          {t('chat.diag.logShort')}
         </button>
         {!running && (
           <button
             className="link-btn"
             onClick={() => setHidden(a.at)}
           >
-            Скрыть
+            {t('common.hide')}
           </button>
         )}
         {compact && (
@@ -411,17 +415,17 @@ export function LoopBar({
             onClick={interrupt}
             disabled={busy}
           >
-            Прервать
+            {t('chat.diag.interrupt')}
           </button>
         )}
-        <span className="muted small">Сменить модель и повторить:</span>
+        <span className="muted small">{t('chat.diag.changeAndRetry')}</span>
         <ModelPicker
           info={models}
           value=""
           onChange={(m) => void retry(m)}
           projectId={projectId}
-          defaultLabel="Модель по умолчанию"
-          title="Прервать ход, сменить модель и отправить заново сообщения этого хода"
+          defaultLabel={t('chat.diag.defaultModel')}
+          title={t('chat.diag.retryTitleLoop')}
         />
         {busy && <span className="muted small">…</span>}
       </div>
@@ -432,6 +436,7 @@ export function LoopBar({
 }
 
 export function LogDialog({ sessionId, onClose, onNotify }: { sessionId: string; onClose: () => void; onNotify: (text: string, kind?: 'info' | 'error') => void }) {
+  useLang();
   const dialog = useRef<HTMLDialogElement>(null);
   const [log, setLog] = useState<SessionLogTail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -459,13 +464,13 @@ export function LogDialog({ sessionId, onClose, onNotify }: { sessionId: string;
       className="dialog log-dialog"
       onClose={onClose}
     >
-      <h2>Журнал сессии</h2>
+      <h2>{t('chat.head.log')}</h2>
       <div className="muted small log-path">
-        {log?.path ?? (log ? 'Журнала этой сессии нет (сессия открыта до обновления панели?)' : 'Загрузка…')}
+        {log?.path ?? (log ? t('chat.diag.noLog') : t('common.loading'))}
         {log && (
           <>
             <br />
-            Журнал сервера: {log.serverLog}
+            {t('chat.diag.serverLog', { path: log.serverLog })}
           </>
         )}
       </div>
@@ -481,19 +486,19 @@ export function LogDialog({ sessionId, onClose, onNotify }: { sessionId: string;
           className="btn"
           onClick={() => void load()}
         >
-          Обновить
+          {t('common.refresh')}
         </button>
         <button
           className="btn"
           onClick={openDir}
         >
-          Открыть папку
+          {t('chat.diag.openFolder')}
         </button>
         <button
           className="btn primary"
           onClick={() => dialog.current?.close()}
         >
-          Закрыть
+          {t('common.close')}
         </button>
       </div>
     </dialog>

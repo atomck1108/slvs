@@ -65,6 +65,19 @@ export function writeDraft(id: string, part: Partial<StoredDraft>): void {
   }
 }
 
+/** Событие окна: открытое поле этого чата берёт предложенный текст (`offerDraft`). */
+export const DRAFT_OFFER_EVENT = 'desk-draft-offer';
+
+/**
+ * Предложить текст полю ввода чата (мастер первого запуска — первое сообщение куратору): пустой
+ * черновик получает его; уже открытое поле этого чата — тоже, если в нём ничего не набрано.
+ * Не отправляется: человек сам правит и жмёт «Отправить».
+ */
+export function offerDraft(id: string, text: string): void {
+  if (!readDraft(id).text.trim()) writeDraft(id, { text });
+  window.dispatchEvent(new CustomEvent(DRAFT_OFFER_EVENT, { detail: { id, text } }));
+}
+
 /** Все чаты с черновиком (по записям localStorage). */
 export function draftIds(): string[] {
   const out: string[] = [];

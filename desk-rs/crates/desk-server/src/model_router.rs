@@ -156,6 +156,8 @@ pub struct RouterContext {
     /// Модели доски проекта (по умолчанию, цепочка запасных, фазы, свои у задач): из них —
     /// быстрый выбор (`fast.rs`); пусто — из всех [`choosable`].
     pub preferred: Vec<String>,
+    /// Язык панели: на нём маршрутизатор пишет `reason`, который видит владелец.
+    pub lang: crate::i18n::Lang,
 }
 
 /// Модель с оплатой по факту (BotHub): маршрутизатор берёт её для работы только с `router.allowPaid`.
@@ -270,7 +272,7 @@ the owner allowed paid ones (router.allowPaid); pick them when others do not fit
 per task, usd and min — average cost and time): other things equal, pick the model with better results; do not pick a model with \
 poor results (many returns, low ok) for a similar task.\n\
 Reply with ONLY JSON, no text around it: {\"model\": \"<id from the list>\", \"reason\": \"<1–2 sentences \
-in Russian>\", \"refusal_risk_claude\": \"low|medium|high\", \"alternatives\": [\"<id>\", …]}";
+in {lang}>\", \"refusal_risk_claude\": \"low|medium|high\", \"alternatives\": [\"<id>\", …]}";
 
 fn pct(u: Option<f64>) -> Value {
     u.map(|u| json!((u * 100.0).round())).unwrap_or(Value::Null)
@@ -320,7 +322,7 @@ pub fn build_request(router_model: &str, task: &RouterTask, ctx: &RouterContext)
         "max_tokens": 400,
         "stream": false,
         "messages": [
-            { "role": "system", "content": POLICY },
+            { "role": "system", "content": POLICY.replace("{lang}", ctx.lang.tr("Russian", "English")) },
             { "role": "user", "content": serde_json::to_string_pretty(&user).unwrap_or_default() },
         ],
     })
@@ -539,7 +541,7 @@ pub async fn gather(desk: &crate::Desk) -> RouterContext {
         let (_, _, month, ..) = crate::bothub_usage::summarize(&records, now, tz, &names, 0);
         Some((month.requests, month.cost, month.caps))
     };
-    RouterContext { models, limits, claude_stopped: until.is_some(), claude_until: until.flatten(), cursor, bothub, allow_paid: desk.allow_paid(), preferred: vec![] }
+    RouterContext { models, limits, claude_stopped: until.is_some(), claude_until: until.flatten(), cursor, bothub, allow_paid: desk.allow_paid(), preferred: vec![], lang: desk.config().lang }
 }
 
 pub fn router_task(project: &WorkProject, t: &AgtxTask) -> RouterTask {

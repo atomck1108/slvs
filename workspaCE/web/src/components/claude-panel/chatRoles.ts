@@ -2,6 +2,7 @@
 // Без React — проверяется тестами (chatRoles.test.ts).
 import type { BoardChats, ChatItem, SessionState, StoredSession } from '../../../../shared/types.ts';
 import { chatPlanKey } from '../../agentPlan.ts';
+import { t } from '../../i18n/index.ts';
 import { showCuratorButton } from '../../taskChat.ts';
 
 /** Что очищается: куратор, чат задачи доски или обычный чат задачи (Redmine, задачи проекта). */
@@ -63,7 +64,7 @@ export function chatRoles(a: RolesInput): Roles {
   const boardTaskHead = boardTaskId
     ? boardTask
       ? `${boardTask.number ? `#${boardTask.number} ` : ''}${boardTask.title}`
-      : (a.taskLabel ?? a.state?.title?.replace(/^Задача · /, '') ?? '')
+      : (a.taskLabel ?? a.state?.title?.replace(/^(Задача|Task) · /, '') ?? '') // i18n-ok: prefix of the server chat title
     : null;
   // Чат ещё не выбран — в проекте со своей доской это куратор (`boardPick`).
   const onCurator = boardMode && !boardTaskId && (!a.selected || curatorSession);
@@ -90,16 +91,16 @@ export function endWho(r: Pick<Roles, 'onCurator' | 'boardTaskId'>): 'curator' |
 
 /** Что очищаем — подпись в диалоге «Очистить историю». */
 export function clearTitle(r: Pick<Roles, 'onCurator' | 'boardTask'>, taskLabel: string | null): string {
-  if (r.onCurator) return 'куратора проекта';
-  if (r.boardTask) return `задачи${r.boardTask.number ? ` #${r.boardTask.number}` : ''} «${r.boardTask.title}»`;
-  return taskLabel ?? 'этого чата';
+  if (r.onCurator) return t('chat.roles.clearCurator');
+  if (r.boardTask) return t('chat.roles.clearTask', { number: r.boardTask.number ? ` #${r.boardTask.number}` : '', title: r.boardTask.title });
+  return taskLabel ?? t('chat.roles.clearChat');
 }
 
 /** Заголовок и подпись шапки панели. */
 export function headTitle(r: Pick<Roles, 'onCurator' | 'boardTaskId' | 'boardTaskHead'>, agent: string, taskLabel: string | null): { title: string; sub: string } {
-  if (r.onCurator) return { title: 'Куратор', sub: `${agent} · чат проекта` };
-  if (r.boardTaskId) return { title: 'Задача', sub: `${r.boardTaskHead ?? ''} · ${agent}` };
-  return { title: agent, sub: taskLabel ?? 'Общий чат' };
+  if (r.onCurator) return { title: t('chat.roles.curator'), sub: t('chat.roles.curatorSub', { agent }) };
+  if (r.boardTaskId) return { title: t('chat.roles.task'), sub: `${r.boardTaskHead ?? ''} · ${agent}` };
+  return { title: agent, sub: taskLabel ?? t('chat.roles.generalChat') };
 }
 
 /**

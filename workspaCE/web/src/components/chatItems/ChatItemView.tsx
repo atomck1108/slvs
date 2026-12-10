@@ -6,6 +6,7 @@ import { formatCost, formatDuration } from '../../format.ts';
 import { readImagePath, sharedMedia } from '../../sharedMedia.ts';
 import { spendText, spendTitle, type TurnSpend } from '../../turnSpend.ts';
 import { typingNow } from '../../typing.ts';
+import { t, useLang } from '../../i18n/index.ts';
 import { Icon } from '../Icon.tsx';
 import { Markdown } from '../Markdown.tsx';
 import { PermissionItem } from './Permission.tsx';
@@ -72,14 +73,15 @@ export type UserAction = (action: 'edit' | 'remove') => void;
 
 /** Кнопки «Изменить» и «Удалить» под последним сообщением владельца; `block` — почему сейчас нельзя. */
 function UserActions({ act, block }: { act: (a: 'edit' | 'remove') => void; block: string | null }) {
+  useLang();
   return (
     <span className={`msg-actions${block ? ' blocked' : ''}`}>
       <button
         className="msg-action"
         aria-disabled={Boolean(block)}
         onClick={() => act('edit')}
-        title={block ?? 'Изменить (↑ в пустом поле): текст — в поле ввода, отправка заменит сообщение'}
-        aria-label="Изменить сообщение"
+        title={block ?? t('chat.item.editTitle')}
+        aria-label={t('chat.item.editLabel')}
       >
         <Icon name="edit" />
       </button>
@@ -87,8 +89,8 @@ function UserActions({ act, block }: { act: (a: 'edit' | 'remove') => void; bloc
         className="msg-action"
         aria-disabled={Boolean(block)}
         onClick={() => act('remove')}
-        title={block ?? 'Удалить сообщение и ответ на него: модель его больше не увидит'}
-        aria-label="Удалить сообщение"
+        title={block ?? t('chat.item.deleteTitle')}
+        aria-label={t('chat.item.deleteLabel')}
       >
         <Icon name="trash" />
       </button>
@@ -135,9 +137,9 @@ function UserMenu({ at, text, block, act, close }: { at: { x: number; y: number 
       style={{ left: x, top: y }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {item('Изменить', 'edit', () => act('edit'), Boolean(block))}
-      {item('Удалить', 'trash', () => act('remove'), Boolean(block))}
-      {text && item('Копировать текст', 'copy', () => void navigator.clipboard?.writeText(text).catch(() => undefined))}
+      {item(t('common.edit'), 'edit', () => act('edit'), Boolean(block))}
+      {item(t('common.delete'), 'trash', () => act('remove'), Boolean(block))}
+      {text && item(t('chat.item.copyText'), 'copy', () => void navigator.clipboard?.writeText(text).catch(() => undefined))}
       {block && <div className="msg-menu-hint">{block}</div>}
     </div>,
     document.body,
@@ -166,6 +168,7 @@ function UserMessage({
   userAction?: UserAction;
   userBlock?: string | null;
 }) {
+  useLang();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useMemo(() => () => setMenu(null), []);
   return (
@@ -191,7 +194,7 @@ function UserMessage({
               close={closeMenu}
             />
           )}
-          {item.withContext && <span className="ctx-tag">+ контекст задачи</span>}
+          {item.withContext && <span className="ctx-tag">{t('chat.item.taskContext')}</span>}
           {item.attachments?.length ? (
             <div className="msg-attachments">
               {item.attachments.map((a) =>
@@ -244,27 +247,27 @@ function UserMessage({
             <div className="queued-tag">
               <TimeStamp ts={item.ts} />
               {ended ? (
-                <span title="Сессия завершилась раньше, чем сообщение ушло модели">не доставлено</span>
+                <span title={t('chat.item.notDeliveredTitle')}>{t('chat.item.notDelivered')}</span>
               ) : (
                 <>
-                  <span title="Модель ещё отвечает на прошлое сообщение: это уйдёт, когда она закончит">
-                    <Icon name="history" /> в очереди
+                  <span title={t('chat.item.queuedTitle')}>
+                    <Icon name="history" /> {t('chat.item.queued')}
                   </span>
                   {queueAction && (
                     <>
                       <button
                         className="link-btn"
                         onClick={() => queueAction(item.id, 'send')}
-                        title="Отправить сейчас: Claude Code вставит его посреди хода"
+                        title={t('chat.item.sendNowTitle')}
                       >
-                        отправить сейчас
+                        {t('chat.item.sendNow')}
                       </button>
                       <button
                         className="link-btn"
                         onClick={() => queueAction(item.id, 'remove')}
-                        title="Убрать из очереди: модель его не получит"
+                        title={t('chat.item.unqueueTitle')}
                       >
-                        убрать
+                        {t('chat.item.unqueue')}
                       </button>
                     </>
                   )}
@@ -296,6 +299,7 @@ export const ChatItemView = memo(function ChatItemView({
   /** Почему сейчас нельзя (идёт ход, чат закрыт); null — можно. */
   userBlock?: string | null;
 }) {
+  useLang();
   switch (item.kind) {
     case 'user':
       return (
@@ -324,7 +328,7 @@ export const ChatItemView = memo(function ChatItemView({
     case 'thinking':
       return (
         <details className="thinking">
-          <summary>Размышления</summary>
+          <summary>{t('chat.item.thinking')}</summary>
           <div className="small">{item.text}</div>
         </details>
       );
@@ -356,7 +360,7 @@ export const ChatItemView = memo(function ChatItemView({
       return (
         <div className={`turn-end${item.isError ? ' error' : ''}`}>
           <span>
-            {item.isError ? `Ошибка: ${item.text ?? ''}` : 'Готово'} · {formatDuration(item.durationMs)} ·{' '}
+            {item.isError ? t('common.errorWith', { error: item.text ?? '' }) : t('common.done')} · {formatDuration(item.durationMs)} ·{' '}
             {spend ? (
               <span
                 className="turn-spend"

@@ -148,23 +148,34 @@ pub fn detect_kind(p: &Probe) -> InstallKind {
 }
 
 /// Почему `.app` нельзя заменить на месте: запущен из образа диска или из «переноса» Gatekeeper.
-pub fn dmg_blocked(exe: &Path) -> Option<String> {
+pub fn dmg_blocked(exe: &Path, lang: Lang) -> Option<String> {
     let s = exe.to_string_lossy();
     if s.starts_with("/Volumes/") || s.contains("/AppTranslocation/") {
-        return Some("S.L.V.S. запущен из образа диска: перенесите его в Программы (/Applications), запустите оттуда — и обновляйте кнопкой".into());
+        return Some(
+            lang.tr(
+                "S.L.V.S. запущен из образа диска: перенесите его в Программы (/Applications), запустите оттуда — и обновляйте кнопкой",
+                "S.L.V.S. is running from the disk image: move it to Applications (/Applications), launch it from there — and update with the button",
+            )
+            .into(),
+        );
     }
     None
 }
 
 /// Команда обновления, когда ставит не программа: менеджер пакетов или root. Пакет Arch — файлом:
 /// `pacman -U <адрес>` требует подпись пакета.
-pub fn manual_command(kind: InstallKind, asset: Option<&Asset>) -> Option<String> {
+pub fn manual_command(kind: InstallKind, asset: Option<&Asset>, lang: Lang) -> Option<String> {
     match kind {
         InstallKind::Scoop => Some("scoop update slvs".into()),
         InstallKind::Brew => Some("brew upgrade --cask slvs".into()),
         InstallKind::Arch => Some(match asset {
             Some(a) => format!("curl -fLO {} && sudo pacman -U ./{}", a.browser_download_url, a.name),
-            None => "sudo pacman -U ./slvs-<версия>-x86_64.pkg.tar.zst (файл — со страницы релиза)".into(),
+            None => lang
+                .tr(
+                    "sudo pacman -U ./slvs-<версия>-x86_64.pkg.tar.zst (файл — со страницы релиза)",
+                    "sudo pacman -U ./slvs-<version>-x86_64.pkg.tar.zst (file from the release page)",
+                )
+                .into(),
         }),
         _ => None,
     }
@@ -317,15 +328,29 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 /// Скачанный файл совпадает с файлом релиза: размер и (если известен) sha256.
-pub fn verify_file(path: &Path, size: u64, sha256: Option<&str>) -> Result<(), String> {
-    let got = std::fs::metadata(path).map_err(|e| format!("Нет скачанного файла {}: {e}", path.display()))?.len();
+pub fn verify_file(path: &Path, size: u64, sha256: Option<&str>, lang: Lang) -> Result<(), String> {
+    let got = std::fs::metadata(path)
+        .map_err(|e| match lang {
+            Lang::Ru => format!("Нет скачанного файла {}: {e}", path.display()),
+            Lang::En => format!("The downloaded file {} is missing: {e}", path.display()),
+        })?
+        .len();
     if size > 0 && got != size {
-        return Err(format!("Размер скачанного файла {got} байт, а в релизе {size} — файл повреждён или скачан не целиком"));
+        return Err(match lang {
+            Lang::Ru => format!("Размер скачанного файла {got} байт, а в релизе {size} — файл повреждён или скачан не целиком"),
+            Lang::En => format!("The downloaded file is {got} bytes, but the release says {size} — the file is damaged or incomplete"),
+        });
     }
     if let Some(want) = sha256 {
-        let have = sha256_file(path).map_err(|e| format!("Не прочитать скачанный файл: {e}"))?;
+        let have = sha256_file(path).map_err(|e| match lang {
+            Lang::Ru => format!("Не прочитать скачанный файл: {e}"),
+            Lang::En => format!("Could not read the downloaded file: {e}"),
+        })?;
         if !have.eq_ignore_ascii_case(want) {
-            return Err(format!("sha256 скачанного файла {have} не совпадает с опубликованным {want} — файл не установлен"));
+            return Err(match lang {
+                Lang::Ru => format!("sha256 скачанного файла {have} не совпадает с опубликованным {want} — файл не установлен"),
+                Lang::En => format!("sha256 of the downloaded file {have} does not match the published {want} — the file was not installed"),
+            });
         }
     }
     Ok(())
@@ -359,9 +384,12 @@ pub fn http_client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
-fn limit_text(until: i64) -> String {
+fn limit_text(until: i64, lang: Lang) -> String {
     let at = chrono::DateTime::from_timestamp(until, 0).map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-    format!("GitHub ограничивает запросы без токена — следующая проверка после {at}")
+    match lang {
+        Lang::Ru => format!("GitHub ограничивает запросы без токена — следующая проверка после {at}"),
+        Lang::En => format!("GitHub limits requests without a token — next check after {at}"),
+    }
 }
 
 fn header<'a>(r: &'a reqwest::Response, name: &str) -> Option<&'a str> {
@@ -370,19 +398,22 @@ fn header<'a>(r: &'a reqwest::Response, name: &str) -> Option<&'a str> {
 
 /// Последний релиз (не черновик и не предварительный — так отвечает `/releases/latest`) в `cache`.
 /// Нет релизов (404) — `cache.release = None`, это не ошибка.
-pub async fn fetch_latest(http: &reqwest::Client, api: &str, repo: &str, cache: &mut ReleaseCache, now: i64) -> Result<(), String> {
+pub async fn fetch_latest(http: &reqwest::Client, api: &str, repo: &str, cache: &mut ReleaseCache, now: i64, lang: Lang) -> Result<(), String> {
     if cache.repo != repo {
         *cache = ReleaseCache { repo: repo.to_string(), ..Default::default() };
     }
     if let Some(until) = cache.retry_after.filter(|u| *u > now) {
-        return Err(limit_text(until));
+        return Err(limit_text(until, lang));
     }
     let url = format!("{}/repos/{repo}/releases/latest", api.trim_end_matches('/'));
     let mut req = http.get(&url).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28").timeout(Duration::from_secs(30));
     if let (Some(etag), Some(_)) = (&cache.etag, &cache.release) {
         req = req.header("If-None-Match", etag);
     }
-    let resp = req.send().await.map_err(|e| format!("GitHub недоступен: {e}"))?;
+    let resp = req.send().await.map_err(|e| match lang {
+        Lang::Ru => format!("GitHub недоступен: {e}"),
+        Lang::En => format!("GitHub is unavailable: {e}"),
+    })?;
     cache.checked = now;
     cache.retry_after = None;
     let status = resp.status().as_u16();
@@ -390,7 +421,10 @@ pub async fn fetch_latest(http: &reqwest::Client, api: &str, repo: &str, cache: 
         304 => Ok(()),
         200 => {
             let etag = header(&resp, "etag").map(str::to_string);
-            let release: Release = resp.json().await.map_err(|e| format!("Непонятный ответ GitHub: {e}"))?;
+            let release: Release = resp.json().await.map_err(|e| match lang {
+                Lang::Ru => format!("Непонятный ответ GitHub: {e}"),
+                Lang::En => format!("Unexpected GitHub response: {e}"),
+            })?;
             cache.etag = etag;
             cache.release = Some(release).filter(|r| !r.draft && !r.prerelease);
             Ok(())
@@ -406,51 +440,80 @@ pub async fn fetch_latest(http: &reqwest::Client, api: &str, repo: &str, cache: 
             let exhausted = header(&resp, "x-ratelimit-remaining") == Some("0");
             let until = after.or(reset.filter(|_| exhausted)).or(reset).unwrap_or(now + RELEASE_EVERY_SECS).max(now + 60);
             cache.retry_after = Some(until);
-            Err(limit_text(until))
+            Err(limit_text(until, lang))
         }
-        _ => Err(format!("GitHub ответил {status} на {url}")),
+        _ => Err(match lang {
+            Lang::Ru => format!("GitHub ответил {status} на {url}"),
+            Lang::En => format!("GitHub answered {status} for {url}"),
+        }),
     }
 }
 
 /// Короткий текстовый файл релиза (`.sha256`).
-pub async fn fetch_text(http: &reqwest::Client, url: &str) -> Result<String, String> {
+pub async fn fetch_text(http: &reqwest::Client, url: &str, lang: Lang) -> Result<String, String> {
     let resp = http.get(url).timeout(Duration::from_secs(60)).send().await.map_err(|e| format!("{url}: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("{url}: HTTP {}", resp.status().as_u16()));
     }
     let bytes = resp.bytes().await.map_err(|e| format!("{url}: {e}"))?;
     if bytes.len() > 64 * 1024 {
-        return Err(format!("{url}: слишком большой файл"));
+        return Err(match lang {
+            Lang::Ru => format!("{url}: слишком большой файл"),
+            Lang::En => format!("{url}: the file is too large"),
+        });
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Ожидаемый sha256 файла релиза: из `.sha256` рядом, иначе из `digest` GitHub, иначе `None`
 /// (тогда сверяется только размер).
-pub async fn expected_sha256(http: &reqwest::Client, release: &Release, asset: &Asset) -> Result<Option<String>, String> {
+pub async fn expected_sha256(http: &reqwest::Client, release: &Release, asset: &Asset, lang: Lang) -> Result<Option<String>, String> {
     if let Some(sum) = checksum_asset(release, asset) {
-        let text = fetch_text(http, &sum.browser_download_url).await.map_err(|e| format!("Не скачать {}: {e}", sum.name))?;
-        return parse_sha256(&text).map(Some).ok_or_else(|| format!("В {} нет sha256", sum.name));
+        let text = fetch_text(http, &sum.browser_download_url, lang).await.map_err(|e| match lang {
+            Lang::Ru => format!("Не скачать {}: {e}", sum.name),
+            Lang::En => format!("Could not download {}: {e}", sum.name),
+        })?;
+        return parse_sha256(&text).map(Some).ok_or_else(|| match lang {
+            Lang::Ru => format!("В {} нет sha256", sum.name),
+            Lang::En => format!("{} has no sha256", sum.name),
+        });
     }
     Ok(digest_sha256(asset))
 }
 
 /// Скачать `url` в `dest` (через `<dest>.part`); `progress` — скачано байт. Больше `size` — ошибка.
-pub async fn download(http: &reqwest::Client, url: &str, dest: &Path, size: u64, progress: impl Fn(u64)) -> Result<(), String> {
+pub async fn download(http: &reqwest::Client, url: &str, dest: &Path, size: u64, lang: Lang, progress: impl Fn(u64)) -> Result<(), String> {
     use tokio::io::AsyncWriteExt as _;
     let mut part = dest.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
-    let mut resp = http.get(url).send().await.map_err(|e| format!("Не скачать {url}: {e}"))?;
+    let no_write = |e: std::io::Error| match lang {
+        Lang::Ru => format!("Не записать {}: {e}", part.display()),
+        Lang::En => format!("Could not write {}: {e}", part.display()),
+    };
+    let mut resp = http.get(url).send().await.map_err(|e| match lang {
+        Lang::Ru => format!("Не скачать {url}: {e}"),
+        Lang::En => format!("Could not download {url}: {e}"),
+    })?;
     if !resp.status().is_success() {
-        return Err(format!("Не скачать {url}: HTTP {}", resp.status().as_u16()));
+        let code = resp.status().as_u16();
+        return Err(match lang {
+            Lang::Ru => format!("Не скачать {url}: HTTP {code}"),
+            Lang::En => format!("Could not download {url}: HTTP {code}"),
+        });
     }
-    let mut file = tokio::fs::File::create(&part).await.map_err(|e| format!("Не создать {}: {e}", part.display()))?;
+    let mut file = tokio::fs::File::create(&part).await.map_err(|e| match lang {
+        Lang::Ru => format!("Не создать {}: {e}", part.display()),
+        Lang::En => format!("Could not create {}: {e}", part.display()),
+    })?;
     let mut done = 0u64;
     loop {
         let chunk = match tokio::time::timeout(Duration::from_secs(90), resp.chunk()).await {
-            Err(_) => Err("скачивание остановилось: 90 с без данных".to_string()),
-            Ok(r) => r.map_err(|e| format!("скачивание оборвалось: {e}")),
+            Err(_) => Err(lang.tr("скачивание остановилось: 90 с без данных", "the download stalled: 90 s without data").to_string()),
+            Ok(r) => r.map_err(|e| match lang {
+                Lang::Ru => format!("скачивание оборвалось: {e}"),
+                Lang::En => format!("the download broke off: {e}"),
+            }),
         };
         let chunk = match chunk {
             Ok(Some(c)) => c,
@@ -465,16 +528,22 @@ pub async fn download(http: &reqwest::Client, url: &str, dest: &Path, size: u64,
         if size > 0 && done > size {
             drop(file);
             let _ = std::fs::remove_file(&part);
-            return Err(format!("Сервер отдал больше {size} байт — файл не тот"));
+            return Err(match lang {
+                Lang::Ru => format!("Сервер отдал больше {size} байт — файл не тот"),
+                Lang::En => format!("The server sent more than {size} bytes — wrong file"),
+            });
         }
         if let Err(e) = file.write_all(&chunk).await {
             drop(file);
             let _ = std::fs::remove_file(&part);
-            return Err(format!("Не записать {}: {e}", part.display()));
+            return Err(no_write(e));
         }
         progress(done);
     }
-    file.flush().await.map_err(|e| format!("Не записать {}: {e}", part.display()))?;
+    file.flush().await.map_err(no_write)?;
     drop(file);
-    std::fs::rename(&part, dest).map_err(|e| format!("Не переименовать {}: {e}", part.display()))
+    std::fs::rename(&part, dest).map_err(|e| match lang {
+        Lang::Ru => format!("Не переименовать {}: {e}", part.display()),
+        Lang::En => format!("Could not rename {}: {e}", part.display()),
+    })
 }

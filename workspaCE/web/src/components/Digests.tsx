@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText, useApi } from '../api.ts';
 import { useDesk } from '../desk.ts';
 import { formatDuration } from '../format.ts';
+import { fmtDate, t, tMap } from '../i18n/index.ts';
 import { rub, usd } from './Budget.tsx';
 import { CardFold } from './CardFold.tsx';
 import './Budget.css';
@@ -47,9 +48,9 @@ export interface Digest {
   short: string;
 }
 
-const WAKE: Record<string, string> = { auto: 'по плану', event: 'событием доски', owner: 'владельцем', other: 'прочее' };
+const WAKE: Record<string, string> = tMap({ auto: 'stats.metrics.wake.auto', event: 'stats.metrics.wake.event', owner: 'stats.metrics.wake.owner', other: 'stats.digest.wakeOther' });
 
-const when = (iso: string) => new Date(iso).toLocaleString('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (iso: string) => fmtDate(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 const name = (i: Item) => `${i.number ? `#${i.number} ` : ''}${i.title || i.task}`;
 
@@ -77,31 +78,31 @@ function ProjectView({ p, rate }: { p: ProjectDigest; rate: number | null }) {
         {p.name} · {usd(p.spent)}
         <span className="muted small">{rub(p.spent, rate)}</span>
       </h4>
-      {quiet && <p className="muted small">За сутки ничего не происходило.</p>}
+      {quiet && <p className="muted small">{t('stats.digest.quiet')}</p>}
       <List
-        title="Готово"
+        title={t('stats.digest.done')}
         items={p.done}
         render={(i) => `${name(i)} — ${usd(i.cost)}`}
       />
       <List
-        title="Не вышло"
+        title={t('stats.digest.failed')}
         items={p.failed}
         render={(i) => `${name(i)}: ${i.reason ?? ''}`}
       />
       <List
-        title="Стоят"
+        title={t('stats.digest.stuck')}
         items={p.stuck}
         render={(i) => `${name(i)}: ${i.reason ?? ''}`}
       />
       <List
-        title="Ждали вас"
+        title={t('stats.digest.waited')}
         items={p.waited}
         render={(i) => `${name(i)} — ${formatDuration(i.ms ?? 0)}`}
       />
       {p.pending.length > 0 && (
         <>
           <p className="small">
-            <b>Ждут решения сейчас</b> ({p.pending.length})
+            <b>{t('stats.digest.pending')}</b> ({p.pending.length})
           </p>
           <ul className="small">
             {p.pending.map((x) => (
@@ -111,25 +112,25 @@ function ProjectView({ p, rate }: { p: ProjectDigest; rate: number | null }) {
         </>
       )}
       <List
-        title="Самые дорогие задачи"
+        title={t('stats.digest.top')}
         items={p.top}
         render={(i) => `${name(i)} — ${usd(i.cost)}`}
       />
       {p.byModel.length > 0 && (
         <p className="small">
-          <b>По моделям:</b> {p.byModel.map((m) => `${m.model} ${usd(m.cost)}`).join(' · ')}
-          {p.curator > 0 && <span className="muted"> · из них куратор {usd(p.curator)}</span>}
-          {p.exact > 0 && <span className="muted"> · точно {usd(p.exact)}, остальное — оценка</span>}
+          <b>{t('stats.digest.byModel')}</b> {p.byModel.map((m) => `${m.model} ${usd(m.cost)}`).join(' · ')}
+          {p.curator > 0 && <span className="muted"> · {t('stats.digest.ofCurator', { sum: usd(p.curator) })}</span>}
+          {p.exact > 0 && <span className="muted"> · {t('stats.digest.exactRest', { sum: usd(p.exact) })}</span>}
         </p>
       )}
       <List
-        title="Сверх бюджета"
+        title={t('stats.digest.overBudget')}
         items={p.overBudget}
-        render={(i) => `${name(i)} — ${usd(i.cost)} из ${usd(i.budget ?? 0)}`}
+        render={(i) => t('stats.digest.costOfBudget', { name: name(i), cost: usd(i.cost), budget: usd(i.budget ?? 0) })}
       />
       {Object.keys(p.wakes).length > 0 && (
         <p className="small">
-          <b>Пробуждения куратора:</b>{' '}
+          <b>{t('stats.digest.wakes')}</b>{' '}
           {Object.entries(p.wakes)
             .map(([k, n]) => `${WAKE[k] ?? k} ${n}`)
             .join(' · ')}
@@ -137,8 +138,7 @@ function ProjectView({ p, rate }: { p: ProjectDigest; rate: number | null }) {
       )}
       {p.cache.length > 0 && (
         <p className="small dg-warn">
-          Кэш промптов почти не работает:{' '}
-          {p.cache.map((c) => `${c.task ? `#${c.number} ${c.title}` : 'куратор'} (${Math.round(c.ratio * 100)}%)`).join(', ')} — что-то меняет начало промпта.
+          {t('stats.digest.cacheBroken', { list: p.cache.map((c) => `${c.task ? `#${c.number} ${c.title}` : t('stats.eff.curator')} (${Math.round(c.ratio * 100)}%)`).join(', ') })}
         </p>
       )}
     </div>
@@ -160,7 +160,7 @@ export function DigestsCard() {
     try {
       const d = await api<Digest>('/api/digests/now', { method: 'POST' });
       setOpen(d.id);
-      setTick((t) => t + 1);
+      setTick((n) => n + 1);
     } catch (e) {
       notify(errorText(e), 'error');
     } finally {
@@ -170,22 +170,21 @@ export function DigestsCard() {
   const cur = list.find((d) => d.id === open) ?? null;
   return (
     <CardFold
-      title="Отчёт за сутки"
+      title={t('stats.digest.title')}
       hint={list[0] ? when(list[0].at) : undefined}
       defaultOpen={Boolean(new URLSearchParams(location.hash.split('?')[1] ?? '').get('digest'))}
     >
       <p className="muted small">
-        {res.data?.settings.enabled ? `Каждый день в ${res.data.settings.time}` : 'По графику выключен'} — карточка в «Ждут решения» и push. Время — в
-        «Настройки → Цены моделей».
+        {res.data?.settings.enabled ? t('stats.digest.daily', { time: res.data.settings.time }) : t('stats.digest.scheduleOff')} {t('stats.digest.cardNote')}
       </p>
       <button
         className="btn small primary"
         disabled={busy}
         onClick={() => void now()}
       >
-        Отчёт сейчас
+        {t('stats.digest.now')}
       </button>
-      {list.length === 0 && <p className="muted small">Отчётов ещё не было.</p>}
+      {list.length === 0 && <p className="muted small">{t('stats.digest.none')}</p>}
       {cur && (
         <>
           <p className="small">

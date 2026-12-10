@@ -186,6 +186,8 @@ pub struct RemoteConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeskConfig {
     pub port: u16,
+    /// Язык интерфейса и ответов агентов владельцу (`ui.lang` или локаль системы, `i18n.rs`).
+    pub lang: crate::i18n::Lang,
     pub repos_root: String,
     pub vault_path: String,
     pub vault: VaultLayout,

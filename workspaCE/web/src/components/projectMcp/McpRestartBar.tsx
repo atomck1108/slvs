@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ProjectMcpList, SessionState } from '../../../../shared/types.ts';
 import { api, errorText, useApi } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import { useMcpTick } from './useMcpTick.ts';
 
 /** Сессия старше последнего изменения MCP проекта: полоса «перезапустить» (тот же разговор, `--resume`). */
@@ -13,7 +14,7 @@ export function McpRestartBar({ projectId, state, onRestarted }: { projectId: st
   if (!state || !changed || state.status === 'closed' || state.status === 'error' || state.createdAt >= changed) return null;
   return (
     <div className="banner">
-      MCP проекта изменились — перезапустить сессию, чтобы подключить.{' '}
+      {t('integrations.mcpRestart.changed')}{' '}
       <button
         type="button"
         className="btn ghost small"
@@ -27,7 +28,7 @@ export function McpRestartBar({ projectId, state, onRestarted }: { projectId: st
             .finally(() => setBusy(false));
         }}
       >
-        Перезапустить сессию
+        {t('integrations.mcpRestart.restart')}
       </button>
       {error && <span className="muted"> {error}</span>}
     </div>

@@ -2,7 +2,8 @@ import { memo, useEffect, useState } from 'react';
 import { toolsTiming } from '../../chatTime.ts';
 import { formatDuration } from '../../format.ts';
 import { subagentDurationMs, subagentState, subagentSummary, subagentTitle } from '../../subagents.ts';
-import { groupHeadline, groupStatus, plural, soleTool, toolBrief, type ChatUnit, type SubagentUnit } from '../../toolBrief.ts';
+import { groupHeadline, groupStatus, soleTool, toolBrief, type ChatUnit, type SubagentUnit } from '../../toolBrief.ts';
+import { t, tMap, useLang } from '../../i18n/index.ts';
 import { Icon } from '../Icon.tsx';
 import { ChatItemView } from './ChatItemView.tsx';
 import { type Answer, TimeStamp } from './basics.tsx';
@@ -16,6 +17,7 @@ import { StatusIcon, ToolItem, ToolBody } from './tools.tsx';
  */
 export const ToolGroup = memo(
   function ToolGroup({ unit, answer }: { unit: Extract<ChatUnit, { kind: 'tools' }>; answer: Answer }) {
+    useLang();
     const st = groupStatus(unit.tools);
     const [open, setOpen] = useState<boolean | null>(null);
     const expanded = open ?? st === 'error';
@@ -30,7 +32,7 @@ export const ToolGroup = memo(
           className="tool-group-head"
           onClick={() => setOpen(!expanded)}
           aria-expanded={expanded}
-          title={`${unit.tools.length} ${unit.tools.length === 1 ? 'вызов' : 'вызовов'} инструментов — нажмите, чтобы ${expanded ? 'свернуть' : 'раскрыть'}`}
+          title={t(expanded ? 'chat.group.collapse' : 'chat.group.expand', { n: unit.tools.length })}
         >
           <StatusIcon status={st} />
           <span className="tool-group-title">
@@ -38,7 +40,7 @@ export const ToolGroup = memo(
             {current && <span className="muted"> · {toolBrief(current.name, current.input, current.result).text}</span>}
           </span>
           <TimeStamp ts={timing.start}>
-            {timing.durationMs !== null && ` · ${timing.durationMs < 1000 ? '<1 с' : formatDuration(timing.durationMs)}`}
+            {timing.durationMs !== null && ` · ${timing.durationMs < 1000 ? t('chat.group.lessThanSecond') : formatDuration(timing.durationMs)}`}
           </TimeStamp>
           <Icon
             name={expanded ? 'chevronDown' : 'chevronRight'}
@@ -84,7 +86,7 @@ function useNow(every: number): number {
   return now;
 }
 
-const SUBAGENT_STATE = { running: 'идёт', background: 'в фоне', ok: 'готово', error: 'ошибка' } as const;
+const SUBAGENT_STATE = tMap({ running: 'chat.subagent.running', background: 'chat.subagent.background', ok: 'chat.subagent.ok', error: 'chat.subagent.error' });
 
 /**
  * Вызов субагента (Task/Agent) карточкой: описание задачи, тип, модель, состояние, время (пока идёт — тикает)
@@ -92,6 +94,7 @@ const SUBAGENT_STATE = { running: 'идёт', background: 'в фоне', ok: 'г
  */
 export const SubagentCard = memo(
   function SubagentCard({ unit, answer }: { unit: SubagentUnit; answer: Answer }) {
+    useLang();
     const { call, items } = unit;
     const state = subagentState(call, items);
     const [open, setOpen] = useState(false);
@@ -102,14 +105,14 @@ export const SubagentCard = memo(
     const summary = subagentSummary(call, items);
     const model = call?.subagent?.model;
     const tools = items.filter((i) => i.kind === 'tool').length;
-    const label = state === 'error' && call?.status === 'denied' ? 'отклонён' : SUBAGENT_STATE[state];
+    const label = state === 'error' && call?.status === 'denied' ? t('chat.subagent.denied') : SUBAGENT_STATE[state];
     return (
       <div className={`subagent ${state}`}>
         <button
           className="subagent-head"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          title={`Субагент — нажмите, чтобы ${open ? 'свернуть' : 'раскрыть'} его ленту`}
+          title={t(open ? 'chat.subagent.collapse' : 'chat.subagent.expand')}
         >
           <StatusIcon status={live ? 'running' : state} />
           <span className="subagent-main">
@@ -118,10 +121,10 @@ export const SubagentCard = memo(
               {type && <span className="subagent-chip">{type}</span>}
               {model && <span className="subagent-chip model">{model}</span>}
               <span className={`subagent-state ${state}`}>{label}</span>
-              {ms !== null && <span className="subagent-time">{ms < 1000 ? '<1 с' : formatDuration(ms)}</span>}
+              {ms !== null && <span className="subagent-time">{ms < 1000 ? t('chat.group.lessThanSecond') : formatDuration(ms)}</span>}
               {tools > 0 && (
                 <span className="muted">
-                  {tools} {plural(tools, 'вызов', 'вызова', 'вызовов')}
+                  {t('chat.subagent.calls', { n: tools })}
                 </span>
               )}
             </span>
@@ -136,7 +139,7 @@ export const SubagentCard = memo(
           <div className="subagent-body">
             {prompt && (
               <details className="subagent-prompt">
-                <summary>Задание</summary>
+                <summary>{t('chat.subagent.task')}</summary>
                 <div>{prompt}</div>
               </details>
             )}
@@ -146,7 +149,7 @@ export const SubagentCard = memo(
                 answer={answer}
               />
             ) : (
-              <p className="muted small">{live ? 'Субагент начинает работу…' : 'Лента субагента не сохранилась.'}</p>
+              <p className="muted small">{live ? t('chat.subagent.starting') : t('chat.subagent.notSaved')}</p>
             )}
             {call && (call.status === 'error' || call.status === 'denied') && call.result && <pre className="code-block result">{call.result}</pre>}
           </div>

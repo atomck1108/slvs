@@ -1,3 +1,5 @@
+import { t, tMap, type Key } from './i18n/index.ts';
+
 /** Цепочки переключения моделей (`Failover.tsx`): группы и перестановка без React. */
 
 export interface GroupOption {
@@ -9,12 +11,27 @@ export interface GroupOption {
 }
 
 /** Группы цепочки: раскрываются в модели маршрута из списка CLIProxy. */
+function group(value: string, base: string): GroupOption {
+  return {
+    value,
+    get label() {
+      return t(`settings.fo.group.${base}.label` as Key);
+    },
+    get short() {
+      return t(`settings.fo.group.${base}.short` as Key);
+    },
+    get sub() {
+      return t(`settings.fo.group.${base}.sub` as Key);
+    },
+  };
+}
+
 export const GROUPS: GroupOption[] = [
-  { value: 'claude/*', label: 'Подписка Claude — все модели', short: 'Claude (подписка)', sub: 'claude-* без префикса маршрута' },
-  { value: 'bothub/*', label: 'BotHub — все модели', short: 'BotHub (все, платно)', sub: 'до 10 новейших; оплата по факту — эта позиция в цепочке и есть согласие' },
-  { value: 'cursor/*', label: 'Cursor — все модели', short: 'Cursor (все)', sub: 'квота Cursor; 10 новейших, сначала того же семейства' },
-  { value: 'apikey-fan/*', label: 'APIKey Fan — все модели', short: 'APIKey Fan (ключ)', sub: 'apikey-fan/… — ключ API, не подписка; баланс ключа' },
-  { value: '*', label: 'Другие провайдеры с ключами', short: 'Другие провайдеры', sub: 'GPT, Gemini и т. п. из CLIProxy' },
+  group('claude/*', 'claude'),
+  group('bothub/*', 'bothub'),
+  group('cursor/*', 'cursor'),
+  group('apikey-fan/*', 'apikeyFan'),
+  group('*', 'other'),
 ];
 
 /** Запись цепочки — BotHub: группа `bothub/*` или модель `bothub/<id>`. */
@@ -51,13 +68,13 @@ export function providerKey(id: string): string {
   return /^(claude|opus|sonnet|haiku)/.test(id) ? 'claude' : 'other';
 }
 
-const PROVIDER_LABEL: Record<string, string> = {
-  claude: 'Claude (подписка)',
-  cursor: 'Cursor',
-  bothub: 'BotHub',
-  'apikey-fan': 'APIKey Fan',
-  other: 'Другие',
-};
+const PROVIDER_LABEL: Record<string, string> = tMap({
+  claude: 'settings.fo.provider.claude',
+  cursor: 'settings.fo.provider.cursor',
+  bothub: 'settings.fo.provider.bothub',
+  'apikey-fan': 'settings.fo.provider.apikeyFan',
+  other: 'settings.fo.provider.other',
+});
 
 export function providerLabel(key: string): string {
   return PROVIDER_LABEL[key] ?? key;

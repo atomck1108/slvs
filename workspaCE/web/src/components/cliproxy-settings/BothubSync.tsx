@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, useApi } from '../../api.ts';
+import { dateFormat, t, tMap } from '../../i18n/index.ts';
 import { Chip, useAction, Msg } from './ui.tsx';
 
 interface SyncReport {
@@ -44,19 +45,19 @@ interface SyncState {
   everyHours: number;
 }
 
-const SYNC_TRIGGER: Record<string, string> = { start: 'при старте', schedule: 'по графику', manual: 'вручную' };
+const SYNC_TRIGGER = tMap({ start: 'integrations.bothubSync.trigger.start', schedule: 'integrations.bothubSync.trigger.schedule', manual: 'integrations.bothubSync.trigger.manual' });
 
 function syncTime(at: string): string {
   const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? at : d.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? at : dateFormat({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d);
 }
 
 /** Автодобавление свежих моделей Bothub (`cliproxy_admin/bothub_sync.rs`): последняя сверка и кнопка. */
 export function BothubSync({ tick, onSynced }: { tick: number; onSynced: () => void }) {
-  const [t, setT] = useState(0);
-  const data = useApi<SyncState>('/api/cliproxy/bothub-sync', tick + t);
+  const [ver, setVer] = useState(0);
+  const data = useApi<SyncState>('/api/cliproxy/bothub-sync', tick + ver);
   const { busy, msg, run } = useAction(() => {
-    setT((x) => x + 1);
+    setVer((x) => x + 1);
     onSynced();
   });
   const s = data.data;
@@ -65,48 +66,48 @@ export function BothubSync({ tick, onSynced }: { tick: number; onSynced: () => v
   const sync = () =>
     run('sync', async () => {
       const r = await api<SyncReport>('/api/cliproxy/admin/bothub-sync', { json: {} });
-      if (!r.ok) throw new Error(r.error ?? 'Синхронизация не удалась');
+      if (!r.ok) throw new Error(r.error ?? t('integrations.bothubSync.failed'));
       const ia = r.images?.added.length ?? 0;
       const ir = r.images?.removed.length ?? 0;
-      const chat = r.added.length || r.removed.length ? `Добавлено ${r.added.length}, убрано ${r.removed.length}` : '';
-      const img = ia || ir ? `изображений: +${ia}, −${ir}` : '';
-      return [chat, img].filter(Boolean).join('; ') || 'Без изменений';
+      const chat = r.added.length || r.removed.length ? t('integrations.bothubSync.chatChanges', { added: r.added.length, removed: r.removed.length }) : '';
+      const img = ia || ir ? t('integrations.bothubSync.imgChanges', { added: ia, removed: ir }) : '';
+      return [chat, img].filter(Boolean).join('; ') || t('integrations.bothubSync.noChanges');
     });
   return (
     <div className="cpx-sync">
       <div className="small">
-        <b>Автодобавление моделей</b>{' '}
+        <b>{t('integrations.bothubSync.title')}</b>{' '}
         <span className="muted">
-          · свежие и сильные, не больше {s.limit}, раз в {s.everyHours} ч · добавлено панелью {s.auto.length}
-          {s.imageLimit ? ` · изображений не больше ${s.imageLimit}, добавлено ${s.imageAuto?.length ?? 0}` : ''}
+          {t('integrations.bothubSync.summary', { limit: s.limit, hours: s.everyHours, added: s.auto.length })}
+          {s.imageLimit ? t('integrations.bothubSync.summaryImages', { limit: s.imageLimit, added: s.imageAuto?.length ?? 0 }) : ''}
         </span>
       </div>
       {!last ? (
-        <div className="muted small">Ещё не синхронизировалось.</div>
+        <div className="muted small">{t('integrations.bothubSync.never')}</div>
       ) : (
         <>
           <div className="small">
-            {last.ok ? <Chip tone="ok">ок</Chip> : <Chip tone="fail">ошибка</Chip>} {syncTime(last.at)}, {SYNC_TRIGGER[last.trigger] ?? last.trigger}
-            {last.ok && <span className="muted"> · у Bothub {last.upstream}, у провайдера {last.total}</span>}
+            {last.ok ? <Chip tone="ok">{t('integrations.bothubSync.ok')}</Chip> : <Chip tone="fail">{t('common.error')}</Chip>} {syncTime(last.at)}, {(SYNC_TRIGGER as Record<string, string>)[last.trigger] ?? last.trigger}
+            {last.ok && <span className="muted"> {t('integrations.bothubSync.counts', { upstream: last.upstream, total: last.total })}</span>}
           </div>
-          {last.error && <div className="cpx-err small">{last.error} — список не менялся</div>}
+          {last.error && <div className="cpx-err small">{t('integrations.bothubSync.listUnchanged', { error: last.error })}</div>}
           {last.added.length > 0 && <div className="small cpx-mono">+ {last.added.join(', ')}</div>}
           {last.removed.length > 0 && <div className="small cpx-mono">− {last.removed.join(', ')}</div>}
           {last.overLimit.length > 0 && (
             <details className="small">
-              <summary className="muted">Не поместились в лимит: {last.overLimit.length}</summary>
+              <summary className="muted">{t('integrations.bothubSync.overLimit', { n: last.overLimit.length })}</summary>
               <div className="cpx-mono">{last.overLimit.join(', ')}</div>
             </details>
           )}
           {(s.rejected?.length ?? 0) > 0 && (
             <details className="small">
-              <summary className="muted">Удалены владельцем — больше не добавляются: {s.rejected!.length}</summary>
+              <summary className="muted">{t('integrations.bothubSync.rejected', { n: s.rejected!.length })}</summary>
               <div className="cpx-mono">{s.rejected!.join(', ')}</div>
             </details>
           )}
           {last.staleManual.length > 0 && (
             <details className="small">
-              <summary className="muted">Ручные, устаревшие по правилу: {last.staleManual.length} (удалить можно вручную)</summary>
+              <summary className="muted">{t('integrations.bothubSync.staleManual', { n: last.staleManual.length })}</summary>
               <div className="cpx-mono">{last.staleManual.join(', ')}</div>
             </details>
           )}
@@ -120,7 +121,7 @@ export function BothubSync({ tick, onSynced }: { tick: number; onSynced: () => v
           disabled={busy !== null}
           onClick={() => void sync()}
         >
-          {busy ? 'Синхронизирую…' : 'Синхронизировать сейчас'}
+          {busy ? t('integrations.bothubSync.syncing') : t('integrations.bothubSync.syncNow')}
         </button>
       </div>
       <Msg msg={msg} />
@@ -133,30 +134,30 @@ function ImageSyncBlock({ images: im, rejected }: { images: ImageSync; rejected:
   return (
     <div className="small">
       <div>
-        <b>Изображения</b>{' '}
+        <b>{t('integrations.bothubSync.images')}</b>{' '}
         <span className="muted">
-          · у Bothub {im.upstream}, было {im.before.length}, стало {im.total} (не больше {im.limit})
+          {t('integrations.bothubSync.imgCounts', { upstream: im.upstream, before: im.before.length, total: im.total, limit: im.limit })}
         </span>
       </div>
-      {im.error && <div className="cpx-err">{im.error} — модели изображений не менялись</div>}
+      {im.error && <div className="cpx-err">{t('integrations.bothubSync.imgUnchanged', { error: im.error })}</div>}
       {im.added.length > 0 && <div className="cpx-mono">+ {im.added.join(', ')}</div>}
       {im.removed.length > 0 && <div className="cpx-mono">− {im.removed.join(', ')}</div>}
-      {(im.flagged?.length ?? 0) > 0 && <div className="cpx-mono">флаг image возвращён: {im.flagged!.join(', ')}</div>}
+      {(im.flagged?.length ?? 0) > 0 && <div className="cpx-mono">{t('integrations.bothubSync.flagRestored', { models: im.flagged!.join(', ') })}</div>}
       {im.overLimit.length > 0 && (
         <details>
-          <summary className="muted">Не поместились в лимит: {im.overLimit.length}</summary>
+          <summary className="muted">{t('integrations.bothubSync.overLimit', { n: im.overLimit.length })}</summary>
           <div className="cpx-mono">{im.overLimit.join(', ')}</div>
         </details>
       )}
       {rejected.length > 0 && (
         <details>
-          <summary className="muted">Удалены владельцем — больше не добавляются: {rejected.length}</summary>
+          <summary className="muted">{t('integrations.bothubSync.rejected', { n: rejected.length })}</summary>
           <div className="cpx-mono">{rejected.join(', ')}</div>
         </details>
       )}
       {im.models.length > 0 && (
         <details>
-          <summary className="muted">Модели изображений у провайдера: {im.models.length}</summary>
+          <summary className="muted">{t('integrations.bothubSync.imgModels', { n: im.models.length })}</summary>
           <div className="cpx-mono">{im.models.join(', ')}</div>
         </details>
       )}

@@ -11,6 +11,7 @@ import { usd } from '../taskCost.ts';
 import { ToBoardDialog, useRedmineRepoFilter } from './RedmineBoard.tsx';
 import { TaskChatButton, opensTaskChat } from './TaskChatButton.tsx';
 import { useDesk } from '../desk.ts';
+import { t as tr } from '../i18n/index.ts';
 import './RedmineBoardCards.css';
 
 interface CostBrief {
@@ -74,7 +75,7 @@ export function RedmineLinkHint({ rb, board, task }: { rb: RedmineOnBoard; board
   return (
     <span
       className="rb-hint"
-      title="Статус задачи в Redmine"
+      title={tr('board.redmine.statusTitle')}
     >
       #{r.id} · {r.redmine.status.name}
     </span>
@@ -150,7 +151,7 @@ function RedmineCard({
       className="board-card compact rb-card"
       data-redmine={t.id}
       tabIndex={0}
-      title="Открыть чат задачи"
+      title={tr('board.list.openChat')}
       onClick={(e) => {
         if (opensTaskChat(e)) onOpen();
       }}
@@ -167,7 +168,7 @@ function RedmineCard({
           <a
             className="bc-num"
             href={`#/p/${projectId}/tasks/${t.id}`}
-            title="Страница задачи Redmine"
+            title={tr('board.redmine.pageTitle')}
           >
             #{t.id}
           </a>{' '}
@@ -180,7 +181,7 @@ function RedmineCard({
           <span
             key={r}
             className="chip tiny accent"
-            title="Репозиторий"
+            title={tr('board.redmine.repo')}
           >
             {r}
           </span>
@@ -188,7 +189,7 @@ function RedmineCard({
         {cost && cost.total > 0 && (
           <span
             className="rb-cost"
-            title={`Траты агентов на задачу: ${cost.exact >= cost.total - 1e-9 ? 'точно' : 'оценка по транскриптам'}${cost.unpriced ? ` · ходов без цены: ${cost.unpriced}` : ''}`}
+            title={`${tr('board.redmine.costTitle', { kind: cost.exact >= cost.total - 1e-9 ? tr('board.redmine.exact') : tr('board.redmine.estimated') })}${cost.unpriced ? ` · ${tr('board.redmine.unpriced', { n: cost.unpriced })}` : ''}`}
           >
             {usd(cost.total)}
           </span>
@@ -196,7 +197,7 @@ function RedmineCard({
       </div>
       <div
         className="rb-progress"
-        title={`Готовность ${pct}%${t.readiness.next ? ` · дальше: ${t.readiness.next}` : ''}`}
+        title={`${tr('board.redmine.readiness', { pct })}${t.readiness.next ? ` · ${tr('board.redmine.next', { text: t.readiness.next })}` : ''}`}
       >
         <span className="rb-bar">
           <span style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }} />
@@ -207,10 +208,10 @@ function RedmineCard({
         {canTake && (
           <button
             className="btn small"
-            title="Завести задачу доски с агентом (в Backlog; сам агент не запускается). Чат задачи останется тем же"
+            title={tr('board.redmine.takeTitle')}
             onClick={onTake}
           >
-            Взять агентом
+            {tr('board.redmine.take')}
           </button>
         )}
         <TaskChatButton target={{ project: projectId, redmine: t.id, label: `#${t.id} · ${t.title}` }} />

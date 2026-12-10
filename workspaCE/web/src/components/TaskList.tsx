@@ -2,6 +2,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { AgtxTask, RedmineCheck, Stage, TaskSummary } from '../../../shared/types.ts';
 import { api, errorText, useLocalStorage } from '../api.ts';
 import { STAGE_LABEL, STAGE_ORDER, isUrgent, trackerTone } from '../format.ts';
+import { t as tr, tMap } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 import { ReadinessBar } from './Readiness.tsx';
 import { boardOnlyTasks } from '../taskChat.ts';
@@ -73,14 +74,14 @@ export function TaskList({ project, tasks, loading, error, redmineError, onRetry
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Номер, название, проект, ветка…"
-          aria-label="Поиск задач"
+          placeholder={tr('board.list.searchPlaceholder')}
+          aria-label={tr('board.list.searchLabel')}
         />
         {query && (
           <button
             className="icon-btn"
             onClick={() => setQuery('')}
-            aria-label="Очистить"
+            aria-label={tr('board.list.clear')}
           >
             <Icon name="x" />
           </button>
@@ -101,11 +102,11 @@ export function TaskList({ project, tasks, loading, error, redmineError, onRetry
             className="tgroup-head"
             onClick={() => setBoardCollapsed(!boardCollapsed)}
             aria-expanded={!boardCollapsed}
-            title="Задачи доски проекта, заведённые не из Redmine: нажатие открывает чат агента"
+            title={tr('board.list.boardGroupTitle')}
           >
             <Icon name={boardCollapsed && !query ? 'chevronRight' : 'chevronDown'} />
             <span className="stage-dot dev" />
-            <span>Доска · без Redmine</span>
+            <span>{tr('board.list.boardGroup')}</span>
             <span className="tgroup-count">{board.length}</span>
           </button>
           {(!boardCollapsed || query) &&
@@ -117,12 +118,12 @@ export function TaskList({ project, tasks, loading, error, redmineError, onRetry
                 tabIndex={0}
                 onClick={() => onOpenBoardTask?.(t)}
                 onKeyDown={rowKeys(() => onOpenBoardTask?.(t))}
-                title="Открыть чат задачи"
+                title={tr('board.list.openChat')}
               >
                 <div className="trow-top">
                   <span className="trow-id">#{t.number ?? t.id}</span>
                   <span className={`chip tiny stage-${t.status}`}>{BOARD_STATUS[t.status]}</span>
-                  {t.phaseStatus === 'working' && <span className="trow-tracker">работает</span>}
+                  {t.phaseStatus === 'working' && <span className="trow-tracker">{tr('board.phase.working')}</span>}
                   <TaskChatButton
                     className="trow-chat"
                     target={{ project, board: t.id, label: `#${t.number ?? ''} · ${t.title}` }}
@@ -133,7 +134,7 @@ export function TaskList({ project, tasks, loading, error, redmineError, onRetry
             ))}
         </section>
       )}
-      {tasks && groups.length === 0 && board.length === 0 && <div className="empty-small">{query ? 'Ничего не нашлось' : 'Задач нет'}</div>}
+      {tasks && groups.length === 0 && board.length === 0 && <div className="empty-small">{query ? tr('board.list.nothingFound') : tr('board.list.noTasks')}</div>}
 
       {groups.map(({ stage, items }) => {
         const isCollapsed = collapsed.includes(stage) && !query;
@@ -208,7 +209,7 @@ function TaskRow({ project, task, selected, onSelect }: { project: string; task:
           {hasDirty && (
             <span
               className="meta-icon warn"
-              title="Есть незакоммиченные изменения"
+              title={tr('board.list.dirty')}
             >
               <Icon
                 name="alert"
@@ -219,7 +220,7 @@ function TaskRow({ project, task, selected, onSelect }: { project: string; task:
           {task.note && (
             <span
               className="meta-icon"
-              title="Есть заметка в Obsidian"
+              title={tr('board.list.hasNote')}
             >
               <Icon
                 name="note"
@@ -230,7 +231,7 @@ function TaskRow({ project, task, selected, onSelect }: { project: string; task:
           {task.sessions > 0 && (
             <span
               className="meta-icon claude"
-              title={`Сессий Claude: ${task.sessions}`}
+              title={tr('board.list.sessions', { n: task.sessions })}
             >
               <Icon
                 name="claude"
@@ -258,13 +259,13 @@ function ListSkeleton() {
   );
 }
 
-const PROBLEM_HINT: Record<NonNullable<RedmineCheck['problem']>, string> = {
-  no_key: 'Задайте ключ в настройках проекта (⚙ → Redmine → «Ключ API»).',
-  unauthorized: 'Ключ неверный или у пользователя выключен REST API: «Моя учётная запись» → «Ключ доступа к API».',
-  timeout: 'Redmine не ответил: проверьте сеть или VPN.',
-  network: 'Нет связи с Redmine: проверьте адрес, сеть или VPN.',
-  http: 'Redmine ответил ошибкой.',
-};
+const PROBLEM_HINT: Record<NonNullable<RedmineCheck['problem']>, string> = tMap({
+  no_key: 'board.list.problem.noKey',
+  unauthorized: 'board.list.problem.unauthorized',
+  timeout: 'board.list.problem.timeout',
+  network: 'board.list.problem.network',
+  http: 'board.list.problem.http',
+});
 
 /** «Redmine недоступен» с кнопкой «Проверить»: откуда взят ключ (только название) и что ответил Redmine. */
 function RedmineBanner({ error, onRetry }: { error: string; onRetry?: () => void }) {
@@ -288,12 +289,12 @@ function RedmineBanner({ error, onRetry }: { error: string; onRetry?: () => void
     <div className={`banner ${check?.ok ? '' : 'warn'}`}>
       <Icon name="alert" />
       <div>
-        {!check && <span>Redmine недоступен: {error}. Показываю задачи из заметок и веток.</span>}
+        {!check && <span>{tr('board.list.redmineDown', { error })}</span>}
         {check && (
           <>
             <div>{check.message}</div>
             <div className="muted small">
-              Адрес: {check.url} ({check.urlSource}) · ключ: {check.keySource ?? 'не найден'}
+              {tr('board.list.checkInfo', { url: check.url, source: check.urlSource, key: check.keySource ?? tr('board.list.keyNotFound') })}
             </div>
             {check.problem && <div className="small">{PROBLEM_HINT[check.problem]}</div>}
           </>
@@ -305,7 +306,7 @@ function RedmineBanner({ error, onRetry }: { error: string; onRetry?: () => void
           disabled={busy}
           onClick={() => void run()}
         >
-          {busy ? 'Проверяю…' : 'Проверить'}
+          {busy ? tr('board.list.checking') : tr('board.list.check')}
         </button>
       </div>
     </div>

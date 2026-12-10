@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AgtxTask, BoardState, ProjectInfo } from '../../../../shared/types.ts';
 import { api, errorText } from '../../api.ts';
 import type { DeskContextValue } from '../../desk.ts';
+import { t as tr } from '../../i18n/index.ts';
 import { effectiveFrozen, reconcileFrozen } from '../BoardPriority.tsx';
 
 /** Заморозка задач доски: нажатое состояние до ответа сервера и сам запрос. */
@@ -29,7 +30,7 @@ export function useFrozenTasks({
     setBusy(`${t.id}:freeze`);
     try {
       await api(`/api/p/${project.id}/board/tasks/${encodeURIComponent(t.id)}/freeze`, { json: { frozen } });
-      notify(frozen ? 'Задача заморожена' : 'Задача разморожена', 'ok');
+      notify(frozen ? tr('board.frozen.on') : tr('board.frozen.off'), 'ok');
       await board.reload(true);
     } catch (e) {
       setFrozenPending((p) => {

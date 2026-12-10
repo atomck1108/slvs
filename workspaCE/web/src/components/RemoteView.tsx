@@ -3,6 +3,7 @@ import type { ClientInfo, RemoteStatus } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
 import { copyText, useDesk } from '../desk.ts';
 import { dateTime, relativeTime } from '../format.ts';
+import { t, tMap, type Key } from '../i18n/index.ts';
 import { currentPushSubscription, deviceLabel, disablePush, enablePush, pushSupported } from '../remote.ts';
 import { Icon } from './Icon.tsx';
 import { CheckUpdatesButton, RollbackCard } from './UpdateBanner.tsx';
@@ -19,11 +20,11 @@ export function RemoteView({ client }: { client: ClientInfo | null }) {
     <div className="page remote-page">
       <header className="page-head">
         <div>
-          <h1>{client?.remote ? 'Это устройство' : 'Телефон'}</h1>
+          <h1>{client?.remote ? t('setup.remote.thisDevice') : t('setup.remote.phone')}</h1>
           <p className="muted">
             {client?.remote
-              ? `Подключено к панели на ПК как «${client.device?.label ?? 'устройство'}». Всё выполняется на ПК.`
-              : 'Та же панель на телефоне: проекты, задачи, Claude и доска агентов. Работает всё на этом ПК.'}
+              ? t('setup.remote.connectedAs', { label: client.device?.label ?? t('setup.remote.deviceFallback') })
+              : t('setup.remote.samePanel')}
           </p>
         </div>
       </header>
@@ -31,11 +32,9 @@ export function RemoteView({ client }: { client: ClientInfo | null }) {
       <RemoteAccess selfId={client?.remote ? (client.device?.id ?? null) : null} />
       <RenderModeCard remote={Boolean(client?.remote)} />
       <section className="card">
-        <h2 className="card-title">Версия S.L.V.S.</h2>
+        <h2 className="card-title">{t('setup.remote.version')}</h2>
         <p className="muted">
-          Новые коммиты в клоне исходников приложение проверяет само при старте и раз в 30 минут; о новой версии скажет
-          плашка сверху{client?.remote ? ' — обновить можно и отсюда' : ''}. В Telegram — карточка с кнопкой «Обновить» и
-          команда /update.
+          {t('setup.remote.versionText', { remote: client?.remote ? t('setup.remote.updateFromHere') : '' })}
         </p>
         <CheckUpdatesButton /> <RollbackCard />
       </section>
@@ -61,7 +60,7 @@ function PushCard({ client }: { client: ClientInfo | null }) {
       } else {
         await enablePush(client?.pushKey ?? '');
         setEnabled(true);
-        notify('Уведомления включены', 'ok');
+        notify(t('setup.remote.pushOn'), 'ok');
       }
     } catch (e) {
       notify(errorText(e), 'error');
@@ -73,7 +72,7 @@ function PushCard({ client }: { client: ClientInfo | null }) {
   const test = async () => {
     try {
       const r = await api<{ sent: number; failed: string[] }>('/api/push/test', { json: {} });
-      notify(r.sent ? 'Тестовое уведомление отправлено' : `Не отправлено${r.failed.length ? `: ${r.failed[0]}` : ''}`, r.sent ? 'ok' : 'error');
+      notify(r.sent ? t('setup.remote.testSent') : r.failed.length ? t('setup.remote.testFailedWhy', { why: r.failed[0] }) : t('setup.remote.testFailed'), r.sent ? 'ok' : 'error');
     } catch (e) {
       notify(errorText(e), 'error');
     }
@@ -82,13 +81,12 @@ function PushCard({ client }: { client: ClientInfo | null }) {
   return (
     <section className="card">
       <h2 className="card-title">
-        <Icon name="bell" /> Уведомления
+        <Icon name="bell" /> {t('setup.remote.notifications')}
       </h2>
-      <p className="muted small">Когда Claude ждёт разрешения или ответа и когда агент на доске ждёт тебя или вышел.</p>
+      <p className="muted small">{t('setup.remote.notificationsHint')}</p>
       {!pushSupported() ? (
         <p className="small">
-          В этом окне уведомления недоступны: нужен HTTPS. На телефоне откройте панель по адресу Tailscale (https://…ts.net) и включите
-          здесь.
+          {t('setup.remote.noHttps')}
         </p>
       ) : (
         <div className="remote-actions">
@@ -97,14 +95,14 @@ function PushCard({ client }: { client: ClientInfo | null }) {
             disabled={busy || enabled === null}
             onClick={() => void toggle()}
           >
-            {enabled ? 'Выключить уведомления' : 'Включить уведомления'}
+            {enabled ? t('setup.remote.disablePush') : t('setup.remote.enablePush')}
           </button>
           {enabled && (
             <button
               className="btn ghost"
               onClick={() => void test()}
             >
-              Проверить
+              {t('setup.remote.test')}
             </button>
           )}
         </div>
@@ -125,8 +123,8 @@ function RemoteAccess({ selfId }: { selfId: string | null }) {
 
   useEffect(() => {
     if (!pair) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
   }, [pair]);
   const left = pair ? Math.max(0, Math.round((Date.parse(pair.expiresAt) - now) / 1000)) : 0;
 
@@ -146,17 +144,16 @@ function RemoteAccess({ selfId }: { selfId: string | null }) {
     <>
       <section className="card">
         <h2 className="card-title">
-          <Icon name="phone" /> Подключить телефон
+          <Icon name="phone" /> {t('setup.remote.pairTitle')}
         </h2>
         {s && !s.enabled && (
           <div className="banner warn">
             <Icon name="alert" />
-            <span>Удалённый вход не запущен: порт {s.port} занят или выключен в настройках.</span>
+            <span>{t('setup.remote.disabled', { port: s.port })}</span>
           </div>
         )}
         <p className="muted small">
-          Нажмите кнопку и отсканируйте QR камерой нового устройства (или введите код на нём). Код одноразовый и действует 10 минут. После
-          привязки устройство заходит само, без паролей.
+          {t('setup.remote.pairHint')}
         </p>
         <div className="remote-actions">
           <button
@@ -164,13 +161,15 @@ function RemoteAccess({ selfId }: { selfId: string | null }) {
             disabled={busy !== null || !s?.enabled}
             onClick={() => void run('pair', async () => setPair(await api<PairCode>('/api/remote/pair-code', { json: {} })))}
           >
-            {pair ? 'Новый код' : 'Показать QR'}
+            {pair ? t('setup.remote.newCode') : t('setup.remote.showQr')}
           </button>
         </div>
         {pair && left > 0 && (
           <div className="pair-box">
             <div className="pair-code">
-              Код: <code>{pair.code}</code> · осталось {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+              {t('setup.remote.codeLine')}
+              <code>{pair.code}</code>
+              {t('setup.remote.codeLeft', { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}
             </div>
             <div className="pair-qrs">
               {pair.links.map((l) => (
@@ -196,30 +195,35 @@ function RemoteAccess({ selfId }: { selfId: string | null }) {
               ))}
             </div>
             {!s?.tailscale.serveUrl && (
-              <p className="muted small">Пока есть только домашний адрес: вне дома и для уведомлений нужен Tailscale (ниже).</p>
+              <p className="muted small">{t('setup.remote.onlyHome')}</p>
             )}
           </div>
         )}
-        {pair && left === 0 && <p className="muted small">Код истёк — покажите новый.</p>}
+        {pair && left === 0 && <p className="muted small">{t('setup.remote.codeExpired')}</p>}
       </section>
 
       <section className="card">
         <h2 className="card-title">
-          <Icon name="shield" /> Вне дома: Tailscale
+          <Icon name="shield" /> {t('setup.remote.tailscale')}
         </h2>
-        <p className="small">{s?.tailscale.message ?? 'Проверяю…'}</p>
+        <p className="small">{s?.tailscale.message ?? t('setup.remote.checking')}</p>
         {s && !s.tailscale.installed && (
           <ol className="steps-list small">
             <li>
-              На ПК: <code>sudo pacman -S tailscale</code>, затем <code>sudo systemctl enable --now tailscaled</code>
+              {t('setup.remote.stepPc')}
+              <code>sudo pacman -S tailscale</code>
+              {t('setup.remote.stepThen')}
+              <code>sudo systemctl enable --now tailscaled</code>
             </li>
             <li>
-              <code>sudo tailscale up</code> — откроется вход в учётку Tailscale
+              <code>sudo tailscale up</code>
+              {t('setup.remote.stepUp')}
             </li>
             <li>
-              <code>sudo tailscale set --operator=$USER</code> — чтобы панель могла включить HTTPS-адрес
+              <code>sudo tailscale set --operator=$USER</code>
+              {t('setup.remote.stepOperator')}
             </li>
-            <li>На телефон — Tailscale из Google Play, войти той же учёткой</li>
+            <li>{t('setup.remote.stepPhone')}</li>
           </ol>
         )}
         {s?.tailscale.running && (
@@ -237,7 +241,7 @@ function RemoteAccess({ selfId }: { selfId: string | null }) {
                   disabled={busy !== null}
                   onClick={() => void run('ts-off', () => api('/api/remote/tailscale', { json: { enable: false } }))}
                 >
-                  Выключить
+                  {t('setup.remote.turnOff')}
                 </button>
               </>
             ) : (
@@ -246,31 +250,30 @@ function RemoteAccess({ selfId }: { selfId: string | null }) {
                 disabled={busy !== null}
                 onClick={() => void run('ts-on', () => api('/api/remote/tailscale', { json: { enable: true } }))}
               >
-                {busy === 'ts-on' && <span className="spinner small" />} Включить HTTPS-адрес в tailnet
+                {busy === 'ts-on' && <span className="spinner small" />} {t('setup.remote.enableHttps')}
               </button>
             )}
           </div>
         )}
         <p className="muted small">
-          Адрес виден только твоим устройствам в Tailscale, в интернет панель не публикуется. Дома без Tailscale:{' '}
-          {s?.lanUrls.join(', ') || '—'} (без HTTPS: работает в браузере, но без установки на экран и уведомлений).
+          {t('setup.remote.tsNote', { urls: s?.lanUrls.join(', ') || '—' })}
         </p>
       </section>
 
       <section className="card">
-        <h2 className="card-title">Привязанные устройства</h2>
+        <h2 className="card-title">{t('setup.remote.devices')}</h2>
         {s?.devices.length ? (
           <ul className="device-list">
             {s.devices.map((d) => (
               <li key={d.id}>
                 <div>
                   <strong>{d.label}</strong>
-                  {d.id === selfId && <span className="chip tiny accent">это устройство</span>}
+                  {d.id === selfId && <span className="chip tiny accent">{t('setup.remote.thisChip')}</span>}
                   <div
                     className="muted small"
                     title={dateTime(d.lastSeen)}
                   >
-                    привязано {relativeTime(d.createdAt)} · заходило {relativeTime(d.lastSeen) || 'никогда'}
+                    {t('setup.remote.deviceSeen', { created: relativeTime(d.createdAt), seen: relativeTime(d.lastSeen) || t('setup.remote.never') })}
                     {d.lastIp ? ` · ${d.lastIp}` : ''}
                   </div>
                 </div>
@@ -280,8 +283,8 @@ function RemoteAccess({ selfId }: { selfId: string | null }) {
                   onClick={() => {
                     const self = d.id === selfId;
                     const ask = self
-                      ? `Отвязать это устройство («${d.label}»)? Панель здесь сразу закроется; снова войти — только по новому коду привязки.`
-                      : `Отозвать «${d.label}»? Устройство сразу потеряет доступ.`;
+                      ? t('setup.remote.unpairConfirm', { label: d.label })
+                      : t('setup.remote.revokeConfirm', { label: d.label });
                     if (!confirm(ask)) return;
                     if (self) {
                       void api(`/api/remote/devices/${d.id}`, { method: 'DELETE' })
@@ -292,15 +295,15 @@ function RemoteAccess({ selfId }: { selfId: string | null }) {
                     }
                   }}
                 >
-                  {d.id === selfId ? 'Отвязать' : 'Отозвать'}
+                  {d.id === selfId ? t('setup.remote.unpair') : t('setup.remote.revoke')}
                 </button>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="muted small">Пока ни одного.</p>
+          <p className="muted small">{t('setup.remote.noDevices')}</p>
         )}
-        <p className="muted small">Уведомления подписаны: {s?.push.subscriptions ?? 0}.</p>
+        <p className="muted small">{t('setup.remote.subscriptions', { n: s?.push.subscriptions ?? 0 })}</p>
       </section>
     </>
   );
@@ -331,7 +334,7 @@ export function PairScreen({ onPaired, error: initialError }: { onPaired: () => 
         <img className="brand-mark big" src="/icon.svg" alt="" />
         <h1>S.L.V.S.</h1>
         <p className="muted">
-          Это устройство ещё не привязано. На ПК (или на уже привязанном телефоне) откройте «Телефон» → «Показать QR» и отсканируйте код камерой или введите его здесь.
+          {t('setup.remote.notPaired')}
         </p>
         <form
           onSubmit={(e) => {
@@ -342,16 +345,16 @@ export function PairScreen({ onPaired, error: initialError }: { onPaired: () => 
           <input
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="Код с ПК"
+            placeholder={t('setup.remote.codePlaceholder')}
             autoCapitalize="characters"
             autoComplete="one-time-code"
-            aria-label="Код привязки"
+            aria-label={t('setup.remote.codeLabel')}
           />
           <button
             className="btn primary"
             disabled={busy || code.trim().length < 6}
           >
-            Привязать
+            {t('setup.remote.pair')}
           </button>
         </form>
         {error && <div className="banner error">{error}</div>}
@@ -368,19 +371,19 @@ interface RenderModeView {
   running: { setting: RenderMode; effective: 'dmabuf-off' | 'compositing-off' | 'system' | 'env'; reason: string; set: [string, string][]; smooth?: boolean } | null;
 }
 
-const RENDER_MODES: [RenderMode, string][] = [
-  ['auto', 'Авто'],
-  ['dmabuf-off', 'Без DMA-BUF'],
-  ['compositing-off', 'Без композитинга'],
-  ['system', 'Как в системе'],
+const RENDER_MODES: [RenderMode, Key][] = [
+  ['auto', 'setup.remote.mode.auto'],
+  ['dmabuf-off', 'setup.remote.mode.dmabufOff'],
+  ['compositing-off', 'setup.remote.mode.compositingOff'],
+  ['system', 'setup.remote.mode.system'],
 ];
 
-const EFFECTIVE_TEXT: Record<string, string> = {
-  'dmabuf-off': 'без DMA-BUF',
-  'compositing-off': 'без композитинга',
-  system: 'как в системе',
-  env: 'по переменным окружения',
-};
+const EFFECTIVE_TEXT = tMap({
+  'dmabuf-off': 'setup.remote.eff.dmabufOff',
+  'compositing-off': 'setup.remote.eff.compositingOff',
+  system: 'setup.remote.eff.system',
+  env: 'setup.remote.eff.env',
+}) as Record<string, string>;
 
 /** Режим отрисовки окна (WebKitGTK на Linux, `ui.renderMode`): действует после перезапуска окна. */
 function RenderModeCard({ remote }: { remote: boolean }) {
@@ -399,37 +402,41 @@ function RenderModeCard({ remote }: { remote: boolean }) {
   const r = v.running;
   return (
     <section className="card">
-      <h2 className="card-title">Окно на ПК</h2>
-      {remote && <p className="muted small">Настройка окна S.L.V.S. на компьютере — на этом устройстве ничего не меняет.</p>}
+      <h2 className="card-title">{t('setup.remote.window')}</h2>
+      {remote && <p className="muted small">{t('setup.remote.windowRemote')}</p>}
       <label className="render-mode">
-        <span>Режим отрисовки</span>
+        <span>{t('setup.remote.renderMode')}</span>
         <select
           className="select"
           value={v.setting}
           onChange={(e) => void save(e.target.value as RenderMode)}
         >
-          {RENDER_MODES.map(([value, text]) => (
+          {RENDER_MODES.map(([value, key]) => (
             <option
               key={value}
               value={value}
             >
-              {text}
+              {t(key)}
             </option>
           ))}
         </select>
-        <span className="muted small">после перезапуска</span>
+        <span className="muted small">{t('setup.remote.afterRestart')}</span>
       </label>
       <p className="muted small">
-        Авто — без DMA-BUF на драйвере NVIDIA (с ним WebKitGTK рисует медленно или мерцает), иначе как в системе. Переменные
-        WEBKIT_DISABLE_*, заданные вручную, важнее настройки (автообновление их не наследует).
+        {t('setup.remote.renderHint')}
       </p>
       <p className="muted small">
         {r
-          ? `Сейчас: ${EFFECTIVE_TEXT[r.effective] ?? r.effective} (${r.reason})${r.set.length ? `, ${r.set.map(([k, x]) => `${k}=${x}`).join(' ')}` : ''}. Анимации: ${r.smooth ? 'плавные, на частоте экрана' : 'экономные (спиннеры шагами)'}.`
+          ? t('setup.remote.nowRunning', {
+              effective: EFFECTIVE_TEXT[r.effective] ?? r.effective,
+              reason: r.reason,
+              vars: r.set.length ? `, ${r.set.map(([k, x]) => `${k}=${x}`).join(' ')}` : '',
+              anim: r.smooth ? t('setup.remote.animSmooth') : t('setup.remote.animLight'),
+            })
           : remote
-            ? 'Окно S.L.V.S. на ПК сейчас не запущено (или это не Linux).'
-            : 'Действует только в окне S.L.V.S. на Linux; эта страница открыта не в нём.'}
-        {r && r.setting !== v.setting ? ' Новый режим — после перезапуска окна.' : ''}
+            ? t('setup.remote.notRunningRemote')
+            : t('setup.remote.notRunningLocal')}
+        {r && r.setting !== v.setting ? t('setup.remote.newMode') : ''}
       </p>
     </section>
   );

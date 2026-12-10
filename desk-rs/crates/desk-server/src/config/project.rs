@@ -82,6 +82,8 @@ pub(super) struct ProjectCtx<'a> {
     pub(super) from_store: bool,
     /// `ignoreRepos`: папки `reposRoot`, которые не репозитории проекта.
     pub(super) ignore: &'a [String],
+    /// Язык текстов ошибок, которые видит страница настроек.
+    pub(super) lang: crate::i18n::Lang,
 }
 
 /// id проекта: латиница в нижнем регистре, цифры, `-`.
@@ -94,7 +96,7 @@ pub(super) fn work_project(raw: &Value, ctx: &ProjectCtx) -> anyhow::Result<Work
     let rp = |p: &str| resolve_path(p, home);
     let id = get_str(raw, "id").unwrap_or("").to_string();
     if !valid_project_id(&id) || (id == crate::projects::MAIN_PROJECT && !ctx.from_store) {
-        anyhow::bail!("Некорректный id проекта: {id}");
+        anyhow::bail!("{}: {id}", ctx.lang.tr("Некорректный id проекта", "Invalid project id"));
     }
     let mut repo_list = parse_repos(raw.get("repos"), home);
     // Старый `github: "owner/name"` — удалённый первого репозитория, если у него свой не указан.

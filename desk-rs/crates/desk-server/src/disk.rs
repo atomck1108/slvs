@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::{ApiError, AppState};
 use crate::board::warm::{self, CacheKeep, CapReport};
 use crate::daylog::{self, LogReport};
+use crate::i18n::Lang;
 use crate::types::{DeskEvent, PushMessage};
 
 const GB: f64 = (1u64 << 30) as f64;
@@ -216,25 +217,37 @@ async fn apply(desk: &crate::Desk, s: &DiskSettings, o: &CheckOutcome) {
         tracing::info!("место на диске ({}): освобождено {} МБ", o.report.reason, o.report.freed >> 20);
     }
     if o.low {
-        let msg = low_message(s, o);
+        let lang = desk.config().lang;
+        let msg = low_message(s, o, lang);
         tracing::warn!("{msg}");
         if notify {
-            let m = PushMessage { title: "S.L.V.S.: мало места на диске".into(), body: msg, url: "#/p/_disk/settings".into(), tag: "disk-low".into() };
+            let title = lang.tr("S.L.V.S.: мало места на диске", "S.L.V.S.: low disk space");
+            let m = PushMessage { title: title.into(), body: msg, url: "#/p/_disk/settings".into(), tag: "disk-low".into() };
             desk.push.notify(&m, None, true).await;
         }
     }
 }
 
-fn gb(b: u64) -> String {
-    format!("{:.1} ГБ", b as f64 / GB).replace('.', ",")
+fn gb(b: u64, lang: Lang) -> String {
+    match lang {
+        Lang::Ru => format!("{:.1} ГБ", b as f64 / GB).replace('.', ","),
+        Lang::En => format!("{:.1} GB", b as f64 / GB),
+    }
 }
 
-fn low_message(s: &DiskSettings, o: &CheckOutcome) -> String {
-    let before = o.free_before.map(gb).unwrap_or_else(|| "?".into());
-    let after = o.free_after.map(gb).unwrap_or_else(|| "?".into());
-    let mut m = format!("Свободно {before} (порог {}). Авточистка освободила {}: свободно {after}.", gb(s.min_free_bytes()), gb(o.report.freed));
+fn low_message(s: &DiskSettings, o: &CheckOutcome, lang: Lang) -> String {
+    let before = o.free_before.map(|b| gb(b, lang)).unwrap_or_else(|| "?".into());
+    let after = o.free_after.map(|b| gb(b, lang)).unwrap_or_else(|| "?".into());
+    let (min, freed) = (gb(s.min_free_bytes(), lang), gb(o.report.freed, lang));
+    let mut m = match lang {
+        Lang::Ru => format!("Свободно {before} (порог {min}). Авточистка освободила {freed}: свободно {after}."),
+        Lang::En => format!("Free: {before} (threshold {min}). Auto-cleanup freed {freed}: {after} free."),
+    };
     if o.free_after.is_some_and(|f| f < s.min_free_bytes()) {
-        m.push_str(" Этого мало — посмотри кэши yarn/uv и target в настройках «Место на диске».");
+        m.push_str(lang.tr(
+            " Этого мало — посмотри кэши yarn/uv и target в настройках «Место на диске».",
+            " That is not enough — check the yarn/uv caches and target in the \"Disk space\" settings.",
+        ));
     }
     m
 }
@@ -251,7 +264,8 @@ pub async fn before_warm(desk: &crate::Desk) -> (u64, Option<String>) {
     }
     let o = check(desk).await;
     let after = o.free_after.unwrap_or(free);
-    (after.saturating_sub(min), Some(format!("мало места на диске: {}", low_message(&s, &o))))
+    let lang = desk.config().lang;
+    (after.saturating_sub(min), Some(format!("{}: {}", lang.tr("мало места на диске", "low disk space"), low_message(&s, &o, lang))))
 }
 
 /// Фоновая проверка: через минуту после старта и раз в [`CHECK_EVERY`].
@@ -413,8 +427,16 @@ async fn get_route(State(desk): State<AppState>, Query(q): Query<UsageQuery>) ->
     Ok(Json(usage(&desk, q.refresh.is_some()).await).into_response())
 }
 
-/// `GET /api/disk/status` — дёшево (без обхода папок): для плашки «мало места» в шапке.
-async fn status_route(State(desk): State<AppState>) -> ApiResult {
+/// Свободное место сейчас против порога — дёшево, без обхода папок.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Space {
+    pub low: bool,
+    pub free: Option<u64>,
+    pub min_free: u64,
+}
+
+/// Мало ли места: плашка в шапке (`/api/disk/status`) и центр проблем (`problems`).
+pub async fn space(desk: &crate::Desk) -> Space {
     let s = DiskSettings::load(&desk.paths.data_dir);
     let data = desk.paths.data_dir.clone();
     let free = tokio::task::spawn_blocking(move || free_space(&data)).await.ok().flatten();
@@ -422,14 +444,22 @@ async fn status_route(State(desk): State<AppState>) -> ApiResult {
     if let Some(f) = free {
         st.low = f < s.min_free_bytes();
     }
-    let body = serde_json::json!({ "low": st.low, "free": free, "minFree": s.min_free_bytes(), "lastClean": st.last_clean });
+    Space { low: st.low, free, min_free: s.min_free_bytes() }
+}
+
+/// `GET /api/disk/status` — дёшево (без обхода папок): для плашки «мало места» в шапке.
+async fn status_route(State(desk): State<AppState>) -> ApiResult {
+    let sp = space(&desk).await;
+    let last_clean = state().lock().unwrap().last_clean.clone();
+    let body = serde_json::json!({ "low": sp.low, "free": sp.free, "minFree": sp.min_free, "lastClean": last_clean });
     Ok(Json(body).into_response())
 }
 
 /// `POST /api/disk/settings { buildCacheMaxGb?, logKeepDays?, logMaxMb?, minFreeGb? }` — потолки;
 /// сразу же плановая чистка по новым значениям.
 async fn settings_route(State(desk): State<AppState>, body: Bytes) -> ApiResult {
-    let patch: serde_json::Value = serde_json::from_slice(&body).map_err(|e| ApiError::new(400, format!("Некорректный JSON: {e}")))?;
+    let lang = desk.config().lang;
+    let patch: serde_json::Value = serde_json::from_slice(&body).map_err(|e| ApiError::new(400, format!("{}: {e}", lang.tr("Некорректный JSON", "Invalid JSON"))))?;
     let mut cur = serde_json::to_value(DiskSettings::load(&desk.paths.data_dir)).unwrap_or_default();
     if let (Some(c), Some(p)) = (cur.as_object_mut(), patch.as_object()) {
         for (k, v) in p {
@@ -438,7 +468,7 @@ async fn settings_route(State(desk): State<AppState>, body: Bytes) -> ApiResult 
             }
         }
     }
-    let s: DiskSettings = serde_json::from_value(cur).map_err(|e| ApiError::new(400, format!("Некорректные потолки: {e}")))?;
+    let s: DiskSettings = serde_json::from_value(cur).map_err(|e| ApiError::new(400, format!("{}: {e}", lang.tr("Некорректные потолки", "Invalid limits"))))?;
     s.save(&desk.paths.data_dir).map_err(|e| ApiError::new(500, format!("disk.json: {e}")))?;
     check(&desk).await;
     Ok(Json(usage(&desk, false).await).into_response())
@@ -525,7 +555,7 @@ mod tests {
         assert!(!data.join("cache/p/r/tasks/done").exists());
         assert!(data.join("cache/p/r/tasks/run/target/debug/f").exists() && data.join("cache/p/r/base/debug/f").exists());
         assert_eq!(o.free_after, Some((1 << 30) + 1000));
-        assert!(low_message(&s, &o).contains("Этого мало"));
+        assert!(low_message(&s, &o, Lang::Ru).contains("Этого мало"));
     }
 
     #[test]

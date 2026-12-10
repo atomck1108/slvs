@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ProjectInfo } from '../../../shared/types.ts';
 import { switcherProjects } from '../brand.ts';
 import { Icon } from '../components/Icon.tsx';
+import { t } from '../i18n/index.ts';
 
 /** Текущий проект — кнопка с названием; по нажатию список проектов, выбор переключает. */
 export function ProjectSwitch({ projects, current, remote }: { projects: ProjectInfo[]; current: string; remote: boolean }) {
@@ -31,9 +32,9 @@ export function ProjectSwitch({ projects, current, remote }: { projects: Project
     [
       p.features.redmine && 'Redmine',
       p.features.github && 'GitHub',
-      p.features.board && 'доска',
-      p.features.bugs && 'реестр багов',
-      p.features.repos ? `${p.features.repos} репоз.` : null,
+      p.features.board && t('setup.switch.board'),
+      p.features.bugs && t('setup.switch.bugs'),
+      p.features.repos ? t('setup.switch.repos', { n: p.features.repos }) : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -48,7 +49,7 @@ export function ProjectSwitch({ projects, current, remote }: { projects: Project
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title="Сменить проект"
+        title={t('setup.switch.change')}
       >
         <span className="proj-name">{active?.name ?? (projects.length ? current : '…')}</span>
         <Icon
@@ -60,7 +61,7 @@ export function ProjectSwitch({ projects, current, remote }: { projects: Project
         <ul
           className="proj-menu"
           role="listbox"
-          aria-label="Проекты"
+          aria-label={t('setup.switch.projects')}
         >
           {switcherProjects(projects, { remote }).map((p) => (
             <li

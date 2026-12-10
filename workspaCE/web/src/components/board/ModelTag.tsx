@@ -1,5 +1,6 @@
 // Модель агента: метка модели, решение маршрутизатора и блок модели на карточке.
 import type { AgtxTask, ModelsInfo, RouterDecision } from '../../../../shared/types.ts';
+import { t as tr } from '../../i18n/index.ts';
 import { Icon } from '../Icon.tsx';
 import { ProviderChip, guessProvider, shortModel } from '../ModelPicker.tsx';
 import { modelName } from './labels.ts';
@@ -20,7 +21,7 @@ export function RouteText({ route, info }: { route: RouterDecision; info: Models
   if (route.fallback || !route.model) {
     return (
       <span className="route-text warn">
-        {who}: не выбрал — {route.reason || route.error}
+        {tr('board.model.notChosen', { who, reason: route.reason || route.error || '' })}
       </span>
     );
   }
@@ -28,7 +29,7 @@ export function RouteText({ route, info }: { route: RouterDecision; info: Models
     <span className="route-text">
       {who}: <strong>{modelName(route.model, info)}</strong> — {route.reason}
       {route.refusalRiskClaude && route.refusalRiskClaude !== 'low' && (
-        <span className="route-risk">Claude может отказаться: {route.refusalRiskClaude === 'high' ? 'вероятно' : 'возможно'}</span>
+        <span className="route-risk">{tr('board.model.mayRefuse', { level: route.refusalRiskClaude === 'high' ? tr('board.model.likely') : tr('board.model.possibly') })}</span>
       )}
     </span>
   );
@@ -41,15 +42,15 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 function CardEffort({ t, board, busy, onEffort }: { t: AgtxTask; board: string | null | undefined; busy: boolean; onEffort?: (level: string) => void }) {
   return (
     <div className="small">
-      Рассуждение:{' '}
+      {tr('board.model.effort')}:{' '}
       {onEffort ? (
         <select
           value={t.effort ?? ''}
           disabled={busy}
-          title="Со следующего запуска или фазы; живой агент перезапустится с тем же разговором"
+          title={tr('board.model.effortTitle')}
           onChange={(e) => onEffort(e.target.value)}
         >
-          <option value="">как у доски{board ? ` (${board})` : ''}</option>
+          <option value="">{board ? tr('board.model.effortBoardWith', { level: board }) : tr('board.model.effortBoard')}</option>
           {EFFORTS.map((l) => (
             <option
               key={l}
@@ -87,23 +88,23 @@ export function CardModel({
   const launched = t.launchedModel !== undefined && t.launchedModel !== null;
   const auto = t.modelChoice === 'auto';
   const sourceText: Record<string, string> = {
-    task: 'своя',
-    project: 'доски',
+    task: tr('board.model.source.task'),
+    project: tr('board.model.source.project'),
     router: 'Grok',
-    fallback: 'запасная: Claude остановлен',
+    fallback: tr('board.model.source.fallback'),
   };
   return (
     <div className="board-card-model">
       {launched && (
         <div className="muted small">
-          Агент запущен на <ModelTag
+          {tr('board.model.launchedOn')} <ModelTag
             id={t.launchedModel || null}
             info={info}
           />
         </div>
       )}
       <div className="small">
-        {launched ? 'Следующий запуск: ' : 'Модель: '}
+        {launched ? tr('board.model.nextLaunch') : tr('board.model.model')}{' '}
         <ModelTag
           id={t.model ?? null}
           info={info}
@@ -113,7 +114,7 @@ export function CardModel({
           <button
             className="link-btn"
             disabled={busy}
-            title="Спросить маршрутизатор заново"
+            title={tr('board.model.reroute')}
             onClick={onReroute}
           >
             <Icon
@@ -131,7 +132,7 @@ export function CardModel({
           />
         </div>
       )}
-      {auto && !t.route && !launched && <div className="muted small">Grok читает задачу…</div>}
+      {auto && !t.route && !launched && <div className="muted small">{tr('board.model.grokReading')}</div>}
       <CardEffort
         t={t}
         board={boardEffort}

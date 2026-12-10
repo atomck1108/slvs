@@ -22,7 +22,12 @@ async fn projects(State(desk): State<AppState>) -> ApiResult {
         let n = if p.redmine { desk.git.list_repo_names().map(|l| l.len()).unwrap_or(0) } else { repo_refs(p).len() };
         counts.insert(p.id.clone(), n);
     }
-    ok_json(list_projects(&desk.config(), &counts))
+    let mut list = list_projects(&desk.config(), &counts);
+    // Заглушка «Основной проект» чистого профиля не нужна, когда пользователь завёл свой проект.
+    if let Some(stub) = crate::project_store::hidden_placeholder(&desk) {
+        list.retain(|p| p.id != stub);
+    }
+    ok_json(list)
 }
 
 fn src(key: &str, label: &str, ok: bool, message: impl Into<String>) -> ProjectSourceStatus {
@@ -32,38 +37,39 @@ fn src(key: &str, label: &str, ok: bool, message: impl Into<String>) -> ProjectS
 async fn project_status(State(desk): State<AppState>, Path(pid): Path<String>) -> ApiResult {
     let cfg = desk.config();
     let project = require_work_project(&cfg, &pid)?;
+    let l = cfg.lang;
     let mut sources = Vec::new();
     let repos = repo_refs(project);
     sources.push(src(
         "git",
         "Git",
         !repos.is_empty(),
-        if repos.is_empty() { "Репозиториев не найдено".to_string() } else { format!("{} репозиториев", repos.len()) },
+        if repos.is_empty() { l.tr("Репозиториев не найдено", "No repositories found").to_string() } else { format!("{} {}", repos.len(), l.tr("репозиториев", "repositories")) },
     ));
     // GitHub — из локальной копии (синхронизация фоном), без запроса к gh на открытие проекта.
     if let Some(g) = &project.github {
         let ext = crate::work_sync::load_external(&desk.paths.data_dir, &project.id);
         let (ok, message) = match (&ext.error, &ext.synced_at) {
             (Some(e), _) => (false, format!("{g}: {e}")),
-            (None, Some(at)) => (true, format!("{g}: копия от {at} · issues {}, PR {}", ext.issues.len(), ext.prs.len())),
-            (None, None) => (true, format!("{g}: синхронизация ещё не прошла")),
+            (None, Some(at)) => (true, format!("{g}: {} {at} · issues {}, PR {}", l.tr("копия от", "copy from"), ext.issues.len(), ext.prs.len())),
+            (None, None) => (true, format!("{g}: {}", l.tr("синхронизация ещё не прошла", "not synced yet"))),
         };
         sources.push(src("github", "GitHub", ok, message));
     }
     if crate::board::native(&desk.config(), &project.id) {
         let b = desk.board.get(&project.id);
         let working = b.tasks.iter().filter(|t| t.phase_status.as_deref() == Some("working")).count();
-        sources.push(src("agtx", "Доска", true, format!("Своя доска · задач {} · в работе {working}", b.tasks.len())));
+        sources.push(src("agtx", l.tr("Доска", "Board"), true, format!("{} {} · {} {working}", l.tr("Своя доска · задач", "Own board · tasks"), b.tasks.len(), l.tr("в работе", "running"))));
     }
     if let Some(b) = project.bugs_file.as_ref().filter(|_| !crate::board::native(&desk.config(), &project.id)) {
         let ok = std::path::Path::new(b).exists();
-        sources.push(src("bugs", "Баги", ok, if ok { b.clone() } else { format!("Нет файла {b}") }));
+        sources.push(src("bugs", l.tr("Баги", "Bugs"), ok, if ok { b.clone() } else { format!("{} {b}", l.tr("Нет файла", "No file")) }));
     }
     if let Some(n) = &project.notes_dir {
-        sources.push(src("notes", "Obsidian", desk.obsidian.exists(), format!("Волт «{}», папка «{n}»", desk.obsidian.vault_name)));
+        sources.push(src("notes", "Obsidian", desk.obsidian.exists(), format!("{} «{}», {} «{n}»", l.tr("Волт", "Vault"), desk.obsidian.vault_name, l.tr("папка", "folder"))));
     }
     let setup = claude_setup(&desk.config(), &project.id)?;
-    sources.push(src("claude", "Claude", std::path::Path::new(&setup.cwd).exists(), format!("Рабочая папка {}", setup.cwd)));
+    sources.push(src("claude", "Claude", std::path::Path::new(&setup.cwd).exists(), format!("{} {}", l.tr("Рабочая папка", "Working folder"), setup.cwd)));
     ok_json(ProjectStatus { id: project.id.clone(), sources })
 }
 

@@ -4,6 +4,7 @@ import type { ChatItem, SessionState } from '../../../../shared/types.ts';
 import { McpRestartBar } from '../ProjectMcp.tsx';
 import { ExhaustedBar, LoopBar, StallBar } from '../SessionDiag.tsx';
 import type { useModels } from '../ModelPicker.tsx';
+import { t } from '../../i18n/index.ts';
 
 type Notify = DeskContextValue['notify'];
 
@@ -25,12 +26,12 @@ export function SessionBars(p: {
     <>
       {ended && state?.sdkSessionId && (
         <div className="ended-bar">
-          Сессия {status === 'error' ? 'упала' : 'закрыта'}.
+          {status === 'error' ? t('chat.bars.crashed') : t('chat.bars.closed')}
           <button
             className="btn small"
             onClick={() => p.onResume(state?.sdkSessionId ?? undefined)}
           >
-            Продолжить разговор
+            {t('chat.bars.continueChat')}
           </button>
         </div>
       )}
@@ -44,12 +45,12 @@ export function SessionBars(p: {
       )}
       {p.canContinue && !ended && (
         <div className="ended-bar continue-bar">
-          Ход оборвался посреди вызова инструмента — разговор цел.
+          {t('chat.bars.turnBroken')}
           <button
             className="btn small primary"
             onClick={p.onContinue}
           >
-            Продолжить
+            {t('chat.bars.continue')}
           </button>
         </div>
       )}
@@ -83,7 +84,7 @@ export function HealthBars(p: {
           className="stall-bar silent link-bar"
           role="status"
         >
-          {p.reviving ? 'Сессия куратора закрылась — переподключаю, сообщение уйдёт ему…' : 'Связь с сервером потеряна — переподключаю…'}
+          {p.reviving ? t('chat.bars.reviving') : t('chat.bars.reconnecting')}
         </div>
       )}
       {selected && state && live && (

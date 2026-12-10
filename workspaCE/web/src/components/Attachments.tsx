@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { Icon } from './Icon.tsx';
+import { t, useLang } from '../i18n/index.ts';
 import { classifyDrop, classifyPaste, fetchSystemClipboard, formatSize, isFileDrag, MAX_ATTACHMENT, MAX_ATTACHMENT_MB, MAX_INLINE, MAX_MESSAGE_FILES, shrinkNote, shrinkPlan, tauriInvoke, tooBig, uploadBatches } from '../attach.ts';
 import { api } from '../api.ts';
 
@@ -27,7 +28,7 @@ export interface AttachmentPayload {
  * вместе (`MAX_INLINE_TOTAL`), остальные путями: модель прочитает их сама, у пузыря — пометка.
  */
 export async function messageFiles(projectId: string, list: AttachmentPayload[]): Promise<{ attachments?: AttachmentPayload[]; uploaded?: string[] }> {
-  if (list.length > MAX_MESSAGE_FILES) throw new Error(`Не больше ${MAX_MESSAGE_FILES} файлов в сообщении (выбрано ${list.length})`);
+  if (list.length > MAX_MESSAGE_FILES) throw new Error(t('chat.attachments.tooMany', { max: MAX_MESSAGE_FILES, n: list.length }));
   const batches = uploadBatches(list);
   if (batches.length <= 1) return { attachments: list };
   const uploaded: string[] = [];
@@ -88,7 +89,7 @@ export async function shrinkImage(file: File): Promise<{ file: File; note?: stri
     }
     if (!blob || blob.size >= file.size) return { file };
     const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
-    const name = (file.name || 'вставка.png').replace(/\.[A-Za-z0-9]+$/, '') + `.${ext}`;
+    const name = (file.name || t('chat.attachments.pasteName')).replace(/\.[A-Za-z0-9]+$/, '') + `.${ext}`;
     return {
       file: new File([blob], name, { type: blob.type, lastModified: file.lastModified }),
       note: shrinkNote(file.size, blob.size, plan.width, plan.height, resized),
@@ -103,7 +104,7 @@ export async function prepareAttachment(file: File): Promise<AttachmentPayload> 
   const { file: ready, note } = await shrinkImage(file);
   const payload = await fileToAttachment(ready);
   let extra: string | undefined;
-  if (ready.type.startsWith('image/') && ready.size > MAX_INLINE) extra = `${formatSize(ready.size)} — больше 5 МБ, модель получит только путь к файлу`;
+  if (ready.type.startsWith('image/') && ready.size > MAX_INLINE) extra = t('chat.attachments.tooBigInline', { size: formatSize(ready.size) });
   const all = [note, extra].filter(Boolean).join('; ');
   return all ? { ...payload, note: all } : payload;
 }
@@ -118,7 +119,7 @@ export async function filesFromPaths(paths: string[]): Promise<File[]> {
       body: JSON.stringify({ path }),
     });
     const data = (await res.json().catch(() => null)) as { error?: string; name: string; mime: string; data: string } | null;
-    if (!res.ok || !data) throw new Error(data?.error ?? `Не прочитать ${path}: HTTP ${res.status}`);
+    if (!res.ok || !data) throw new Error(data?.error ?? t('chat.attachments.readPath', { path, status: res.status }));
     out.push(base64File(data.name, data.mime, data.data));
   }
   return out;
@@ -161,17 +162,17 @@ export function handlePaste(e: ClipboardEvent, add: (files: File[]) => void | Pr
           // Текст, который WebKit не отдал странице, — вставить в поле самому.
           const target = e.target as HTMLElement | null;
           target?.focus?.();
-          if (!document.execCommand('insertText', false, clip.text)) onError('Текст из буфера не вставился');
+          if (!document.execCommand('insertText', false, clip.text)) onError(t('chat.attachments.textNotPasted'));
           return;
         }
         if (!files.length) {
-          onError('В буфере обмена нет картинки или файла (панель видит text/uri-list, image/* и gnome-copied-files)');
+          onError(t('chat.attachments.clipboardEmptyDetail'));
           return;
         }
       }
       await add(files);
     } catch (err) {
-      onError(`Вставка не удалась: ${err instanceof Error ? err.message : String(err)}`);
+      onError(t('chat.attachments.pasteFailed', { error: err instanceof Error ? err.message : String(err) }));
     }
   };
   void run();
@@ -188,7 +189,7 @@ export function handleDrop(dt: DataTransfer, add: (files: File[]) => void | Prom
     try {
       await add(what.kind === 'files' ? what.files : await filesFromPaths(what.paths));
     } catch (err) {
-      onError(`Не приложить: ${err instanceof Error ? err.message : String(err)}`);
+      onError(t('chat.composer.attachFail', { error: err instanceof Error ? err.message : String(err) }));
     }
   };
   void run();
@@ -223,9 +224,9 @@ export function fileToAttachment(file: File): Promise<AttachmentPayload> {
     const reader = new FileReader();
     reader.onload = () => {
       const url = String(reader.result ?? '');
-      resolve({ name: file.name || 'вставка.png', mime: file.type, data: url.slice(url.indexOf(',') + 1) });
+      resolve({ name: file.name || t('chat.attachments.pasteName'), mime: file.type, data: url.slice(url.indexOf(',') + 1) });
     };
-    reader.onerror = () => reject(new Error(`Не прочитать файл: ${file.name}`));
+    reader.onerror = () => reject(new Error(t('chat.attachments.readFile', { name: file.name })));
     reader.readAsDataURL(file);
   });
 }
@@ -241,7 +242,7 @@ export async function snapshotFiles(list: FileList | File[] | null | undefined, 
       try {
         return new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified });
       } catch {
-        onError(`Не прочитать файл: ${file.name}`);
+        onError(t('chat.attachments.readFile', { name: file.name }));
         return null;
       }
     }),
@@ -315,6 +316,7 @@ export function useAttachments(onError: (text: string) => void) {
 }
 
 export function AttachList({ files, onRemove }: { files: PendingFile[]; onRemove: (id: string) => void }) {
+  useLang();
   if (!files.length) return null;
   return (
     <div className="attach-list">
@@ -338,8 +340,8 @@ export function AttachList({ files, onRemove }: { files: PendingFile[]; onRemove
             type="button"
             className="attach-remove"
             onClick={() => onRemove(f.id)}
-            title="Убрать"
-            aria-label={`Убрать ${f.file.name}`}
+            title={t('chat.composer.remove')}
+            aria-label={t('chat.composer.removeFile', { name: f.file.name })}
           >
             <Icon name="x" />
           </button>
@@ -351,6 +353,7 @@ export function AttachList({ files, onRemove }: { files: PendingFile[]; onRemove
 
 /** Кнопка «Приложить» со скрытым выбором файлов. */
 export function AttachButton({ onFiles, disabled }: { onFiles: (files: FileList | null) => void; disabled?: boolean }) {
+  useLang();
   const picker = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -369,14 +372,15 @@ export function AttachButton({ onFiles, disabled }: { onFiles: (files: FileList 
         className="btn attach-btn"
         onClick={() => picker.current?.click()}
         disabled={disabled}
-        title={`Приложить файлы (до ${MAX_ATTACHMENT_MB} МБ; можно вставить Ctrl+V или перетащить)`}
+        title={t('chat.attachments.attachTitle', { mb: MAX_ATTACHMENT_MB })}
       >
-        <Icon name="clip" /> Приложить
+        <Icon name="clip" /> {t('chat.attachments.attach')}
       </button>
     </>
   );
 }
 
 export function DropHint() {
-  return <div className="composer-drop">Отпустите, чтобы приложить</div>;
+  useLang();
+  return <div className="composer-drop">{t('chat.attachments.drop')}</div>;
 }

@@ -22,8 +22,12 @@ pub(super) fn take_projects(store: &mut Value) -> Vec<Value> {
     }
 }
 
-pub(super) fn projects_mut(store: &mut Value) -> Result<&mut Vec<Value>, ApiError> {
-    store["projects"].as_array_mut().ok_or_else(|| err(500, "Хранилище повреждено"))
+pub(super) fn projects_mut(store: &mut Value, lang: Lang) -> Result<&mut Vec<Value>, ApiError> {
+    store["projects"].as_array_mut().ok_or_else(|| err(500, store_damaged(lang)))
+}
+
+pub(super) fn store_damaged(lang: Lang) -> &'static str {
+    lang.tr("Хранилище повреждено", "The settings store is damaged")
 }
 
 pub(super) fn has_project(store: &Value, id: &str) -> bool {

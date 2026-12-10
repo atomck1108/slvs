@@ -181,32 +181,36 @@ pub fn build_project(id: &str, name: &str, recs: &[Rec], board: &BoardFile, cfg:
     d
 }
 
-/// Короткая версия для push.
-pub fn short(projects: &[ProjectDigest], spent: f64, rate: Option<f64>) -> String {
+/// Короткая версия для push и карточки «Ждут решения» — на языке панели.
+pub fn short(projects: &[ProjectDigest], spent: f64, rate: Option<f64>, lang: crate::i18n::Lang) -> String {
     let n = |f: fn(&ProjectDigest) -> usize| projects.iter().map(f).sum::<usize>();
     let (done, failed, stuck, pending, over) = (n(|p| p.done.len()), n(|p| p.failed.len()), n(|p| p.stuck.len()), n(|p| p.pending.len()), n(|p| p.over_budget.len()));
     let money = match rate {
         Some(r) => format!("{} (≈{:.0} ₽)", usd(spent), spent * r),
         None => usd(spent),
     };
-    let mut parts = vec![format!("потрачено {money}"), format!("готово {done}")];
+    let tr = |ru, en| lang.tr(ru, en);
+    let mut parts = vec![format!("{} {money}", tr("потрачено", "spent")), format!("{} {done}", tr("готово", "done"))];
     if failed > 0 {
-        parts.push(format!("не вышло {failed}"));
+        parts.push(format!("{} {failed}", tr("не вышло", "failed")));
     }
     if stuck > 0 {
-        parts.push(format!("стоят {stuck}"));
+        parts.push(format!("{} {stuck}", tr("стоят", "stuck")));
     }
     if pending > 0 {
-        parts.push(format!("ждут вас {pending}"));
+        parts.push(format!("{} {pending}", tr("ждут вас", "waiting for you")));
     }
     if over > 0 {
-        parts.push(format!("сверх бюджета {over}"));
+        parts.push(format!("{} {over}", tr("сверх бюджета", "over budget")));
     }
     let cache: usize = n(|p| p.cache.len());
     if cache > 0 {
-        parts.push(format!("кэш не работает в {cache} сесс."));
+        parts.push(match lang {
+            crate::i18n::Lang::Ru => format!("кэш не работает в {cache} сесс."),
+            crate::i18n::Lang::En => format!("cache not working in {cache} sessions"),
+        });
     }
-    format!("За сутки: {}", parts.join(" · "))
+    format!("{}: {}", tr("За сутки", "Last 24 hours"), parts.join(" · "))
 }
 
 pub fn file(data_dir: &Path) -> PathBuf {
@@ -269,7 +273,7 @@ pub fn collect(desk: &Desk, auto: bool) -> Digest {
         auto,
         from: now - DAY_MS,
         to: now,
-        short: short(&projects, spent, rate),
+        short: short(&projects, spent, rate, desk.config().lang),
         projects,
         spent,
         usd_rub: rate,
@@ -294,6 +298,7 @@ fn wait_text(mins: i64) -> String {
 
 /// Собрать, сохранить и доставить: карточка «Ждут решения» и push.
 pub async fn deliver(desk: &Arc<Desk>, auto: bool) -> anyhow::Result<Digest> {
+    let lang = desk.config().lang;
     let d = collect(desk, auto);
     save(&desk.paths.data_dir, &d)?;
     let card = format!("digest-{}", d.id);
@@ -303,8 +308,8 @@ pub async fn deliver(desk: &Arc<Desk>, auto: bool) -> anyhow::Result<Digest> {
         session_id: String::new(),
         project_id: String::new(),
         task_key: None,
-        session_title: format!("{} проект(ов)", d.projects.len()),
-        tool_name: "Отчёт".into(),
+        session_title: format!("{} {}", d.projects.len(), lang.tr("проект(ов)", "project(s)")),
+        tool_name: lang.tr("Отчёт", "Report").into(),
         what: d.short.clone(),
         url: url.clone(),
         tag: "digest".into(),
@@ -313,7 +318,7 @@ pub async fn deliver(desk: &Arc<Desk>, auto: bool) -> anyhow::Result<Digest> {
         detail: String::new(),
         ..Default::default()
     };
-    let mut a = crate::approvals::Approval::from_request(&req, "Все проекты".into());
+    let mut a = crate::approvals::Approval::from_request(&req, lang.tr("Все проекты", "All projects").into());
     a.kind = crate::approvals::ApprovalKind::Report;
     a.url = url.clone();
     a.agent = String::new();
@@ -323,7 +328,7 @@ pub async fn deliver(desk: &Arc<Desk>, auto: bool) -> anyhow::Result<Digest> {
     }
     desk.approvals.add(a);
     if auto {
-        let msg = crate::types::PushMessage { title: "Отчёт за сутки".into(), body: d.short.clone(), url, tag: "digest".into() };
+        let msg = crate::types::PushMessage { title: lang.tr("Отчёт за сутки", "Daily report").into(), body: d.short.clone(), url, tag: "digest".into() };
         desk.push.notify(&msg, None, false).await;
     }
     Ok(d)

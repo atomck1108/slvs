@@ -46,7 +46,7 @@ const user = (ts: string) => ({ kind: 'user' as const, id: 'u', ts, text: 'да�
   assert.ok(src.includes("const tools = phase === 'tools';"), 'фаза хода учитывается');
   assert.ok(src.includes('silent >= (tools ? TOOLS_QUIET : SILENT_AFTER) && !tool'), 'тишина после инструментов — со своим сроком');
   assert.ok(src.includes('silent >= (tools ? TOOLS_STALL : STALL_AFTER)'), 'зависание между инструментами — тоже отсрочено');
-  assert.ok(src.includes('думает над результатом инструмента'), 'вместо «нет ответа» — что на самом деле происходит');
+  assert.ok(src.includes("t('chat.diag.thinking'"), 'вместо «нет ответа» — что на самом деле происходит');
   assert.ok(!/silent >= SILENT_AFTER\) line = /.test(src), 'старая строка «нет ответа» без проверки фазы не вернётся');
 }
 

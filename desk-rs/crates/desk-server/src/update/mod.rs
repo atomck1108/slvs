@@ -36,6 +36,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::git::run_cmd;
+use crate::i18n::Lang;
 use crate::types::DeskEvent;
 use crate::util::{iso_now, Bus};
 
@@ -50,6 +51,7 @@ pub const SCRIPT: &str = "desk-rs/scripts/install-linux.sh";
 pub const SCRIPT: &str = "desk-rs/scripts/install-macos.sh";
 /// Самообновления (сборки из клона) на Windows нет: новая версия ставится новым установщиком.
 pub const WINDOWS_MANUAL: &str = "На Windows S.L.V.S. обновляется вручную: скачайте новый установщик и запустите его поверх старой версии (данные в %APPDATA%\\slvs сохранятся)";
+pub const WINDOWS_MANUAL_EN: &str = "On Windows S.L.V.S. is updated manually: download the new installer and run it over the old version (data in %APPDATA%\\slvs is kept)";
 pub const CHECK_EVERY: Duration = Duration::from_secs(30 * 60);
 /// Сколько показывать «Обновлено до …» после перезапуска.
 const UPDATED_FRESH_SECS: i64 = 15 * 60;
@@ -68,6 +70,8 @@ const STAGES: [(&str, &str, f64); 6] = [
     ("install", "Установка", 0.03),
     ("restart", "Перезапуск…", 0.02),
 ];
+/// Подписи этапов по-английски — в том же порядке, что [`STAGES`].
+const STAGES_EN: [&str; 6] = ["Fetching changes", "Interface dependencies", "Building the interface", "Building Rust", "Installing", "Restarting…"];
 /// Сборка без истории: ориентир для оценки «осталось».
 const DEFAULT_TOTAL_SECS: f64 = 10.0 * 60.0;
 
@@ -302,6 +306,8 @@ pub struct Updater {
     pub(crate) repo: Option<String>,
     /// Подменённое описание установки (тесты); `None` — [`Probe::current`].
     pub(crate) probe: Mutex<Option<Probe>>,
+    /// Язык текстов статуса и ошибок (`DeskConfig::lang`; меняется на лету по `LangChanged`).
+    lang: Mutex<Lang>,
 }
 
 /// Сбрасывает [`Updater::applying`], чем бы ни кончился `apply`.
@@ -315,6 +321,17 @@ impl Drop for Applying<'_> {
 
 /// Ответ на повторный запуск.
 pub const ALREADY: &str = "Обновление уже идёт";
+pub const ALREADY_EN: &str = "An update is already in progress";
+
+/// [`ALREADY`] на языке панели.
+pub fn already(lang: Lang) -> &'static str {
+    lang.tr(ALREADY, ALREADY_EN)
+}
+
+/// Ошибка — «обновление уже идёт» (на любом языке).
+pub fn is_already(e: &str) -> bool {
+    e == ALREADY || e == ALREADY_EN
+}
 
 /// Коммит сборки, если `build.rs` его знал.
 pub fn baked_commit() -> Option<String> {
@@ -344,7 +361,17 @@ impl Updater {
             api_base,
             repo,
             probe: Mutex::new(probe),
+            lang: Mutex::new(Lang::default()),
         })
+    }
+
+    /// Язык текстов для панели.
+    pub fn lang(&self) -> Lang {
+        *self.lang.lock().unwrap()
+    }
+
+    pub fn set_lang(&self, lang: Lang) {
+        *self.lang.lock().unwrap() = lang;
     }
 
     pub fn install_info(&self) -> Option<InstallInfo> {
@@ -381,12 +408,12 @@ impl Updater {
         let path = self.lock_path();
         if path.exists() {
             if self.lock_holder().is_some() {
-                return Err(ALREADY.into());
+                return Err(already(self.lang()).into());
             }
             let _ = std::fs::remove_file(&path);
         }
         let _ = std::fs::create_dir_all(&self.data_dir);
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|_| ALREADY.to_string())?;
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|_| already(self.lang()).to_string())?;
         let _ = write!(f, "{}", std::process::id());
         Ok(())
     }
@@ -418,7 +445,7 @@ impl Updater {
         let _guard = self.check_lock.lock().await;
         self.inner.lock().unwrap().checking = true;
         let current = self.current_commit(&info).await;
-        let mut result = check_repo(Path::new(&info.repo), &info.branch, &current).await;
+        let mut result = check_repo(Path::new(&info.repo), &info.branch, &current, self.lang()).await;
         result.kind = InstallKind::Source.key().to_string();
         {
             let mut inner = self.inner.lock().unwrap();
@@ -431,18 +458,25 @@ impl Updater {
     /// Почему нельзя обновиться кнопкой. Отсутствие `origin` не помеха: без него ставятся локальные
     /// коммиты клона (слитые задачи доски), а свой репозиторий человек подключает в настройках.
     fn blocked(&self, info: &InstallInfo, c: &CheckResult) -> Option<String> {
+        let lang = self.lang();
         if !Path::new(&info.repo).join(SCRIPT).is_file() {
-            return Some(format!("В клоне нет {SCRIPT}"));
+            return Some(no_script(lang));
         }
         if c.dirty {
-            return Some(format!("В клоне {} есть незакоммиченные правки — уберите их (git stash) или обновите вручную", info.repo));
+            return Some(match lang {
+                Lang::Ru => format!("В клоне {} есть незакоммиченные правки — уберите их (git stash) или обновите вручную", info.repo),
+                Lang::En => format!("The clone {} has uncommitted changes — remove them (git stash) or update manually", info.repo),
+            });
         }
         if let Some(h) = &c.head_branch {
             if h != &info.branch {
-                return Some(format!("В клоне выбрана ветка {h}, а не {}", info.branch));
+                return Some(match lang {
+                    Lang::Ru => format!("В клоне выбрана ветка {h}, а не {}", info.branch),
+                    Lang::En => format!("The clone is on branch {h}, not {}", info.branch),
+                });
             }
         } else if !c.latest.is_empty() {
-            return Some("В клоне отделённый HEAD — переключитесь на ветку".into());
+            return Some(lang.tr("В клоне отделённый HEAD — переключитесь на ветку", "The clone has a detached HEAD — switch to a branch").into());
         }
         None
     }
@@ -490,14 +524,23 @@ impl Updater {
     /// возвращается человеку текстом, `origin` при этом остаётся — адрес можно поправить и повторить.
     /// После успеха проверка идёт уже по `origin/<ветка>`.
     pub async fn connect_origin(&self, url: &str) -> Result<String, String> {
-        let info = self.install_info().ok_or("Нет install.json: поставьте S.L.V.S. скриптом install-linux.sh")?;
+        let lang = self.lang();
+        let info = self.install_info().ok_or_else(|| no_install(lang))?;
         let repo = Path::new(&info.repo);
         if !repo.join(".git").exists() {
-            return Err(format!("Нет клона из install.json: {}", info.repo));
+            return Err(match lang {
+                Lang::Ru => format!("Нет клона из install.json: {}", info.repo),
+                Lang::En => format!("The clone from install.json is missing: {}", info.repo),
+            });
         }
         let url = url.trim();
         if url.is_empty() {
-            return Err("Пустой адрес репозитория: вставьте ссылку на свой репозиторий (GitHub, GitLab, ssh или https)".into());
+            return Err(lang
+                .tr(
+                    "Пустой адрес репозитория: вставьте ссылку на свой репозиторий (GitHub, GitLab, ssh или https)",
+                    "Empty repository address: paste a link to your repository (GitHub, GitLab, ssh or https)",
+                )
+                .into());
         }
         let branch = if info.branch.trim().is_empty() {
             let head = git(repo, &["symbolic-ref", "--short", "-q", "HEAD"], SHORT).await.ok().filter(|s| !s.is_empty());
@@ -508,28 +551,37 @@ impl Updater {
         match git(repo, &["remote", "get-url", "origin"], SHORT).await {
             Ok(old) if !old.trim().is_empty() => {
                 if old.trim() != url {
-                    git(repo, &["remote", "set-url", "origin", url], SHORT).await.map_err(|e| format!("Не поменять адрес origin: {e:#}"))?;
+                    git(repo, &["remote", "set-url", "origin", url], SHORT).await.map_err(|e| match lang {
+                        Lang::Ru => format!("Не поменять адрес origin: {e:#}"),
+                        Lang::En => format!("Could not change the origin address: {e:#}"),
+                    })?;
                 }
             }
             _ => {
-                git(repo, &["remote", "add", "origin", url], SHORT).await.map_err(|e| format!("Не добавить origin: {e:#}"))?;
+                git(repo, &["remote", "add", "origin", url], SHORT).await.map_err(|e| match lang {
+                    Lang::Ru => format!("Не добавить origin: {e:#}"),
+                    Lang::En => format!("Could not add origin: {e:#}"),
+                })?;
             }
         }
         if let Err(e) = git(repo, &["push", "-u", "origin", &format!("HEAD:refs/heads/{branch}")], Duration::from_secs(180)).await {
             // origin оставляем: человек поправит адрес или доступ и нажмёт «Подключить» ещё раз.
-            let why = push_hint(&format!("{e:#}"));
-            return Err(format!(
-                "Репозиторий {} подключён, но отправить исходники не удалось.\n{why}\nВывод git:\n{}",
-                url,
-                first_lines(&format!("{e:#}"), 6)
-            ));
+            let why = push_hint(&format!("{e:#}"), lang);
+            let out = first_lines(&format!("{e:#}"), 6);
+            return Err(match lang {
+                Lang::Ru => format!("Репозиторий {url} подключён, но отправить исходники не удалось.\n{why}\nВывод git:\n{out}"),
+                Lang::En => format!("Repository {url} is connected, but the sources could not be pushed.\n{why}\ngit output:\n{out}"),
+            });
         }
         {
             let mut inner = self.inner.lock().unwrap();
             inner.check = None;
         }
         self.check().await;
-        Ok(format!("Исходники отправлены в {url} ({branch}), origin подключён"))
+        Ok(match lang {
+            Lang::Ru => format!("Исходники отправлены в {url} ({branch}), origin подключён"),
+            Lang::En => format!("Sources pushed to {url} ({branch}), origin connected"),
+        })
     }
 
     fn crate_total(&self, info: &InstallInfo, history: &History) -> usize {
@@ -553,6 +605,7 @@ impl Updater {
         s.log_tail = tail_lines(&log_text, LOG_TAIL);
         s.elapsed_sec = Some((now - run.started).max(0) as u64);
         let history = self.history();
+        let lang = self.lang();
         if let Some(err) = &run.error {
             s.state = "failed";
             s.run_error = Some(err.clone());
@@ -567,18 +620,25 @@ impl Updater {
                 }
                 Some((code, _)) => {
                     s.state = "failed";
-                    s.run_error = Some(format!("Сборка завершилась с кодом {code}"));
+                    s.run_error = Some(match lang {
+                        Lang::Ru => format!("Сборка завершилась с кодом {code}"),
+                        Lang::En => format!("The build exited with code {code}"),
+                    });
                     return;
                 }
                 None => {
                     s.state = "failed";
-                    s.run_error = Some(if run.spawned { "Сборка прервалась".into() } else { "Обновление прервалось".into() });
+                    s.run_error = Some(if run.spawned {
+                        lang.tr("Сборка прервалась", "The build was interrupted").into()
+                    } else {
+                        lang.tr("Обновление прервалось", "The update was interrupted").into()
+                    });
                     return;
                 }
             }
         }
         let pulling = !run.spawned;
-        let (progress, stage, eta) = estimate(&log, pulling, run.started, now, &history, self.crate_total(info, &history));
+        let (progress, stage, eta) = estimate(&log, pulling, run.started, now, &history, self.crate_total(info, &history), lang);
         s.state = if pulling {
             "pulling"
         } else if stage.key == "restart" {
@@ -615,23 +675,24 @@ impl Updater {
     /// Запуск обновления. Свои коммиты и новое в origin — [`Applied::Task`]: клон не трогается,
     /// задачу заводит [`start`]. Иначе fast-forward (после `fetch` проверки) сразу, сборка — в фоне.
     pub async fn apply(self: &Arc<Self>) -> Result<Applied, String> {
+        let lang = self.lang();
         if cfg!(windows) {
-            return Err(WINDOWS_MANUAL.into());
+            return Err(lang.tr(WINDOWS_MANUAL, WINDOWS_MANUAL_EN).into());
         }
-        let info = self.install_info().ok_or("Нет install.json: поставьте S.L.V.S. скриптом install-linux.sh")?;
+        let info = self.install_info().ok_or_else(|| no_install(lang))?;
         if self.applying.swap(true, Ordering::SeqCst) {
-            return Err(ALREADY.into());
+            return Err(already(lang).into());
         }
         let _applying = Applying(&self.applying);
         if self.lock_holder().is_some() {
-            return Err(ALREADY.into());
+            return Err(already(lang).into());
         }
-        let check = self.check().await.ok_or("Нет install.json")?;
+        let check = self.check().await.ok_or(lang.tr("Нет install.json", "No install.json"))?;
         if let Some(e) = &check.error {
-            return Err(format!("Проверка не удалась: {e}"));
+            return Err(check_failed(e, lang));
         }
         if !check.available {
-            return Err("Уже установлена последняя версия".into());
+            return Err(up_to_date(lang).into());
         }
         if let Some(b) = self.blocked(&info, &check) {
             return Err(b);
@@ -689,13 +750,17 @@ impl Updater {
     /// Откат на прежнюю сборку: `install-linux.sh --rollback` (в отдельной сессии, как обновление)
     /// меняет местами `<app>` и `<app>.prev`, `install.json` и `install.prev.json`, перезапускает панель.
     pub async fn rollback(self: &Arc<Self>) -> Result<(), String> {
-        let info = self.install_info().ok_or("Нет install.json: откатываться не от чего")?;
-        let prev = self.rollback_info(&info).ok_or("Прежней сборки нет: откат возможен после обновления, поставленного этой версией скрипта (только Linux)")?;
+        let lang = self.lang();
+        let info = self.install_info().ok_or(lang.tr("Нет install.json: откатываться не от чего", "No install.json: nothing to roll back from"))?;
+        let prev = self.rollback_info(&info).ok_or(lang.tr(
+            "Прежней сборки нет: откат возможен после обновления, поставленного этой версией скрипта (только Linux)",
+            "No previous build: rollback is possible after an update installed by this version of the script (Linux only)",
+        ))?;
         if !Path::new(&info.repo).join(SCRIPT).is_file() {
-            return Err(format!("В клоне нет {SCRIPT}"));
+            return Err(no_script(lang));
         }
         if self.applying.swap(true, Ordering::SeqCst) {
-            return Err(ALREADY.into());
+            return Err(already(lang).into());
         }
         let _applying = Applying(&self.applying);
         self.acquire_lock()?;
@@ -733,7 +798,10 @@ impl Updater {
         // Отметка до запуска: быстрый скрипт может закончиться раньше, чем мы её запишем.
         run.spawned = true;
         self.write_json(RUN_FILE, &run);
-        spawn_detached(&repo.join(SCRIPT), args, repo, &self.lock_path(), &log, &env).map_err(|e| format!("Не запустить сборку: {e}"))
+        spawn_detached(&repo.join(SCRIPT), args, repo, &self.lock_path(), &log, &env).map_err(|e| match self.lang() {
+            Lang::Ru => format!("Не запустить сборку: {e}"),
+            Lang::En => format!("Could not start the build: {e}"),
+        })
     }
 }
 
@@ -757,7 +825,10 @@ pub async fn start(desk: &Arc<crate::Desk>) -> Result<Started, String> {
         return Ok(Started::Build);
     }
     if let Some(v) = crate::board::selfproj::update_task_view(desk).await.filter(|v| matches!(v.state, "running" | "blocked")) {
-        return Err(format!("Уже идёт задача обновления #{} «{}»", v.number, v.title));
+        return Err(match desk.config().lang {
+            Lang::Ru => format!("Уже идёт задача обновления #{} «{}»", v.number, v.title),
+            Lang::En => format!("Update task #{} \"{}\" is already running", v.number, v.title),
+        });
     }
     match desk.updater.apply().await? {
         Applied::Build => Ok(Started::Build),
@@ -782,6 +853,29 @@ pub async fn sync_with_origin(repo: &Path, branch: &str, check: &CheckResult, lo
     git(repo, &["rev-parse", "HEAD"], SHORT).await.map_err(|e| format!("git rev-parse: {e:#}"))
 }
 
+/// Нет `install.json` — ответ панели.
+fn no_install(lang: Lang) -> String {
+    lang.tr("Нет install.json: поставьте S.L.V.S. скриптом install-linux.sh", "No install.json: install S.L.V.S. with the install-linux.sh script").into()
+}
+
+fn no_script(lang: Lang) -> String {
+    match lang {
+        Lang::Ru => format!("В клоне нет {SCRIPT}"),
+        Lang::En => format!("The clone has no {SCRIPT}"),
+    }
+}
+
+pub(super) fn check_failed(e: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Ru => format!("Проверка не удалась: {e}"),
+        Lang::En => format!("Check failed: {e}"),
+    }
+}
+
+pub(super) fn up_to_date(lang: Lang) -> &'static str {
+    lang.tr("Уже установлена последняя версия", "The latest version is already installed")
+}
+
 fn append(path: &Path, text: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = f.write_all(text.as_bytes());
@@ -789,7 +883,7 @@ fn append(path: &Path, text: &str) {
 }
 
 /// Понятная причина, почему `git push` в свой репозиторий не прошёл.
-fn push_hint(e: &str) -> &'static str {
+fn push_hint(e: &str, lang: Lang) -> &'static str {
     let low = e.to_lowercase();
     if low.contains("authentication failed")
         || low.contains("could not read username")
@@ -798,13 +892,19 @@ fn push_hint(e: &str) -> &'static str {
         || low.contains("terminal prompts disabled")
         || low.contains("access denied")
     {
-        "Нет доступа к репозиторию: войдите в git на этой машине (`gh auth login` или `glab auth login`) либо настройте ssh-ключ."
+        lang.tr(
+            "Нет доступа к репозиторию: войдите в git на этой машине (`gh auth login` или `glab auth login`) либо настройте ssh-ключ.",
+            "No access to the repository: sign in to git on this machine (`gh auth login` or `glab auth login`) or set up an ssh key.",
+        )
     } else if low.contains("non-fast-forward") || low.contains("rejected") || low.contains("fetch first") || low.contains("[remote rejected]") {
-        "В репозитории уже есть другие коммиты. Подключите пустой репозиторий (без README и лицензии) или пришлите эти коммиты вручную."
+        lang.tr(
+            "В репозитории уже есть другие коммиты. Подключите пустой репозиторий (без README и лицензии) или пришлите эти коммиты вручную.",
+            "The repository already has other commits. Connect an empty repository (without README and license) or push these commits manually.",
+        )
     } else if low.contains("not found") || low.contains("does not appear to be a git repository") || low.contains("repository not found") {
-        "Репозиторий не найден: проверьте адрес и имя владельца."
+        lang.tr("Репозиторий не найден: проверьте адрес и имя владельца.", "Repository not found: check the address and the owner name.")
     } else {
-        "Проверьте адрес, доступ к репозиторию и что он пустой."
+        lang.tr("Проверьте адрес, доступ к репозиторию и что он пустой.", "Check the address, access to the repository and that it is empty.")
     }
 }
 
@@ -871,6 +971,18 @@ pub fn spawn_detached(script: &Path, args: &[&str], cwd: &Path, lock: &Path, log
 /// Проверка при старте и раз в 30 минут (релизы зеркала для готовой сборки — не чаще раза в час,
 /// [`RELEASE_EVERY_SECS`]); изменения — событием во фронт. Только проверка: ставит человек.
 pub async fn check_loop(updater: Arc<Updater>) {
+    // Язык панели сменили в настройках — тексты статуса и ошибок дальше на новом.
+    let mut rx = updater.bus.subscribe();
+    let me = updater.clone();
+    tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(DeskEvent::LangChanged { lang }) => me.set_lang(lang),
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
     tokio::time::sleep(Duration::from_secs(5)).await;
     loop {
         let before = updater.inner.lock().unwrap().check.as_ref().map(|c| (c.latest.clone(), c.error.is_some()));

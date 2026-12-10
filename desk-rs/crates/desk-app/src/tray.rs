@@ -3,17 +3,18 @@
 use super::*;
 
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let open = MenuItem::with_id(app, "open", "Открыть S.L.V.S.", true, None::<&str>)?;
+    let lang = lang();
+    let open = MenuItem::with_id(app, "open", lang.tr("Открыть S.L.V.S.", "Open S.L.V.S."), true, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(
         app,
         "autostart",
-        "Запускать при входе в систему",
+        lang.tr("Запускать при входе в систему", "Start at login"),
         self_command().is_some(),
         autostart_enabled(),
         None::<&str>,
     )?;
-    let check = MenuItem::with_id(app, "check_update", "Проверить обновления", true, None::<&str>)?;
-    let exit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check_update", lang.tr("Проверить обновления", "Check for updates"), true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "quit", lang.tr("Выход", "Quit"), true, None::<&str>)?;
     let extra = crate::ext::tray_items(app)?;
     let (sep1, sep2, sep3) = (PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?);
     let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![&open, &sep1];
@@ -29,6 +30,42 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 pub(super) fn refresh_tray(app: &AppHandle) {
     if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
         let _ = tray.set_menu(Some(menu));
+    }
+}
+
+/// Язык сменили в Настройках своего сервера (`LangChanged`) — подписи трея и меню macOS заново.
+/// С чужой панелью (порт был занят другим экземпляром) подписи остаются на языке запуска.
+pub(super) fn watch_lang(app: &AppHandle, st: &AppState) {
+    let Some(desk) = st.server.lock().unwrap().as_ref().map(|s| s.desk.clone()) else { return };
+    let mut rx = desk.bus.subscribe();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match rx.recv().await {
+                // Отстали от шины — событие могло потеряться: язык сверяем с конфигом всё равно.
+                Ok(desk_server::types::DeskEvent::LangChanged { .. }) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Ok(_) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+            let now = desk.config().lang;
+            if now == lang() {
+                continue;
+            }
+            set_lang(now);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || relabel(&handle));
+        }
+    });
+}
+
+/// Подписи трея и меню macOS на текущем языке.
+fn relabel(app: &AppHandle) {
+    refresh_tray(app);
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(menu) = crate::macos_menu::mac_menu(app) {
+            let _ = app.set_menu(menu);
+        }
     }
 }
 

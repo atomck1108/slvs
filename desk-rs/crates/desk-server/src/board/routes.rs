@@ -28,7 +28,7 @@ fn bad(e: anyhow::Error) -> ApiError {
 }
 
 fn need_native(desk: &Desk, pid: &str) -> Result<(), ApiError> {
-    if super::native(&desk.config(), pid) { Ok(()) } else { Err(ApiError::new(404, "У проекта нет своей доски (board.engine: native)")) }
+    if super::native(&desk.config(), pid) { Ok(()) } else { Err(super::no_board(&desk.config())) }
 }
 
 pub async fn board(desk: &Arc<Desk>, pid: &str) -> Res {

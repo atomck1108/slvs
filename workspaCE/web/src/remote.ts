@@ -1,4 +1,5 @@
 import { api } from './api.ts';
+import { t } from './i18n/index.ts';
 
 /** Название устройства для списка на ПК: модель из user agent, если браузер её отдаёт. */
 export function deviceLabel(): string {
@@ -7,7 +8,7 @@ export function deviceLabel(): string {
   if (model && model !== 'K') return model;
   if (/Android/.test(ua)) return 'Android';
   if (/iPhone|iPad/.test(ua)) return 'iPhone';
-  return 'Браузер';
+  return t('setup.remote.browser');
 }
 
 /** Код из ссылки QR (#pair=КОД): забираем и сразу убираем из адресной строки. */
@@ -43,9 +44,9 @@ export async function currentPushSubscription(): Promise<PushSubscription | null
 }
 
 export async function enablePush(publicKey: string): Promise<void> {
-  if (!pushSupported()) throw new Error('Уведомления работают только по HTTPS (адрес Tailscale) или на самом ПК');
+  if (!pushSupported()) throw new Error(t('setup.remote.needHttps'));
   const permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw new Error('Уведомления запрещены в настройках браузера для этого сайта');
+  if (permission !== 'granted') throw new Error(t('setup.remote.denied'));
   const reg = await navigator.serviceWorker.ready;
   const subscription =
     (await reg.pushManager.getSubscription()) ??

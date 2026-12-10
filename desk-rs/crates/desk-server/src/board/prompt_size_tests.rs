@@ -110,7 +110,7 @@ async fn prompt_size_report() {
 
     // Ревьюер.
     let task = d.board.task("mega", &a.id).unwrap();
-    let review = super::quality::review_prompt(&task, "main", "diff --git a/a.txt b/a.txt\n+b\n", &[]);
+    let review = super::quality::review_prompt(&task, "main", "diff --git a/a.txt b/a.txt\n+b\n", &[], crate::i18n::Lang::Ru);
     dump("reviewer", &review);
     row("ревьюер: промпт (без диффа)", &review);
 

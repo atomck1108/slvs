@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { AskQuestion, ChatItem, PermissionAnswer } from '../../../../shared/types.ts';
 import { useAgentName } from '../../agent.ts';
 import { shortPath, useDesk } from '../../desk.ts';
+import { t } from '../../i18n/index.ts';
 import { Icon } from '../Icon.tsx';
 import { Markdown } from '../Markdown.tsx';
 import { type Answer, TimeStamp } from './basics.tsx';
@@ -17,7 +18,7 @@ function PermissionFrom({ name }: { name?: string }) {
         name="claude"
         size={12}
       />{' '}
-      Просит субагент «{name}»
+      {t('chat.perm.fromSubagent', { name })}
     </div>
   );
 }
@@ -39,7 +40,7 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
   };
 
   if (item.status !== 'pending') {
-    const label = { allowed: 'Разрешено', denied: 'Отклонено', cancelled: 'Отменено' }[item.status];
+    const label = { allowed: t('chat.perm.allowed'), denied: t('chat.perm.denied'), cancelled: t('chat.perm.cancelled') }[item.status];
     return (
       <div className={`perm-done ${item.status}`}>
         <Icon
@@ -48,7 +49,7 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
         />
         {label}: {toolLabel(item.toolName)}{' '}
         <span className="muted">{toolSummary(item.toolName, item.input, (p) => shortPath(p, status))}</span>
-        {item.subagent && <span className="muted"> · субагент «{item.subagent}»</span>}
+        {item.subagent && <span className="muted"> · {t('chat.perm.subagent', { name: item.subagent })}</span>}
         <TimeStamp ts={item.ts} />
       </div>
     );
@@ -75,15 +76,15 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
     <div className="perm">
       <div className="perm-head">
         <Icon name="shield" />
-        <strong>{isPlan ? `${agent} предлагает план` : (item.title ?? `Разрешить ${toolLabel(item.toolName)}?`)}</strong>
+        <strong>{isPlan ? t('chat.perm.proposesPlan', { agent }) : (item.title ?? t('chat.perm.allowTool', { tool: toolLabel(item.toolName) }))}</strong>
         <TimeStamp ts={item.ts} />
       </div>
       <PermissionFrom name={item.subagent} />
       {item.description && <p className="small">{item.description}</p>}
-      {item.reason && <p className="muted small">Почему спрашиваю: {item.reason}</p>}
+      {item.reason && <p className="muted small">{t('chat.perm.why', { reason: item.reason })}</p>}
       {isPlan ? (
         <Markdown
-          text={plan || '(план пуст)'}
+          text={plan || t('chat.perm.planEmpty')}
           className="plan"
         />
       ) : (
@@ -98,13 +99,13 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
           className="deny-text"
           value={denyText}
           onChange={(e) => setDenyText(e.target.value)}
-          placeholder={isPlan ? 'Что поменять в плане?' : 'Почему нет / что сделать вместо этого (необязательно)'}
+          placeholder={isPlan ? t('chat.perm.planFeedback') : t('chat.perm.denyReason')}
           rows={2}
           autoFocus
         />
       )}
       {!isPlan && !showDeny && item.rememberLabel && item.rememberLabel.length > 0 && (
-        <p className="muted small">«Разрешать всегда» запомнит для проекта: {item.rememberLabel.join(', ')}</p>
+        <p className="muted small">{t('chat.perm.rememberHint', { list: item.rememberLabel.join(', ') })}</p>
       )}
       <div className="perm-actions">
         {showDeny ? (
@@ -114,13 +115,13 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
               disabled={busy}
               onClick={() => void send({ behavior: 'deny', message: denyText })}
             >
-              {isPlan ? 'Отправить замечания' : 'Отклонить'}
+              {isPlan ? t('chat.perm.sendFeedback') : t('chat.perm.deny')}
             </button>
             <button
               className="btn ghost"
               onClick={() => setShowDeny(false)}
             >
-              Назад
+              {t('common.back')}
             </button>
           </>
         ) : isPlan ? (
@@ -130,20 +131,20 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
               disabled={busy}
               onClick={() => void send({ behavior: 'allow', mode: 'default' })}
             >
-              Одобрить план
+              {t('chat.perm.approvePlan')}
             </button>
             <button
               className="btn"
               disabled={busy}
               onClick={() => void send({ behavior: 'allow', mode: 'acceptEdits' })}
             >
-              Одобрить, правки без вопросов
+              {t('chat.perm.approveAcceptEdits')}
             </button>
             <button
               className="btn ghost"
               onClick={() => setShowDeny(true)}
             >
-              Доработать
+              {t('chat.perm.revisePlan')}
             </button>
           </>
         ) : (
@@ -153,7 +154,7 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
               disabled={busy}
               onClick={() => void send({ behavior: 'allow' })}
             >
-              Разрешить
+              {t('chat.perm.allow')}
             </button>
             {(item.rememberLabel?.length || item.canRemember) && (
               <button
@@ -162,11 +163,11 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
                 onClick={() => void send({ behavior: 'allow', remember: true })}
                 title={
                   item.rememberLabel?.length
-                    ? `Больше не спрашивать в этом проекте: ${item.rememberLabel.join(', ')}`
-                    : 'Больше не спрашивать про такие действия в этой сессии'
+                    ? t('chat.perm.alwaysProject', { list: item.rememberLabel.join(', ') })
+                    : t('chat.perm.alwaysSession')
                 }
               >
-                Разрешать всегда
+                {t('chat.perm.always')}
               </button>
             )}
             <button
@@ -174,7 +175,7 @@ export function PermissionItem({ item, answer }: { item: Extract<ChatItem, { kin
               autoFocus={item.defaultToNo}
               onClick={() => setShowDeny(true)}
             >
-              Отклонить…
+              {t('chat.perm.denyEllipsis')}
             </button>
           </>
         )}
@@ -216,7 +217,7 @@ function QuestionsCard({
     <div className="perm question">
       <div className="perm-head">
         <Icon name="claude" />
-        <strong>{agent} спрашивает</strong>
+        <strong>{t('chat.perm.asks', { agent })}</strong>
         <TimeStamp ts={ts} />
       </div>
       {questions.map((q) => (
@@ -241,7 +242,7 @@ function QuestionsCard({
           </div>
           <input
             className="q-custom"
-            placeholder="Свой вариант…"
+            placeholder={t('chat.perm.customOption')}
             value={custom[q.question] ?? ''}
             onChange={(e) => setCustom({ ...custom, [q.question]: e.target.value })}
           />
@@ -255,14 +256,16 @@ function QuestionsCard({
             void send({ behavior: 'allow', answers: Object.fromEntries(questions.map((q) => [q.question, answerOf(q)])) })
           }
         >
-          Ответить
+          {t('chat.perm.answer')}
         </button>
         <button
           className="btn ghost"
           disabled={busy}
-          onClick={() => void send({ behavior: 'deny', message: 'Пользователь не стал отвечать на вопрос.' })}
+          onClick={() =>
+            void send({ behavior: 'deny', message: 'Пользователь не стал отвечать на вопрос.' }) // i18n-ok: model prompt
+          }
         >
-          Пропустить
+          {t('chat.perm.skip')}
         </button>
       </div>
     </div>

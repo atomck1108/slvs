@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../api.ts';
 import { useDesk } from '../desk.ts';
 import { ext } from '../ext.ts';
+import { t } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 
 /**
@@ -114,25 +115,25 @@ export function RedmineStatusDialog({
           void save();
         }}
       >
-        <h2>Статус и приоритет · #{issue}</h2>
-        {draft && <p className="muted small">Подготовил {draft.by}: {draft.text}</p>}
+        <h2>{t('board.rmDialog.title', { id: issue })}</h2>
+        {draft && <p className="muted small">{t('board.rmDialog.preparedBy', { by: draft.by, text: draft.text })}</p>}
         <p className="small">
-          Сейчас: <strong>{data?.current.name ?? '…'}</strong>
+          {t('board.rmDialog.now')} <strong>{data?.current.name ?? '…'}</strong>
           {data?.priority && (
             <>
-              {' · приоритет '}
+              {` · ${t('board.rmDialog.priorityLower')} `}
               <strong>{data.priority.name}</strong>
             </>
           )}
         </p>
         <label className="field">
-          <span>Статус</span>
+          <span>{t('board.rmDialog.status')}</span>
           <select
             value={status ?? ''}
             onChange={(e) => setStatus(e.target.value ? Number(e.target.value) : null)}
             disabled={!data}
           >
-            <option value="">не менять ({data?.current.name ?? '…'})</option>
+            <option value="">{t('board.rmDialog.keep', { name: data?.current.name ?? '…' })}</option>
             {(data?.statuses ?? []).map((s) => (
               <option
                 key={s.id}
@@ -143,28 +144,28 @@ export function RedmineStatusDialog({
             ))}
           </select>
         </label>
-        {data?.source === 'all' && <p className="muted small">Redmine не сообщает разрешённые переходы: показаны все статусы, недопустимый Redmine отклонит.</p>}
+        {data?.source === 'all' && <p className="muted small">{t('board.rmDialog.allStatuses')}</p>}
         <label className="field">
-          <span>Приоритет</span>
+          <span>{t('board.rmDialog.priority')}</span>
           <select
             value={priority ?? data?.priority?.id ?? ''}
             onChange={(e) => setPriority(e.target.value ? Number(e.target.value) : null)}
             disabled={!data || !data.priorities?.length}
           >
-            {!data?.priority && <option value="">не менять</option>}
+            {!data?.priority && <option value="">{t('board.rmDialog.keepShort')}</option>}
             {(data?.priorities ?? []).map((p) => (
               <option
                 key={p.id}
                 value={p.id}
               >
                 {p.name}
-                {p.id === data?.priority?.id ? ' (сейчас)' : ''}
+                {p.id === data?.priority?.id ? ` ${t('board.rmDialog.current')}` : ''}
               </option>
             ))}
           </select>
         </label>
-        {data?.prioritiesError && <p className="muted small">Список приоритетов не прочитался: {data.prioritiesError}</p>}
-        {data && data.statuses.length === 0 && <p className="muted small">Из этого статуса переходов нет.</p>}
+        {data?.prioritiesError && <p className="muted small">{t('board.rmDialog.prioritiesFailed', { error: data.prioritiesError })}</p>}
+        {data && data.statuses.length === 0 && <p className="muted small">{t('board.rmDialog.noTransitions')}</p>}
         {ext.RedmineStatusFields && (
           <ext.RedmineStatusFields
             draft={draft}
@@ -178,14 +179,14 @@ export function RedmineStatusDialog({
             className="btn ghost"
             onClick={() => ref.current?.close()}
           >
-            Отмена
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
             className="btn primary"
             disabled={busy || !canSave}
           >
-            {busy ? 'Меняю…' : 'Сохранить'}
+            {busy ? t('board.rmDialog.changing') : t('common.save')}
           </button>
         </div>
       </form>
@@ -229,9 +230,9 @@ export function RedmineActions({ project, issue, onDone }: { project: string; is
       <button
         className="btn"
         onClick={() => setOpen(true)}
-        title="Статус задачи в Redmine"
+        title={t('board.redmine.statusTitle')}
       >
-        <Icon name="refresh" /> Статус и приоритет
+        <Icon name="refresh" /> {t('board.rmDialog.title2')}
       </button>
       {open && (
         <RedmineStatusDialog

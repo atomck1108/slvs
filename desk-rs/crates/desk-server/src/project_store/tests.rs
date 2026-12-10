@@ -406,3 +406,32 @@ fn merge_new_secrets_keeps_existing() {
     merge_new_secrets(&mut all, &json!({ "a": { "redmineApiKey": "new" }, "b": { "gitlabToken": "t" } }));
     assert_eq!(all, json!({ "a": { "redmineApiKey": "old" }, "b": { "gitlabToken": "t" } }));
 }
+
+/// Мастер первого запуска: заглушка главного проекта чистого профиля — не проект пользователя;
+/// с Redmine, переименованная или рядом с другим проектом — уже его.
+#[test]
+fn onboarding_skips_placeholder_main() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let env = fake_env(home);
+    let clean: Value = serde_json::from_str(include_str!("../../clean.config.json")).unwrap();
+    let merged = merge_layers(&[clean]);
+    let (store, secrets) = migrate(&merged, &env, &home.join("root")).unwrap();
+    let user = |store: &Value, secrets: &Value, env_redmine: bool| project_entries(store).filter(|p| !placeholder_main(p, secrets, env_redmine)).count();
+    assert_eq!(user(&store, &secrets, false), 0);
+    assert_eq!(user(&store, &secrets, true), 1, "REDMINE_URL в окружении — главный проект настроен");
+    let mut renamed = store.clone();
+    renamed["projects"][0]["name"] = json!("Мой проект");
+    assert_eq!(user(&renamed, &secrets, false), 1);
+    let mut redmine = store.clone();
+    redmine["projects"][0]["redmine"]["url"] = json!("https://redmine.example");
+    assert_eq!(user(&redmine, &secrets, false), 1);
+    assert_eq!(user(&store, &json!({ (crate::projects::MAIN_PROJECT): { "redmineApiKey": "k" } }), false), 1);
+    let mut more = store.clone();
+    more["projects"].as_array_mut().unwrap().push(json!({ "id": "app", "name": "App" }));
+    assert_eq!(user(&more, &secrets, false), 1);
+    // Список проектов: заглушка видна, пока она одна, и уходит, когда у пользователя есть свой проект.
+    assert_eq!(hidden_placeholder_in(&store, &secrets, false), None);
+    assert_eq!(hidden_placeholder_in(&more, &secrets, false).as_deref(), Some(crate::projects::MAIN_PROJECT));
+    assert_eq!(hidden_placeholder_in(&renamed, &secrets, false), None);
+}

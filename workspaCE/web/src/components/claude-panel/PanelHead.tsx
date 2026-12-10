@@ -4,20 +4,21 @@ import type { PermissionModeName, SessionState } from '../../../../shared/types.
 import { MODE_SHORT, SELECTABLE_MODES, modeLabel } from '../../format.ts';
 import { canFullscreen } from '../../fullscreen.ts';
 import { AgentPlan } from '../AgentPlan.tsx';
+import { t, tMap, useLang } from '../../i18n/index.ts';
 import { Icon } from '../Icon.tsx';
 import { AUTO_OPTION, ModelPicker, shortModel, useModels } from '../ModelPicker.tsx';
 import type { ClearKind } from './chatRoles.ts';
 import { setReadingMode } from './layout.ts';
 import { McpChip } from './McpChip.tsx';
 
-const STATUS_TEXT: Record<SessionState['status'], string> = {
-  starting: 'Запускается',
-  idle: 'Готов',
-  running: 'Работает',
-  waiting: 'Ждёт решения',
-  closed: 'Закрыта',
-  error: 'Ошибка',
-};
+const STATUS_TEXT: Record<SessionState['status'], string> = tMap({
+  starting: 'chat.head.status.starting',
+  idle: 'chat.head.status.idle',
+  running: 'chat.head.status.running',
+  waiting: 'chat.head.status.waiting',
+  closed: 'chat.head.status.closed',
+  error: 'common.error',
+});
 
 export interface PanelHeadProps {
   projectId: string;
@@ -62,6 +63,7 @@ export interface PanelHeadProps {
 }
 
 export function PanelHead(p: PanelHeadProps) {
+  useLang();
   const { state, selected, ended, sessionModel, mismatch, boardMode, narrow, verboseTools } = p;
   const status = state?.status;
   const reported = state?.reportedModel;
@@ -79,7 +81,7 @@ export function PanelHead(p: PanelHeadProps) {
       {sessionModel && (
         <span
           className={`model-chip${mismatch ? ' mcp-bad' : ''}`}
-          title={`Модель сессии: ${sessionModel}${reported ? `\nПровайдер отвечает как: ${reported}` : ''}${state?.launchModel ? `\nПроцесс CLI запущен на: ${state.launchModel}` : ''}${mismatch ? `\n⚠ ${mismatch}` : ''}`}
+          title={`${t('chat.head.sessionModel', { model: sessionModel })}${reported ? `\n${t('chat.head.reportedAs', { model: reported })}` : ''}${state?.launchModel ? `\n${t('chat.head.launchedOn', { model: state.launchModel })}` : ''}${mismatch ? `\n⚠ ${mismatch}` : ''}`}
         >
           {mismatch ? '⚠ ' : ''}
           {shortModel(sessionModel, p.models?.models)}
@@ -92,11 +94,11 @@ export function PanelHead(p: PanelHeadProps) {
           aria-pressed={p.modelLocked}
           title={
             p.modelLocked
-              ? 'Модель закреплена: сама не возвращается и не меняется (кроме сбоя провайдера). Нажмите, чтобы снять.'
-              : 'Закрепить модель: без автоматических возвратов после переключения'
+              ? t('chat.head.lockedTitle')
+              : t('chat.head.lockTitle')
           }
         >
-          {p.modelLocked ? 'закреплена' : 'закрепить'}
+          {p.modelLocked ? t('chat.head.locked') : t('chat.head.lock')}
         </button>
       )}
       {state && state.mcp.length > 0 && <McpChip servers={state.mcp} />}
@@ -104,8 +106,8 @@ export function PanelHead(p: PanelHeadProps) {
         <button
           className="icon-btn wide-only"
           onClick={p.onKnowledge}
-          title="Знания проекта: инструкции и файлы для куратора и агентов"
-          aria-label="Знания проекта"
+          title={t('chat.head.knowledgeTitle')}
+          aria-label={t('chat.dialog.knowledge')}
         >
           <Icon name="note" />
         </button>
@@ -116,10 +118,10 @@ export function PanelHead(p: PanelHeadProps) {
         aria-pressed={verboseTools}
         title={
           verboseTools
-            ? 'Подробно показывать инструменты: включено — каждый вызов отдельной строкой. Нажмите, чтобы сворачивать в краткие группы'
-            : 'Подробно показывать инструменты: выключено — вызовы свёрнуты в краткие группы. Нажмите, чтобы показывать каждый'
+            ? t('chat.head.verboseOnTitle')
+            : t('chat.head.verboseOffTitle')
         }
-        aria-label="Подробно показывать инструменты"
+        aria-label={t('chat.head.verbose')}
       >
         <Icon name="terminal" />
       </button>
@@ -127,8 +129,8 @@ export function PanelHead(p: PanelHeadProps) {
         <button
           className="icon-btn wide-only"
           onClick={p.onLog}
-          title="Журнал сессии: запуск CLI, события, повторы, stderr, время ходов"
-          aria-label="Журнал сессии"
+          title={t('chat.head.logTitle')}
+          aria-label={t('chat.head.log')}
         >
           <Icon name="history" />
         </button>
@@ -138,8 +140,8 @@ export function PanelHead(p: PanelHeadProps) {
         <details className={`bc-more claude-more${selected && !ended ? '' : ' narrow-only'}`}>
           <summary
             className="icon-btn"
-            title="Ещё действия с сессией"
-            aria-label="Ещё"
+            title={t('chat.head.moreTitle')}
+            aria-label={t('common.more')}
           >
             ⋯
           </summary>
@@ -154,7 +156,7 @@ export function PanelHead(p: PanelHeadProps) {
                 className="menu-item narrow-only"
                 onClick={p.onKnowledge}
               >
-                Знания проекта
+                {t('chat.dialog.knowledge')}
               </button>
             )}
             <button
@@ -162,14 +164,14 @@ export function PanelHead(p: PanelHeadProps) {
               onClick={() => p.onVerbose(!verboseTools)}
               aria-pressed={verboseTools}
             >
-              {verboseTools ? '✓ ' : ''}Подробно показывать инструменты
+              {verboseTools ? '✓ ' : ''}{t('chat.head.verbose')}
             </button>
             {selected && (
               <button
                 className="menu-item narrow-only"
                 onClick={p.onLog}
               >
-                Журнал сессии
+                {t('chat.head.log')}
               </button>
             )}
             {p.clearKind && selected && (
@@ -177,22 +179,22 @@ export function PanelHead(p: PanelHeadProps) {
                 className="menu-item"
                 onClick={p.onClear}
               >
-                🧹 Очистить историю…
+                🧹 {t('chat.head.clear')}
               </button>
             )}
             <a
               className="menu-item"
               href="#/p/_chats/settings"
-              title="Все чаты проекта: открыть, прочитать, удалить"
+              title={t('chat.head.allChatsTitle')}
             >
-              ☰ Все чаты (настройки)
+              ☰ {t('chat.head.allChats')}
             </a>
             {selected && !ended && (
               <button
                 className="menu-item danger"
                 onClick={p.onEnd}
               >
-                Завершить сессию…
+                {t('chat.head.end')}
               </button>
             )}
           </div>
@@ -202,7 +204,7 @@ export function PanelHead(p: PanelHeadProps) {
       <button
         className="icon-btn panel-close"
         onClick={p.onClose}
-        title="Скрыть панель"
+        title={t('chat.head.hidePanel')}
       >
         <Icon name="panel" />
       </button>
@@ -224,14 +226,14 @@ export function PanelHead(p: PanelHeadProps) {
           <button
             className="icon-btn panel-back"
             onClick={p.onClose}
-            aria-label="Назад"
-            title="Назад"
+            aria-label={t('common.back')}
+            title={t('common.back')}
           >
             <Icon name="back" />
           </button>
           <span
             className={`claude-mark agent-${p.route ?? p.family}`}
-            title={p.agentModel ? `Модель: ${p.agentModel}` : 'Модель Claude Code по умолчанию'}
+            title={p.agentModel ? t('chat.head.model', { model: p.agentModel }) : t('chat.head.defaultModel')}
           >
             {p.family === 'claude' ? <Icon name="claude" /> : <span className="agent-letter">{p.agent.slice(0, 1)}</span>}
           </span>
@@ -248,8 +250,8 @@ export function PanelHead(p: PanelHeadProps) {
                 className={`icon-btn fs-btn${p.fullscreen ? ' on' : ''}`}
                 onClick={p.onToggleFs}
                 aria-pressed={p.fullscreen}
-                aria-label={p.fullscreen ? 'Выйти из полного экрана' : 'Полный экран'}
-                title={p.fullscreen ? 'Выйти из полного экрана' : 'Полный экран: спрятать адресную строку и системную панель (свайп от края их покажет)'}
+                aria-label={p.fullscreen ? t('chat.head.exitFullscreen') : t('chat.head.fullscreen')}
+                title={p.fullscreen ? t('chat.head.exitFullscreen') : t('chat.head.fullscreenTitle')}
               >
                 <Icon name={p.fullscreen ? 'shrink' : 'expand'} />
               </button>
@@ -258,8 +260,8 @@ export function PanelHead(p: PanelHeadProps) {
               className={`icon-btn drawer-btn${p.drawerOpen ? ' on' : ''}${mismatch ? ' warn' : ''}`}
               onClick={p.onToggleDrawer}
               aria-expanded={p.drawerOpen}
-              aria-label={p.drawerOpen ? 'Скрыть настройки чата' : 'Настройки чата'}
-              title={mismatch ? `Настройки чата\n⚠ ${mismatch}` : 'Настройки чата: модель, режим, план, другие чаты'}
+              aria-label={p.drawerOpen ? t('chat.head.hideSettings') : t('chat.head.settings')}
+              title={mismatch ? `${t('chat.head.settings')}\n⚠ ${mismatch}` : t('chat.head.settingsTitle')}
             >
               <Icon name="settings" />
             </button>
@@ -296,18 +298,18 @@ export function PanelHead(p: PanelHeadProps) {
               <button
                 className="btn small ghost curator-btn"
                 onClick={p.onCurator}
-                title="Чат куратора проекта («назад» вернёт в этот чат задачи)"
-                aria-label="Куратор"
+                title={t('chat.head.curatorTitle')}
+                aria-label={t('chat.roles.curator')}
               >
-                ★<span className="curator-label"> Куратор</span>
+                ★<span className="curator-label"> {t('chat.roles.curator')}</span>
               </button>
             )}
             <select
               className="select small mode-select"
               value={p.mode}
               onChange={(e) => p.onMode(e.target.value as PermissionModeName | '')}
-              title={`Режим разрешений${state?.permissionMode ? ` (сейчас: ${modeLabel(state.permissionMode)})` : ''}`}
-              aria-label="Режим разрешений"
+              title={`${t('chat.head.mode')}${state?.permissionMode ? ` (${t('chat.head.modeNow', { mode: modeLabel(state.permissionMode) })})` : ''}`}
+              aria-label={t('chat.head.mode')}
             >
               {SELECTABLE_MODES.map((m) => (
                 <option
@@ -325,7 +327,7 @@ export function PanelHead(p: PanelHeadProps) {
               onChange={p.onModel}
               projectId={p.projectId}
               special={[AUTO_OPTION]}
-              title={selected && !ended ? 'Модель: смена действует со следующего хода' : 'Модель новой сессии'}
+              title={selected && !ended ? t('chat.head.modelNextTurn') : t('chat.head.modelNewSession')}
             />
           </div>
         </div>

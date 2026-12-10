@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { AgtxStatus } from '../../../shared/types.ts';
 import { useApi } from '../api.ts';
+import { t, tMap } from '../i18n/index.ts';
 import { useVisibleInterval } from '../useVisibleInterval.ts';
 import './TaskProgress.css';
 
@@ -37,13 +38,13 @@ export interface TaskProgressInfo {
   selfEstimate: SelfEstimate | null;
 }
 
-const STAGE_TEXT: Record<AgtxStatus, string> = {
-  backlog: 'в очереди',
-  planning: 'план',
-  running: 'работа',
-  review: 'ревью',
-  done: 'готово',
-};
+const STAGE_TEXT: Record<AgtxStatus, string> = tMap({
+  backlog: 'board.progress.stage.backlog',
+  planning: 'board.progress.stage.planning',
+  running: 'board.progress.stage.running',
+  review: 'board.progress.stage.review',
+  done: 'board.progress.stage.done',
+});
 
 /** Начало шкалы фазы — когда сервер ещё ничего не посчитал. */
 const STAGE_START: Record<AgtxStatus, number> = { backlog: 0, planning: 3, running: 25, review: 90, done: 100 };
@@ -59,9 +60,9 @@ export function useBoardProgress(projectId: string, tick: number): Record<string
 }
 
 function ago(secs: number): string {
-  if (secs < 60) return 'только что';
-  if (secs < 3600) return `${Math.round(secs / 60)} мин назад`;
-  return `${Math.round(secs / 3600)} ч назад`;
+  if (secs < 60) return t('common.justNow');
+  if (secs < 3600) return t('board.approvals.minAgo', { n: Math.round(secs / 60) });
+  return t('board.approvals.hourAgo', { n: Math.round(secs / 3600) });
 }
 
 function Bar({ value, kind, title }: { value: number; kind: string; title?: string }) {
@@ -96,14 +97,14 @@ export function TaskProgress({ status, progress }: { status: AgtxStatus; progres
   return (
     <div className="tp">
       <div className="tp-row">
-        <span className="tp-label">{approximate ? 'примерно' : p?.source === 'git' ? 'по вехам' : 'по шагам'}</span>
+        <span className="tp-label">{approximate ? t('board.progress.approx') : p?.source === 'git' ? t('board.progress.bySteps2') : t('board.progress.bySteps')}</span>
         <Bar
           value={percent}
           kind={approximate ? `approx stage-${status}` : `stage-${status}`}
           title={
             approximate
-              ? 'Списка шагов у агента нет — шкала по этапу доски'
-              : `Источник: ${p?.source === 'plan' ? 'план' : p?.source === 'git' ? 'вехи: план, ветка, коммиты, PR, слияние' : 'список задач агента'}`
+              ? t('board.progress.noSteps')
+              : t('board.progress.source', { source: p?.source === 'plan' ? t('board.progress.src.plan') : p?.source === 'git' ? t('board.progress.src.git') : t('board.progress.src.todos') })
           }
         />
         <span className="tp-pct">
@@ -116,7 +117,7 @@ export function TaskProgress({ status, progress }: { status: AgtxStatus; progres
           className={`tp-row${est.stale ? ' stale' : ''}`}
           title={est.note ?? ''}
         >
-          <span className="tp-label">оценка агента</span>
+          <span className="tp-label">{t('board.progress.agentEstimate')}</span>
           <Bar
             value={est.percent}
             kind="self"
@@ -125,7 +126,7 @@ export function TaskProgress({ status, progress }: { status: AgtxStatus; progres
             {est.lowered && (
               <span
                 className="tp-down"
-                title={`Агент понизил оценку с ${est.previous}%`}
+                title={t('board.progress.lowered', { n: est.previous ?? '?' })}
               >
                 ↓
               </span>
@@ -139,7 +140,7 @@ export function TaskProgress({ status, progress }: { status: AgtxStatus; progres
           {est.note && <span className="tp-note-text">{est.note}</span>}
           <span className={`tp-ago${est.stale ? ' stale' : ''}`}>
             {ago(est.ageSecs)}
-            {est.stale ? ' · устарела' : ''}
+            {est.stale ? ` · ${t('board.progress.stale')}` : ''}
           </span>
         </div>
       )}
@@ -152,7 +153,7 @@ export function TaskProgress({ status, progress }: { status: AgtxStatus; progres
             title={p.activityLabel}
           >
             {/* Причину «ждёт тебя» карточка уже показывает строкой ниже. */}
-            {p.activity === 'blocked' ? 'ждёт тебя' : p.activityLabel}
+            {p.activity === 'blocked' ? t('board.phase.blocked') : p.activityLabel}
           </span>
         )}
         {items.length > 0 && (
@@ -162,7 +163,7 @@ export function TaskProgress({ status, progress }: { status: AgtxStatus; progres
             aria-expanded={open}
             onClick={() => setOpen((o) => !o)}
           >
-            {open ? 'скрыть шаги' : `шаги (${items.length})`}
+            {open ? t('board.progress.hideSteps') : t('board.progress.steps', { n: items.length })}
           </button>
         )}
       </div>

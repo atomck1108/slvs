@@ -378,7 +378,7 @@ pub fn per_skill(sessions: &[(Sess, Option<Task>)], since: &str, names: &[String
 /// `GET /api/p/:pid/board/skills/usage?days=7`.
 async fn usage_route(State(desk): State<AppState>, AxPath(pid): AxPath<String>, Query(q): Query<HashMap<String, String>>) -> Result<HttpResponse, ApiError> {
     if !super::native(&desk.config(), &pid) {
-        return Err(ApiError::new(404, "У проекта нет своей доски"));
+        return Err(super::no_board(&desk.config()));
     }
     let days: i64 = q.get("days").and_then(|d| d.parse().ok()).unwrap_or(7);
     let sessions = project_sessions(&desk, &pid);

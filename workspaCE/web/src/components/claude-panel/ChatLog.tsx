@@ -4,6 +4,7 @@ import { ChatItemView, DaySeparator, SubagentCard, ToolGroup, TypingDots, type Q
 import { withDaySeparators } from '../../chatTime.ts';
 import { groupChat } from '../../toolBrief.ts';
 import { windowWithSubagents } from '../../subagents.ts';
+import { t, useLang } from '../../i18n/index.ts';
 import { Icon } from '../Icon.tsx';
 import { useAgentName } from '../../agent.ts';
 import { type TurnSpend } from '../../turnSpend.ts';
@@ -67,6 +68,7 @@ export const ChatLog = memo(function ChatLog({
   running: boolean;
   spend: Map<string, TurnSpend>;
 }) {
+  useLang();
   const agent = useAgentName();
   const box = useRef<HTMLDivElement>(null);
   // «Приклеена к низу»: решает только прокрутка самого человека (см. onScroll и обработчики жестов).
@@ -314,13 +316,13 @@ export const ChatLog = memo(function ChatLog({
         if (top < 300 && (hidden || older > 0) && anchor.current === null) showMore();
       }}
     >
-      {items.length === 0 && <div className="empty-small">Напишите сообщение — Claude подключится к этой сессии.</div>}
+      {items.length === 0 && <div className="empty-small">{t('chat.log.empty', { agent })}</div>}
       {hidden + older > 0 && (
         <button
           className="btn ghost small chat-more"
           onClick={showMore}
         >
-          Показать раньше · ещё {hidden + older}
+          {t('chat.log.showEarlier', { n: hidden + older })}
         </button>
       )}
       {units.map((unit) => {
@@ -364,7 +366,7 @@ export const ChatLog = memo(function ChatLog({
       })}
       {running && !items.some((i) => i.kind === 'assistant' && i.streaming) && (
         <div className="working">
-          <TypingDots /> {agent} работает…
+          <TypingDots /> {t('chat.log.working', { agent })}
         </div>
       )}
     </div>
@@ -373,7 +375,7 @@ export const ChatLog = memo(function ChatLog({
           className="btn small chat-new"
           onClick={toBottom}
         >
-          <Icon name="chevronDown" /> Новые сообщения
+          <Icon name="chevronDown" /> {t('chat.log.newMessages')}
         </button>
       )}
     </div>

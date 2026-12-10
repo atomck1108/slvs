@@ -28,6 +28,7 @@ import type { UserAction } from './ChatItems.tsx';
 import { EmptyState } from './claude-panel/EmptyState.tsx';
 import { Composer, type ComposerDraft } from './claude-panel/Composer.tsx';
 import { draftId } from '../chatDrafts.ts';
+import { t, useLang } from '../i18n/index.ts';
 
 export interface ClaudeRequest {
   projectId: string;
@@ -97,6 +98,7 @@ function ClaudePanelView({
   onClose,
   visible = true,
 }: Props) {
+  useLang();
   const { notify } = useDesk();
   const sessions = useApi<SessionsForContext>(
     `/api/claude/sessions?project=${projectId}&task=${encodeURIComponent(taskKey ?? 'none')}`,
@@ -163,9 +165,9 @@ function ClaudePanelView({
   // обрезает разговор и перезапускает сессию, посреди ответа модели это оборвало бы ход.
   const lastOwn = mine ? lastOwnMessage(view.items) : undefined;
   const editBlock = !selected || ended
-    ? 'Чат закрыт — сообщение уже не изменить'
+    ? t('chat.panel.editClosed')
     : status !== 'idle' || cmd.inFlight
-      ? 'Модель отвечает — изменить или удалить сообщение можно, когда она закончит (или после «Стоп»)'
+      ? t('chat.panel.editBusy')
       : null;
   const editState = useRef({ lastOwn, editBlock });
   editState.current = { lastOwn, editBlock };
@@ -189,7 +191,7 @@ function ClaudePanelView({
         return;
       }
       if (action === 'edit') editLast();
-      else if (confirm('Удалить последнее сообщение и ответ на него? Модель его больше не увидит.')) void rewind(m.text);
+      else if (confirm(t('chat.panel.deleteLastConfirm'))) void rewind(m.text);
     },
     [notify, editLast, rewind],
   );
@@ -496,7 +498,7 @@ function ClaudePanelView({
         onError={cmd.notifyError}
         imageWarning={
           view.state?.imagesRejectedBy && view.state.imagesRejectedBy === view.state.model
-            ? `Модель ${view.state.model} уже отказалась от картинок через CLIProxy.`
+            ? t('chat.panel.imagesRejected', { model: view.state.model })
             : null
         }
         cost={view.state?.costUsd ?? 0}

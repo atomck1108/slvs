@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgtxTask, BoardModels, ModelsInfo, TaskPriority } from '../../../../shared/types.ts';
 import { api, errorText } from '../../api.ts';
+import { t as tr } from '../../i18n/index.ts';
 import { AttachButton, AttachList, DropHint, messageFiles, useAttachments } from '../Attachments.tsx';
 import { RedmineRepoField } from '../RedmineBoard.tsx';
 import { Icon } from '../Icon.tsx';
@@ -83,14 +84,14 @@ export function NewTaskDialog({
       {...attach.dropProps}
     >
       {attach.dragging && <DropHint />}
-      <h2>Новая задача на доску</h2>
+      <h2>{tr('board.dialog.newTitle')}</h2>
       <RedmineRepoField
         projectId={projectId}
         value={repo}
         onChange={setRepo}
       />
       <label className="field">
-        <span>Заголовок</span>
+        <span>{tr('board.dialog.heading')}</span>
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -98,7 +99,7 @@ export function NewTaskDialog({
         />
       </label>
       <label className="field">
-        <span>Важность (очередь запускает сначала срочные)</span>
+        <span>{tr('board.dialog.priority')}</span>
         <select
           value={priority}
           onChange={(e) => setPriority(e.target.value as TaskPriority)}
@@ -114,7 +115,7 @@ export function NewTaskDialog({
         </select>
       </label>
       <label className="field">
-        <span>Описание: что сделать</span>
+        <span>{tr('board.dialog.description')}</span>
         <textarea
           value={description}
           rows={6}
@@ -123,11 +124,11 @@ export function NewTaskDialog({
         />
       </label>
       <label className="field">
-        <span>Готово, когда… (критерии: по ним план, ревью и проверка перед слиянием)</span>
+        <span>{tr('board.dialog.acceptance')}</span>
         <textarea
           value={acceptance}
           rows={3}
-          placeholder="кнопка сохраняет черновик; тесты зелёные"
+          placeholder={tr('board.dialog.acceptancePlaceholder')}
           onChange={(e) => setAcceptance(e.target.value)}
         />
       </label>
@@ -137,7 +138,7 @@ export function NewTaskDialog({
         onChange={setBudget}
       />
       <div className="field">
-        <span>Файлы: пути попадут в описание, агент прочитает их сам</span>
+        <span>{tr('board.dialog.files')}</span>
         <AttachList
           files={attach.files}
           onRemove={attach.remove}
@@ -150,27 +151,27 @@ export function NewTaskDialog({
         </div>
       </div>
       <div className="field">
-        <span>Модель агента</span>
+        <span>{tr('board.dialog.agentModel')}</span>
         <div>
           <ModelPicker
             info={info}
             value={model}
             onChange={setModel}
             projectId={projectId}
-            title="Модель агента задачи"
-            defaultLabel="Как в настройках доски"
-            defaultSub={routerOn ? 'по умолчанию — Авто: Grok прочитает задачу сразу после создания' : 'модель агентов доски'}
+            title={tr('board.dialog.taskAgentModel')}
+            defaultLabel={tr('board.dialog.asBoardSettings')}
+            defaultSub={routerOn ? tr('board.dialog.defaultAuto') : tr('board.dialog.boardAgentsModel')}
             special={routerOn ? [AUTO_OPTION, DEFAULT_OPTION] : [DEFAULT_OPTION]}
           />
         </div>
       </div>
       <label className="field">
-        <span>Уровень рассуждения (у моделей без него не применяется)</span>
+        <span>{tr('board.dialog.effort')}</span>
         <select
           value={effort}
           onChange={(e) => setEffort(e.target.value)}
         >
-          <option value="">Как у доски</option>
+          <option value="">{tr('board.dialog.asBoard')}</option>
           {EFFORTS.map((l) => (
             <option
               key={l}
@@ -183,7 +184,7 @@ export function NewTaskDialog({
       </label>
       {open.length > 0 && (
         <fieldset className="field">
-          <span>Зависит от</span>
+          <span>{tr('board.dialog.dependsOn')}</span>
           <div className="dep-list">
             {open.map((t) => (
               <label
@@ -207,14 +208,14 @@ export function NewTaskDialog({
           className="btn"
           onClick={() => dialog.current?.close()}
         >
-          Отмена
+          {tr('common.cancel')}
         </button>
         <button
           className="btn primary"
           disabled={!title.trim() || saving}
           onClick={() => void save()}
         >
-          Добавить в Backlog
+          {tr('board.dialog.addToBacklog')}
         </button>
       </div>
     </dialog>
@@ -262,47 +263,45 @@ export function BoardSettingsDialog({
       className="dialog board-settings"
       onClose={onClose}
     >
-      <h2>Настройки доски</h2>
+      <h2>{tr('board.dialog.settingsTitle')}</h2>
       <div className="field">
-        <span>Модель агентов по умолчанию</span>
+        <span>{tr('board.dialog.defaultModel')}</span>
         <div>
           <ModelPicker
             info={info}
             value={def}
             onChange={setDef}
             projectId={projectId}
-            title="Модель агентов доски"
-            defaultLabel={models.routerOn ? 'Авто (выбирает Grok)' : 'Claude Code по умолчанию'}
-            defaultSub={models.routerOn ? 'по умолчанию: Grok читает каждую задачу и назначает модель' : 'без --model'}
+            title={tr('board.dialog.boardAgentsModelTitle')}
+            defaultLabel={models.routerOn ? tr('board.dialog.autoGrok') : tr('board.model.default')}
+            defaultSub={models.routerOn ? tr('board.dialog.grokReadsEach') : tr('board.dialog.noModelFlag')}
             special={models.routerOn ? [DEFAULT_OPTION] : []}
           />
         </div>
         <p className="muted small">
-          Действует на задачи без своей модели, с их следующего запуска. Своя модель задачи выбирается при создании и в
-          диалоге запуска. Отдельной модели на фазу (Planning, Running, Review) нет: агент задачи — одна сессия на все фазы.
+          {tr('board.dialog.defaultModelNote')}
         </p>
       </div>
       <div className="field">
-        <span>Пока Claude остановлен на 95 %</span>
+        <span>{tr('board.dialog.whileStopped')}</span>
         <div>
           <ModelPicker
             info={info}
             value={fallback}
             onChange={setFallback}
             projectId={projectId}
-            title="Модель агентов на время остановки Claude"
-            defaultLabel={globalFallback ? `Общая: ${modelName(globalFallback, info)}` : 'Ждать сброса'}
+            title={tr('board.dialog.fallbackTitle')}
+            defaultLabel={globalFallback ? tr('board.dialog.common', { model: modelName(globalFallback, info) }) : tr('board.dialog.waitReset')}
             defaultSub={
               globalFallback
-                ? 'limits.claude.agtxFallbackModel в конфиге'
-                : 'запасной нет: агенты Claude встанут до сброса окна'
+                ? tr('board.dialog.fallbackInConfig')
+                : tr('board.dialog.noFallback')
             }
           />
         </div>
         <p className="muted small">
-          Новые и продолженные агенты, которым досталась модель Claude, запускаются на этой модели. Агент, который уже
-          работает, остаётся на своей модели.
-          {models.claudeStopped && ' Сейчас Claude остановлен.'}
+          {tr('board.dialog.fallbackNote')}
+          {models.claudeStopped && ` ${tr('board.dialog.claudeStoppedNow')}`}
         </p>
       </div>
       {error && <div className="banner error">{error}</div>}
@@ -311,14 +310,14 @@ export function BoardSettingsDialog({
           className="btn"
           onClick={() => dialog.current?.close()}
         >
-          Отмена
+          {tr('common.cancel')}
         </button>
         <button
           className="btn primary"
           disabled={saving}
           onClick={() => void save()}
         >
-          Сохранить
+          {tr('common.save')}
         </button>
       </div>
     </dialog>
@@ -357,16 +356,16 @@ export function StartDialog({
     >
       <h2>{label}: {task.title}</h2>
       <div className="field">
-        <span>Модель агента</span>
+        <span>{tr('board.dialog.agentModel')}</span>
         <div>
           <ModelPicker
             info={info}
             value={model}
             onChange={setModel}
             projectId={projectId}
-            title="Модель агента задачи"
-            defaultLabel={`Как у доски: ${modelName(task.modelOverride ? null : task.modelChoice, info)}`}
-            defaultSub="модель агентов из настроек доски"
+            title={tr('board.dialog.taskAgentModel')}
+            defaultLabel={tr('board.dialog.asBoardModel', { model: modelName(task.modelOverride ? null : task.modelChoice, info) })}
+            defaultSub={tr('board.dialog.boardSettingsModel')}
             special={routerOn ? [AUTO_OPTION, DEFAULT_OPTION] : [DEFAULT_OPTION]}
           />
         </div>
@@ -381,12 +380,12 @@ export function StartDialog({
       )}
       {auto && (
         <p className="muted small">
-          Если с решения задача изменилась или Claude остановили на 95 %, Grok решит заново перед запуском.
+          {tr('board.dialog.regrok')}
         </p>
       )}
       {!auto && model && (
         <p className="muted small">
-          Запустится на <ModelTag
+          {tr('board.dialog.willRunOn')} <ModelTag
             id={model}
             info={info}
           />
@@ -397,13 +396,13 @@ export function StartDialog({
           className="btn"
           onClick={() => dialog.current?.close()}
         >
-          Отмена
+          {tr('common.cancel')}
         </button>
         <button
           className="btn primary"
           onClick={() => onStart(model)}
         >
-          <Icon name="send" /> Запустить
+          <Icon name="send" /> {tr('board.dialog.start')}
         </button>
       </div>
     </dialog>

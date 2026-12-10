@@ -7,56 +7,57 @@ use super::*;
 #[cfg(target_os = "macos")]
 pub(super) fn mac_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::Submenu;
+    let lang = lang();
     let app_menu = Submenu::with_items(
         app,
         "S.L.V.S.",
         true,
         &[
-            &PredefinedMenuItem::about(app, Some("О S.L.V.S."), None)?,
+            &PredefinedMenuItem::about(app, Some(lang.tr("О S.L.V.S.", "About S.L.V.S.")), None)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "mac_check_update", "Проверить обновления", true, None::<&str>)?,
+            &MenuItem::with_id(app, "mac_check_update", lang.tr("Проверить обновления", "Check for Updates…"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, Some("Скрыть S.L.V.S."))?,
-            &PredefinedMenuItem::hide_others(app, Some("Скрыть остальные"))?,
-            &PredefinedMenuItem::show_all(app, Some("Показать все"))?,
+            &PredefinedMenuItem::hide(app, Some(lang.tr("Скрыть S.L.V.S.", "Hide S.L.V.S.")))?,
+            &PredefinedMenuItem::hide_others(app, Some(lang.tr("Скрыть остальные", "Hide Others")))?,
+            &PredefinedMenuItem::show_all(app, Some(lang.tr("Показать все", "Show All")))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "mac_quit", "Завершить S.L.V.S.", true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, "mac_quit", lang.tr("Завершить S.L.V.S.", "Quit S.L.V.S."), true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let edit = Submenu::with_items(
         app,
-        "Правка",
+        lang.tr("Правка", "Edit"),
         true,
         &[
-            &PredefinedMenuItem::undo(app, Some("Отменить"))?,
-            &PredefinedMenuItem::redo(app, Some("Повторить"))?,
+            &PredefinedMenuItem::undo(app, Some(lang.tr("Отменить", "Undo")))?,
+            &PredefinedMenuItem::redo(app, Some(lang.tr("Повторить", "Redo")))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, Some("Вырезать"))?,
-            &PredefinedMenuItem::copy(app, Some("Копировать"))?,
-            &PredefinedMenuItem::paste(app, Some("Вставить"))?,
-            &PredefinedMenuItem::select_all(app, Some("Выбрать всё"))?,
+            &PredefinedMenuItem::cut(app, Some(lang.tr("Вырезать", "Cut")))?,
+            &PredefinedMenuItem::copy(app, Some(lang.tr("Копировать", "Copy")))?,
+            &PredefinedMenuItem::paste(app, Some(lang.tr("Вставить", "Paste")))?,
+            &PredefinedMenuItem::select_all(app, Some(lang.tr("Выбрать всё", "Select All")))?,
         ],
     )?;
     let view = Submenu::with_items(
         app,
-        "Вид",
+        lang.tr("Вид", "View"),
         true,
         &[
-            &MenuItem::with_id(app, "mac_reload", "Перезагрузить", true, Some("CmdOrCtrl+R"))?,
-            &MenuItem::with_id(app, "mac_devtools", "Инспектор", true, Some("Alt+CmdOrCtrl+I"))?,
+            &MenuItem::with_id(app, "mac_reload", lang.tr("Перезагрузить", "Reload"), true, Some("CmdOrCtrl+R"))?,
+            &MenuItem::with_id(app, "mac_devtools", lang.tr("Инспектор", "Inspector"), true, Some("Alt+CmdOrCtrl+I"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::fullscreen(app, Some("Полный экран"))?,
+            &PredefinedMenuItem::fullscreen(app, Some(lang.tr("Полный экран", "Enter Full Screen")))?,
         ],
     )?;
     let window = Submenu::with_items(
         app,
-        "Окно",
+        lang.tr("Окно", "Window"),
         true,
         &[
-            &PredefinedMenuItem::minimize(app, Some("Свернуть"))?,
-            &PredefinedMenuItem::maximize(app, Some("Развернуть"))?,
+            &PredefinedMenuItem::minimize(app, Some(lang.tr("Свернуть", "Minimize")))?,
+            &PredefinedMenuItem::maximize(app, Some(lang.tr("Развернуть", "Zoom")))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::close_window(app, Some("Закрыть окно"))?,
+            &PredefinedMenuItem::close_window(app, Some(lang.tr("Закрыть окно", "Close Window")))?,
         ],
     )?;
     Menu::with_items(app, &[&app_menu, &edit, &view, &window])

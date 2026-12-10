@@ -2,6 +2,8 @@ import type { StoredSession } from '../../../../shared/types.ts';
 import { relativeTime } from '../../format.ts';
 import { Icon } from '../Icon.tsx';
 import { useAgentName } from '../../agent.ts';
+import { EMPTY } from '../../onboardingText.ts';
+import { t, useLang } from '../../i18n/index.ts';
 
 export function EmptyState({
   taskLabel,
@@ -21,23 +23,33 @@ export function EmptyState({
   onDelete: (s: StoredSession) => void;
   onManage: () => void;
 }) {
+  useLang();
   const agent = useAgentName();
   return (
     <div className="claude-empty">
-      <h3>{curator ? 'Куратор проекта' : taskLabel ? `${agent} по задаче ${taskLabel}` : `Общий чат с ${agent}`}</h3>
+      <h3>{curator ? t('chat.empty.curator') : taskLabel ? t('chat.empty.task', { agent, task: taskLabel }) : t('chat.empty.general', { agent })}</h3>
       {curator && (
         <p className="small">
-          Один чат на проект. Напишите внизу, что сделать: куратор сделает мелкое сам, а крупное разложит по задачам доски и
-          будет пересказывать итоги. Файлы прикладываются скрепкой.
+          {t('chat.empty.curatorHint')}
         </p>
       )}
+      {curator && (
+        <div className="claude-examples small">
+          <div className="label">{EMPTY.curatorExamplesTitle}</div>
+          <ul>
+            {EMPTY.curatorExamples.map((ex) => (
+              <li key={ex}>{ex}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="muted small">
-        {agent === 'Claude' ? '' : `Модель ${agent} работает внутри Claude Code. `}Это тот же Claude Code{cwd ? `: рабочая папка ${cwd}` : ''}, та же память, CLAUDE.md, навыки харнеса и MCP.
-        Действия с файлами и командами спрашивают разрешения здесь, в панели.
+        {agent === 'Claude' ? '' : `${t('chat.empty.insideClaude', { agent })} `}
+        {cwd ? t('chat.empty.sameWithCwd', { cwd }) : t('chat.empty.same')} {t('chat.empty.permissions')}
       </p>
       {stored.length > 0 && (
         <div className="resume-list">
-          <div className="label">Продолжить разговор</div>
+          <div className="label">{t('chat.bars.continueChat')}</div>
           {stored.slice(0, 5).map((s) => (
             <div
               key={s.sdkSessionId}
@@ -54,8 +66,8 @@ export function EmptyState({
               <button
                 className="icon-btn resume-trash"
                 onClick={() => onDelete(s)}
-                title="Удалить этот чат"
-                aria-label="Удалить чат"
+                title={t('chat.empty.deleteTitle')}
+                aria-label={t('chat.empty.deleteLabel')}
               >
                 <Icon name="trash" />
               </button>
@@ -65,7 +77,7 @@ export function EmptyState({
             className="btn ghost small resume-all"
             onClick={onManage}
           >
-            Все чаты{stored.length > 5 ? ` · ${stored.length}` : ''}…
+            {t('chat.empty.allChats')}{stored.length > 5 ? ` · ${stored.length}` : ''}…
           </button>
         </div>
       )}

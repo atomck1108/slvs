@@ -4,9 +4,10 @@ import { useApi, useDeskEvents } from '../api.ts';
 import { busyTitle } from '../busyText.ts';
 import { useVisibleInterval } from '../useVisibleInterval.ts';
 import { Icon } from './Icon.tsx';
+import { t } from '../i18n/index.ts';
 
 /** Закрытие выпадашки по клику мимо, Escape и смене страницы. */
-function usePopover() {
+export function usePopover() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -63,7 +64,7 @@ export function BusyCounter() {
         <div
           className="tb-pop-menu busy-menu"
           role="dialog"
-          aria-label="Запросы в обработке"
+          aria-label={t('setup.status.busy')}
         >
           {title.split('\n').map((line, i) => (
             <div
@@ -101,9 +102,9 @@ export function PageSwitch({ pages, other }: { pages: PageLink[]; other?: string
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title="Страница проекта"
+        title={t('setup.status.pageTitle')}
       >
-        <span className="proj-name">{current?.label ?? other ?? 'Разделы'}</span>
+        <span className="proj-name">{current?.label ?? other ?? t('setup.status.sections')}</span>
         <Icon
           name="chevronDown"
           size={14}
@@ -113,7 +114,7 @@ export function PageSwitch({ pages, other }: { pages: PageLink[]; other?: string
         <ul
           className="proj-menu page-menu"
           role="listbox"
-          aria-label="Страницы проекта"
+          aria-label={t('setup.status.pages')}
         >
           {pages.map((p) => (
             <li
@@ -155,20 +156,20 @@ export function ConnectionsMenu({ state, title, children }: { state: 'ok' | 'bad
       <button
         type="button"
         className={`source source-btn conn-btn ${state}${open ? ' open' : ''}`}
-        title={`Подключения · ${title}`}
+        title={t('setup.status.connectionsWith', { title })}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <span className="source-dot" />
-        <span>Подключения</span>
+        <span>{t('setup.status.connections')}</span>
         <Icon name="chevronDown" />
       </button>
       {open && (
         <div
           className="tb-pop-menu conn-menu"
           role="dialog"
-          aria-label="Подключения"
+          aria-label={t('setup.status.connections')}
         >
           {children}
         </div>

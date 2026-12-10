@@ -1,30 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Approval, ApprovalBy, ApprovalDecideReply, ApprovalState } from '../../../shared/types.ts';
 import { api, errorText, useDeskEvents } from '../api.ts';
+import { t, tMap } from '../i18n/index.ts';
 import { DigestQuestions } from './DecisionsDigest.tsx';
 import { RedmineDraftDialog } from './RedmineDialogs.tsx';
 import { Icon } from './Icon.tsx';
 
-const BY_LABEL: Record<ApprovalBy, string> = { pc: 'на ПК', phone: 'на телефоне', ui: 'в панели', chat: 'в чате' };
-const STATE_LABEL: Record<ApprovalState, string> = {
-  pending: 'ждёт',
-  allowed: 'разрешено',
-  denied: 'отклонено',
-  answered: 'отвечено',
-  expired: 'больше не ждёт',
-};
+const BY_LABEL: Record<ApprovalBy, string> = tMap({ pc: 'board.approvals.by.pc', phone: 'board.approvals.by.phone', ui: 'board.approvals.by.ui', chat: 'board.approvals.by.chat' });
+const STATE_LABEL: Record<ApprovalState, string> = tMap({
+  pending: 'board.approvals.state.pending',
+  allowed: 'board.approvals.state.allowed',
+  denied: 'board.approvals.state.denied',
+  answered: 'board.approvals.state.answered',
+  expired: 'board.approvals.state.expired',
+});
 
 /** «уже решено (на телефоне): разрешено» — для опоздавшего нажатия. */
 export function alreadyText(state: ApprovalState, by: ApprovalBy | null): string {
-  if (state === 'expired') return 'уже не ждёт (сессия закрыта или запрос отозван)';
-  return `уже решено${by ? ` (${BY_LABEL[by]})` : ''}: ${STATE_LABEL[state]}`;
+  if (state === 'expired') return t('board.approvals.alreadyExpired');
+  return t(by ? 'board.approvals.alreadyBy' : 'board.approvals.already', { by: by ? BY_LABEL[by] : '', state: STATE_LABEL[state] });
 }
 
 function ago(iso: string): string {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  if (s < 60) return 'только что';
-  if (s < 3600) return `${Math.floor(s / 60)} мин назад`;
-  return `${Math.floor(s / 3600)} ч назад`;
+  if (s < 60) return t('common.justNow');
+  if (s < 3600) return t('board.approvals.minAgo', { n: Math.floor(s / 60) });
+  return t('board.approvals.hourAgo', { n: Math.floor(s / 3600) });
 }
 
 interface Row {
@@ -163,24 +164,24 @@ export function ApprovalsButton() {
       <button
         className={`approvals-chip${pending > 0 ? ' on' : ''}`}
         onClick={() => setOpen(!open)}
-        title="Запросы разрешения из всех проектов и сессий"
+        title={t('board.approvals.chipTitle')}
         aria-expanded={open}
       >
         <Icon name="bell" />
-        <span className="hide-sm">Ждут решения</span>
+        <span className="hide-sm">{t('board.approvals.title')}</span>
         <span className="approvals-count">{pending}</span>
       </button>
       {open && (
         <div
           className="approvals-panel"
           role="dialog"
-          aria-label="Ждут решения"
+          aria-label={t('board.approvals.title')}
         >
           <div className="approvals-head">
-            <strong>Ждут решения</strong>
-            <span className="muted">{pending ? `${pending} · проектов: ${new Set(rows.map((r) => r.approval.projectId)).size}` : 'ничего не ждёт'}</span>
+            <strong>{t('board.approvals.title')}</strong>
+            <span className="muted">{pending ? `${pending} · ${t('board.approvals.projects', { n: new Set(rows.map((r) => r.approval.projectId)).size })}` : t('board.approvals.nothing')}</span>
           </div>
-          {rows.length === 0 && <div className="approvals-empty muted">Агенты ничего не ждут.</div>}
+          {rows.length === 0 && <div className="approvals-empty muted">{t('board.approvals.empty')}</div>}
           <ul className="approvals-list">
             {rows.map(({ approval: a, busy, note, error: rowError }) => (
               <li
@@ -190,7 +191,7 @@ export function ApprovalsButton() {
                 <div className="approval-top">
                   <span className="approval-project">{a.projectName}</span>
                   {a.agent && <span className="approval-agent muted">{a.agent}</span>}
-                  <span className="approval-tool">{a.kind === 'question' ? 'вопрос' : a.kind === 'plan' ? 'план' : a.kind === 'rule' ? 'правило' : a.kind === 'digest' ? 'решения' : a.kind === 'budget' ? 'бюджет' : a.kind === 'report' ? 'отчёт' : a.kind === 'redmine' ? 'Redmine' : a.toolName}</span>
+                  <span className="approval-tool">{a.kind === 'question' ? t('board.approvals.kind.question') : a.kind === 'plan' ? t('board.approvals.kind.plan') : a.kind === 'rule' ? t('board.approvals.kind.rule') : a.kind === 'digest' ? t('board.approvals.kind.digest') : a.kind === 'budget' ? t('board.approvals.kind.budget') : a.kind === 'report' ? t('board.approvals.kind.report') : a.kind === 'redmine' ? 'Redmine' : a.toolName}</span>
                   <span className="muted approval-time">{ago(a.createdAt)}</span>
                 </div>
                 {a.kind === 'digest' ? <strong className="approval-summary">{a.toolName}</strong> : <code className="approval-summary">{a.summary}</code>}
@@ -199,7 +200,7 @@ export function ApprovalsButton() {
                   href={a.url}
                   onClick={() => setOpen(false)}
                 >
-                  {a.kind === 'rule' ? `Разрешать всегда: ${a.summary}? · ${a.sessionTitle}` : a.kind === 'digest' ? 'к доске проекта' : a.kind === 'report' ? 'Открыть отчёт' : a.sessionTitle || 'сессия'} →
+                  {a.kind === 'rule' ? t('board.approvals.ruleLink', { summary: a.summary, title: a.sessionTitle }) : a.kind === 'digest' ? t('board.approvals.toBoard') : a.kind === 'report' ? t('board.approvals.openReport') : a.sessionTitle || t('board.approvals.session')} →
                 </a>
                 <div className="approval-actions">
                   {note !== null ? (
@@ -211,14 +212,14 @@ export function ApprovalsButton() {
                         disabled={busy}
                         onClick={() => void decide(a.id, 'allow')}
                       >
-                        Продолжить ({a.summary.match(/\+\$[\d.]+/)?.[0] ?? '+'})
+                        {t('board.approvals.continue', { amount: a.summary.match(/\+\$[\d.]+/)?.[0] ?? '+' })}
                       </button>
                       <button
                         className="btn ghost small"
                         disabled={busy}
                         onClick={() => void decide(a.id, 'deny')}
                       >
-                        Остановить
+                        {t('board.approvals.stop')}
                       </button>
                     </>
                   ) : a.kind === 'redmine' ? (
@@ -228,21 +229,21 @@ export function ApprovalsButton() {
                         disabled={busy}
                         onClick={() => void decide(a.id, 'allow')}
                       >
-                        Подтвердить
+                        {t('board.approvals.confirm')}
                       </button>
                       <button
                         className="btn small"
                         disabled={busy}
                         onClick={() => setDraft(a.id)}
                       >
-                        Изменить
+                        {t('common.edit')}
                       </button>
                       <button
                         className="btn ghost small"
                         disabled={busy}
                         onClick={() => void decide(a.id, 'deny')}
                       >
-                        Отмена
+                        {t('common.cancel')}
                       </button>
                     </>
                   ) : a.kind === 'report' ? (
@@ -251,7 +252,7 @@ export function ApprovalsButton() {
                       disabled={busy}
                       onClick={() => void decide(a.id, 'allow')}
                     >
-                      Прочитано
+                      {t('board.approvals.read')}
                     </button>
                   ) : a.kind === 'digest' ? (
                     <DigestQuestions digest={a.id} />
@@ -262,14 +263,14 @@ export function ApprovalsButton() {
                         disabled={busy}
                         onClick={() => void decide(a.id, 'allow')}
                       >
-                        Разрешать всегда
+                        {t('board.approvals.allowAlways')}
                       </button>
                       <button
                         className="btn ghost small"
                         disabled={busy}
                         onClick={() => void decide(a.id, 'deny')}
                       >
-                        Не предлагать
+                        {t('board.approvals.dontSuggest')}
                       </button>
                     </>
                   ) : a.kind === 'tool' ? (
@@ -279,16 +280,16 @@ export function ApprovalsButton() {
                         disabled={busy}
                         onClick={() => void decide(a.id, 'allow')}
                       >
-                        Разрешить
+                        {t('board.approvals.allow')}
                       </button>
                       {a.canRemember && (
                         <button
                           className="btn small"
                           disabled={busy}
                           onClick={() => void decide(a.id, 'allow_always')}
-                          title={a.rememberLabel?.length ? `Больше не спрашивать в этом проекте: ${a.rememberLabel.join(', ')}` : 'Больше не спрашивать про такие действия'}
+                          title={a.rememberLabel?.length ? t('board.approvals.rememberTitle', { labels: a.rememberLabel.join(', ') }) : t('board.approvals.rememberTitleAny')}
                         >
-                          Разрешать всегда
+                          {t('board.approvals.allowAlways')}
                         </button>
                       )}
                       <button
@@ -296,7 +297,7 @@ export function ApprovalsButton() {
                         disabled={busy}
                         onClick={() => void decide(a.id, 'deny')}
                       >
-                        Отклонить
+                        {t('board.approvals.deny')}
                       </button>
                     </>
                   ) : (
@@ -305,7 +306,7 @@ export function ApprovalsButton() {
                       href={a.url}
                       onClick={() => setOpen(false)}
                     >
-                      Открыть и ответить
+                      {t('board.approvals.openAndReply')}
                     </a>
                   )}
                 </div>

@@ -7,9 +7,10 @@ import { Icon } from '../components/Icon.tsx';
 import { ReadinessBar } from '../components/Readiness.tsx';
 import { workTaskRefLabel } from '../components/WorkTaskList.tsx';
 import { workHref } from './route.ts';
+import { t } from '../i18n/index.ts';
 
 export function WorkOverview({ project, tasks }: { project: ProjectInfo; tasks: WorkTask[] | null }) {
-  if (!tasks) return <div className="page-loading">Собираю задачи проекта…</div>;
+  if (!tasks) return <div className="page-loading">{t('setup.overview.loadingProject')}</div>;
   const counts = workCounts(tasks);
   const { blocked, active } = counts;
   const rows = [...blocked, ...active];
@@ -17,10 +18,10 @@ export function WorkOverview({ project, tasks }: { project: ProjectInfo; tasks: 
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>{project.name}: что дальше</h1>
+          <h1>{t('setup.overview.title', { name: project.name })}</h1>
           <p className="muted">
-            Ждут тебя: {blocked.length} · в работе: {active.length} · новых: {counts.fresh.length}
-            {counts.notes ? ` · заметки: ${counts.notes}` : ''}
+            {t('setup.overview.stats', { blocked: blocked.length, active: active.length, fresh: counts.fresh.length })}
+            {counts.notes ? t('setup.overview.notes', { n: counts.notes }) : ''}
           </p>
         </div>
         {project.features.board && (
@@ -28,7 +29,7 @@ export function WorkOverview({ project, tasks }: { project: ProjectInfo; tasks: 
             className="btn"
             href={`#/p/${project.id}/board`}
           >
-            <Icon name="terminal" /> Доска агентов
+            <Icon name="terminal" /> {t('setup.overview.board')}
           </a>
         )}
       </header>
@@ -59,7 +60,7 @@ export function WorkOverview({ project, tasks }: { project: ProjectInfo; tasks: 
             </div>
           </a>
         ))}
-        {rows.length === 0 && <div className="empty-small">Активных задач нет — выберите новую слева.</div>}
+        {rows.length === 0 && <div className="empty-small">{t('setup.overview.noActive')}</div>}
       </div>
     </div>
   );
@@ -76,16 +77,16 @@ function useFrozenOrder(list: TaskSummary[]): TaskSummary[] {
 /** Сводка, пока задача не выбрана: что делать дальше по активным задачам. */
 export function Overview({ project, tasks }: { project: string; tasks: TaskSummary[] | null }) {
   const active = useFrozenOrder(tasks?.filter((t) => t.stage !== 'done' && t.stage !== 'new' && t.readiness.next) ?? []);
-  if (!tasks) return <div className="page-loading">Собираю задачи из Redmine, git и Obsidian…</div>;
+  if (!tasks) return <div className="page-loading">{t('setup.overview.loadingAll')}</div>;
   const fresh = tasks.filter((t) => t.stage === 'new');
   const dirty = tasks.filter((t) => t.branches.some((b) => b.dirty > 0));
   return (
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Что дальше</h1>
+          <h1>{t('setup.overview.titleAll')}</h1>
           <p className="muted">
-            Активных: {active.length} · новых: {fresh.length} · с незакоммиченными правками: {dirty.length}
+            {t('setup.overview.statsAll', { active: active.length, fresh: fresh.length, dirty: dirty.length })}
           </p>
         </div>
       </header>
@@ -117,7 +118,7 @@ export function Overview({ project, tasks }: { project: string; tasks: TaskSumma
             </div>
           </a>
         ))}
-        {active.length === 0 && <div className="empty-small">Активных задач нет — выберите новую слева.</div>}
+        {active.length === 0 && <div className="empty-small">{t('setup.overview.noActive')}</div>}
       </div>
     </div>
   );

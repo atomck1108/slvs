@@ -1,5 +1,6 @@
 /** План куратора и агентов доски (`desk-rs/crates/desk-server/src/board/memory.rs`): типы и
  * чистые помощники панели «План». */
+import { t, tMap } from './i18n/index.ts';
 
 export type StepStatus = 'doing' | 'todo' | 'waiting' | 'paused' | 'done' | 'dropped';
 
@@ -46,14 +47,14 @@ export interface AgentMemoryView {
 
 export const STATUS_MARK: Record<StepStatus, string> = { done: '✓', doing: '●', todo: '○', waiting: '⏳', paused: '⏸', dropped: '✗' };
 
-export const STATUS_LABEL: Record<StepStatus, string> = {
-  doing: 'сейчас',
-  todo: 'дальше',
-  waiting: 'ждёт',
-  paused: 'отложено',
-  done: 'сделано',
-  dropped: 'снято',
-};
+export const STATUS_LABEL: Record<StepStatus, string> = tMap({
+  doing: 'board.plan.status.doing',
+  todo: 'board.plan.status.todo',
+  waiting: 'board.plan.status.waiting',
+  paused: 'board.plan.status.paused',
+  done: 'board.plan.status.done',
+  dropped: 'board.plan.status.dropped',
+});
 
 /** Пункт в работе (не сделан и не снят). */
 export function isActive(s: PlanStep): boolean {
@@ -103,14 +104,14 @@ export function chatPlanKey(taskKey: string | null, boardMode: boolean): string 
 /** «контекст 38 % · сжатие при 50 %». */
 export function contextLabel(c: AgentMemoryView['context']): string | null {
   if (!c || c.percent === null || c.percent === undefined) return null;
-  return `контекст ${c.percent} %${c.compactAt > 0 ? ` · сжатие при ${c.compactAt} %` : ''}`;
+  return c.compactAt > 0 ? t('board.plan.contextCompact', { percent: c.percent, at: c.compactAt }) : t('board.plan.context', { percent: c.percent });
 }
 
 /** Строка свёрнутой панели: «План: 2/5 · …» или подсказка, что плана нет. */
 export function planSummary(v: AgentMemoryView | null): string {
-  if (!v) return 'План: …';
+  if (!v) return t('board.plan.loading');
   if (v.line) return v.line;
-  return 'Плана нет';
+  return t('board.plan.none');
 }
 
 /** Пунктов меньше стольких — план агента задачи в чате развёрнут сам. */

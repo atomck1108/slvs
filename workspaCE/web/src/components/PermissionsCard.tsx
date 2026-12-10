@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectSettings, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
+import { t, tMap, useLang } from '../i18n/index.ts';
 import { WarmStatusLine } from './McpTasksCard.tsx';
 
 /**
@@ -32,6 +33,8 @@ interface PermView {
   git: 'ask' | 'merge';
   autonomy: boolean;
   categories: string[];
+  /** Подписи встроенных категорий на языке панели (ключ — сама категория). */
+  categoryLabels?: Record<string, string>;
   entries: PermEntry[];
   learned: string[];
   suggestAfter: number;
@@ -40,14 +43,14 @@ interface PermView {
   stored: boolean;
 }
 
-const RISK_LABEL: Record<Risk, string> = {
-  read: 'чтение',
-  write: 'запись',
-  delete: 'удаление',
-  publish: 'публикация',
-  network: 'сеть',
-  danger: 'опасно',
-};
+const RISK_LABEL = tMap<Risk>({
+  read: 'settings.perm.risk.read',
+  write: 'settings.perm.risk.write',
+  delete: 'settings.perm.risk.delete',
+  publish: 'settings.perm.risk.publish',
+  network: 'settings.perm.risk.network',
+  danger: 'settings.perm.risk.danger',
+});
 const RISKS: Risk[] = ['read', 'write', 'delete', 'network', 'publish'];
 
 function enabledIds(v: PermView): string[] {
@@ -67,7 +70,7 @@ function CategoryBox({ entries, onToggle, busy }: { entries: PermEntry[]; onTogg
     <input
       ref={ref}
       type="checkbox"
-      aria-label="вся категория"
+      aria-label={t('settings.perm.wholeCategory')}
       checked={all}
       disabled={busy || bulkable.length === 0}
       onClick={(e) => e.stopPropagation()}
@@ -77,6 +80,7 @@ function CategoryBox({ entries, onToggle, busy }: { entries: PermEntry[]; onTogg
 }
 
 export function PermissionsCard({ projectId }: { projectId: string }) {
+  useLang();
   const [v, setV] = useState<PermView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,15 +120,15 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
   if (!v) {
     return (
       <section className="card">
-        <div className="card-title">Разрешения</div>
-        {error ? <div className="banner error">{error}</div> : <p className="muted small">Загружаю…</p>}
+        <div className="card-title">{t('settings.perm.title')}</div>
+        {error ? <div className="banner error">{error}</div> : <p className="muted small">{t('common.loading')}</p>}
       </section>
     );
   }
 
   const toggle = (e: PermEntry) => {
     const on = e.state !== 'on';
-    if (on && e.risk === 'publish' && v.git === 'ask' && !confirm(`У проекта git «ask»: публикацию решает владелец. Разрешить «${e.pattern}» без вопроса?`)) return;
+    if (on && e.risk === 'publish' && v.git === 'ask' && !confirm(t('settings.perm.confirmPublish', { pattern: e.pattern }))) return;
     const ids = enabledIds(v).filter((x) => x !== e.id);
     if (on) ids.push(e.id);
     void run(() => api<PermView>(url, { method: 'PUT', json: { allow: ids } }));
@@ -137,7 +141,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
       setEditing(null);
     });
   const removeCustom = (e: PermEntry) => {
-    if (!confirm(`Удалить «${e.pattern}» из библиотеки? У всех проектов эта запись снимется.`)) return;
+    if (!confirm(t('settings.perm.confirmDelete', { pattern: e.pattern }))) return;
     void run(async () => {
       await api(`/api/settings/permission-library/${encodeURIComponent(e.id)}`, { method: 'DELETE' });
     });
@@ -149,17 +153,15 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
 
   return (
     <section className="card perms">
-      <div className="card-title">Разрешения</div>
+      <div className="card-title">{t('settings.perm.title')}</div>
       <p className="muted small">
-        Библиотека общая для всех проектов. Отмеченное разрешается без вопроса — до куратора и владельца, с журналом. Команды и пути — сразу, для новых запросов;
-        инструменты MCP и поиск в сети уходят в allowedTools новых сессий, идущие сессии для них нужно перезапустить. Опасное не разрешается никогда; публикацию — только
-        по одной записи{v.git === 'ask' ? ' (у проекта git «ask»: подумайте дважды)' : ''}. Серые отметки — уже разрешено панелью, снять их здесь нельзя.
+        {t('settings.perm.hint', { ask: v.git === 'ask' ? t('settings.perm.hintAsk') : '' })}
       </p>
-      {!v.stored && <div className="banner">Настройки проектов ещё в старом конфиге: сохраните страницу один раз, чтобы включать разрешения.</div>}
+      {!v.stored && <div className="banner">{t('settings.perm.oldConfig')}</div>}
       <div className="perms-bar">
         <input
           type="search"
-          placeholder="Поиск: cargo, push, mcp…"
+          placeholder={t('settings.perm.search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -168,9 +170,9 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
           className="btn small"
           disabled={busy}
           onClick={() => void bulk({ on: true, safe: true })}
-          title="Чтение и правки всех категорий; без публикации, сети и удаления"
+          title={t('settings.perm.safeTitle')}
         >
-          Разрешить всё безопасное
+          {t('settings.perm.allowSafe')}
         </button>
         <button
           type="button"
@@ -178,7 +180,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
           disabled={busy}
           onClick={() => void bulk({ on: false })}
         >
-          Снять все
+          {t('settings.perm.clearAll')}
         </button>
         <label className="settings-toggle small">
           <input
@@ -186,7 +188,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
             checked={showHidden}
             onChange={(e) => setShowHidden(e.target.checked)}
           />
-          <span>скрытые</span>
+          <span>{t('settings.perm.hidden')}</span>
         </label>
       </div>
       {error && <div className="banner error">{error}</div>}
@@ -204,9 +206,9 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
                 busy={busy}
                 onToggle={(next) => void bulk({ on: next, category: g.category })}
               />
-              <span className="perms-cat-name">{g.category}</span>
+              <span className="perms-cat-name">{v.categoryLabels?.[g.category] ?? g.category}</span>
               <span className="muted small">
-                {on} из {g.entries.length}
+                {t('settings.perm.xOfY', { x: on, y: g.entries.length })}
               </span>
             </summary>
             <ul className="perms-list">
@@ -231,7 +233,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
                     <div className="muted small">
                       {e.description}
                       {e.reason && <> · {e.reason}</>}
-                      <> · {e.source === 'custom' ? 'своя запись' : `источник: ${e.source}`}</>
+                      <> · {e.source === 'custom' ? t('settings.perm.own') : t('settings.perm.source', { source: e.source })}</>
                     </div>
                   </div>
                   <div className="perms-actions">
@@ -246,7 +248,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
                             setDraft({ pattern: e.pattern, category: e.category, description: e.description, risk: e.risk, enable: false });
                           }}
                         >
-                          Изменить
+                          {t('common.edit')}
                         </button>
                         <button
                           type="button"
@@ -254,7 +256,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
                           disabled={busy}
                           onClick={() => removeCustom(e)}
                         >
-                          Удалить
+                          {t('common.delete')}
                         </button>
                       </>
                     ) : (
@@ -264,7 +266,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
                         disabled={busy}
                         onClick={() => void hide(e, !e.hidden)}
                       >
-                        {e.hidden ? 'Показать' : 'Скрыть'}
+                        {e.hidden ? t('settings.perm.show') : t('settings.perm.hide')}
                       </button>
                     )}
                   </div>
@@ -274,10 +276,10 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
           </details>
         );
       })}
-      {groups.length === 0 && <p className="muted small">Ничего не нашлось.</p>}
+      {groups.length === 0 && <p className="muted small">{t('settings.nav.nothing')}</p>}
 
-      <div className="perms-sub">{editing ? 'Изменить свою запись' : 'Своя запись в библиотеку'}</div>
-      <p className="muted small">Синтаксис правил Claude Code: Bash(cargo test:*), Edit(&lt;worktree&gt;/**), Read(&lt;project&gt;/**), WebFetch(domain:docs.rs), mcp__сервер. Слишком широкое (Bash(*), Bash, одно git) не примется.</p>
+      <div className="perms-sub">{editing ? t('settings.perm.editOwn') : t('settings.perm.addOwn')}</div>
+      <p className="muted small">{t('settings.perm.syntax')}</p>
       <div className="perms-form">
         <input
           placeholder="Bash(just build:*)"
@@ -286,7 +288,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
         />
         <input
           list="perm-cats"
-          placeholder="Категория"
+          placeholder={t('settings.perm.category')}
           value={draft.category}
           onChange={(e) => setDraft({ ...draft, category: e.target.value })}
         />
@@ -299,7 +301,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
           ))}
         </datalist>
         <input
-          placeholder="Описание"
+          placeholder={t('settings.perm.description')}
           value={draft.description}
           onChange={(e) => setDraft({ ...draft, description: e.target.value })}
         />
@@ -323,7 +325,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
               checked={draft.enable}
               onChange={(e) => setDraft({ ...draft, enable: e.target.checked })}
             />
-            <span>и включить здесь</span>
+            <span>{t('settings.perm.enableHere')}</span>
           </label>
         )}
         <button
@@ -332,7 +334,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
           disabled={busy || !draft.pattern.trim()}
           onClick={() => void addCustom()}
         >
-          {editing ? 'Сохранить' : 'Добавить'}
+          {editing ? t('common.save') : t('common.add')}
         </button>
         {editing && (
           <button
@@ -343,16 +345,16 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
               setDraft({ pattern: '', category: '', description: '', risk: 'write', enable: true });
             }}
           >
-            Отмена
+            {t('common.cancel')}
           </button>
         )}
       </div>
 
-      <div className="perms-sub">Выученные правила</div>
+      <div className="perms-sub">{t('settings.perm.learned')}</div>
       <p className="muted small">
-        Что куратор разрешил столько раз подряд без отказов, предлагается карточкой «Разрешать всегда» в «Ждут решения». Принятые правила — здесь.
+        {t('settings.perm.learnedHint')}
       </p>
-      {v.learned.length === 0 && <p className="muted small">Пока нет.</p>}
+      {v.learned.length === 0 && <p className="muted small">{t('settings.perm.none')}</p>}
       <ul className="perms-list">
         {v.learned.map((p) => (
           <li
@@ -367,7 +369,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
                 disabled={busy}
                 onClick={() => void run(() => api<PermView>(`${url}/to-library`, { json: { pattern: p } }))}
               >
-                В библиотеку
+                {t('settings.perm.toLibrary')}
               </button>
               <button
                 type="button"
@@ -375,14 +377,14 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
                 disabled={busy}
                 onClick={() => void run(() => api<PermView>(url, { method: 'PUT', json: { learned: v.learned.filter((x) => x !== p) } }))}
               >
-                Убрать
+                {t('settings.perm.remove')}
               </button>
             </div>
           </li>
         ))}
       </ul>
       <label className="field">
-        <span>Предлагать правило после стольких разрешений куратора</span>
+        <span>{t('settings.perm.suggestAfter')}</span>
         <input
           type="number"
           min={0}
@@ -390,12 +392,12 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
           value={v.suggestAfter}
           onChange={(e) => void run(() => api<PermView>(url, { method: 'PUT', json: { suggestAfter: Math.max(0, Number(e.target.value) || 0) } }))}
         />
-        <small className="muted">0 — не предлагать.</small>
+        <small className="muted">{t('settings.perm.suggestZero')}</small>
       </label>
 
-      <div className="perms-sub">Разрешено из чата</div>
-      <p className="muted small">Что владелец разрешил кнопкой «Разрешать всегда» в карточке чата. Убранное снова будет спрашиваться.</p>
-      {(v.chatRules?.bash.length ?? 0) + (v.chatRules?.tools.length ?? 0) === 0 && <p className="muted small">Пока нет.</p>}
+      <div className="perms-sub">{t('settings.perm.fromChat')}</div>
+      <p className="muted small">{t('settings.perm.fromChatHint')}</p>
+      {(v.chatRules?.bash.length ?? 0) + (v.chatRules?.tools.length ?? 0) === 0 && <p className="muted small">{t('settings.perm.none')}</p>}
       <ul className="perms-list">
         {[...(v.chatRules?.bash ?? []).map((r) => ({ kind: 'bash', value: r, label: `Bash: ${r}` })), ...(v.chatRules?.tools ?? []).map((r) => ({ kind: 'tools', value: r, label: r }))].map((r) => (
           <li
@@ -410,7 +412,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
                 disabled={busy}
                 onClick={() => void run(() => api<PermView>(`${url}/chat-rules/remove`, { json: { kind: r.kind, value: r.value } }))}
               >
-                Убрать
+                {t('settings.perm.remove')}
               </button>
             </div>
           </li>
@@ -422,6 +424,7 @@ export function PermissionsCard({ projectId }: { projectId: string }) {
 
 /** «Тёплая сборка» worktree задач: своё CARGO_TARGET_DIR, копии node_modules и .godot, команды подготовки. */
 export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; onSaved: (i: SettingsInfo) => void }) {
+  useLang();
   const raw = project as unknown as Record<string, unknown>;
   const init = () => ({
     warm: raw.warmBuild === 'off' ? 'off' : 'auto',
@@ -455,7 +458,7 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
         },
       });
       onSaved(next);
-      setNote('Сохранено · действует с запуска следующей задачи');
+      setNote(t('settings.warm.saved'));
     } catch (e) {
       setNote(errorText(e));
     } finally {
@@ -464,34 +467,33 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
   };
   return (
     <section className="card">
-      <div className="card-title">Тёплая сборка задач</div>
+      <div className="card-title">{t('settings.warm.title')}</div>
       <p className="muted small">
-        Новый worktree задачи не собирается с нуля: у Rust — свой CARGO_TARGET_DIR, засеянный из target основного дерева; у Node — копия node_modules; у Godot — кэш импорта
-        .godot. Копии делаются с reflink, где диск его умеет. Кэш задачи после её закрытия становится базой для следующей.
+        {t('settings.warm.hint')}
       </p>
       <WarmStatusLine projectId={project.id} />
       <label className="field">
-        <span>Прогрев</span>
+        <span>{t('settings.warm.warmup')}</span>
         <select
           value={d.warm}
           onChange={(e) => setD({ ...d, warm: e.target.value })}
         >
-          <option value="auto">авто — окружение и копии кэшей</option>
-          <option value="off">выключен — как раньше</option>
+          <option value="auto">{t('settings.warm.auto')}</option>
+          <option value="off">{t('settings.warm.off')}</option>
         </select>
       </label>
       <label className="field wide">
-        <span>Команды подготовки (по одной в строке)</span>
+        <span>{t('settings.warm.commands')}</span>
         <textarea
           rows={3}
           placeholder="yarn install --offline --frozen-lockfile"
           value={d.commands}
           onChange={(e) => setD({ ...d, commands: e.target.value })}
         />
-        <small className="muted">Панель выполнит их один раз в новом worktree до запуска агента; ошибка не мешает агенту, итог — в журнале задачи.</small>
+        <small className="muted">{t('settings.warm.commandsHint')}</small>
       </label>
       <label className="field wide">
-        <span>Подготовка worktree (JSON)</span>
+        <span>{t('settings.warm.setup')}</span>
         <textarea
           rows={4}
           placeholder={'{ "copy": [".env"], "install": [{ "lock": "bun.lock", "run": "bun install --frozen-lockfile" }], "repos": { "server": { "copy": ["config/config.yml"] } } }'}
@@ -499,13 +501,12 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
           onChange={(e) => setD({ ...d, setup: e.target.value })}
         />
         <small className="muted">
-          link / copy — игнорируемые git файлы основной копии (конфиги, .env), ссылкой или копией; install — команда в папке lock-файла, только когда он изменился. В repos — своё для
-          репозитория.
+          {t('settings.warm.setupHint')}
         </small>
       </label>
       <div className="settings-inline">
         <label className="field">
-          <span>Таймаут команд, с</span>
+          <span>{t('settings.warm.timeout')}</span>
           <input
             type="number"
             min={10}
@@ -515,7 +516,7 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
           />
         </label>
         <label className="field">
-          <span>Предел кэша сборки, ГБ</span>
+          <span>{t('settings.warm.cap')}</span>
           <input
             type="number"
             min={0}
@@ -533,7 +534,7 @@ export function WarmBuildCard({ project, onSaved }: { project: ProjectSettings; 
           disabled={busy || !dirty}
           onClick={() => void save()}
         >
-          Сохранить
+          {t('common.save')}
         </button>
         {note && <span className="small muted">{note}</span>}
       </div>

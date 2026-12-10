@@ -121,7 +121,9 @@ pub(super) fn set_autostart(data: &Path, enabled: bool) {
         "[Desktop Entry]".to_string(),
         "Type=Application".into(),
         "Name=S.L.V.S.".into(),
-        "Comment=Панель проектов S.L.V.S.".into(),
+        // Подпись на языке рабочего стола: `Comment[ru]` для русской локали, иначе английская.
+        "Comment=S.L.V.S. projects panel".into(),
+        "Comment[ru]=Панель проектов S.L.V.S.".into(),
         format!("Exec=\"{command}\" --hidden"),
         format!("Icon={}", icon.display()),
         "Terminal=false".into(),

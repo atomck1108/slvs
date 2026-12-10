@@ -1,4 +1,5 @@
 import { useApi, errorText } from '../api.ts';
+import { dateFormat, t } from '../i18n/index.ts';
 import { embedLastCall, embedLine, type EmbedStatus } from '../embedText.ts';
 
 /**
@@ -11,20 +12,19 @@ export function EmbeddingSettings() {
   const { data, error } = useApi<EmbedStatus>('/api/embed');
   return (
     <section className="card">
-      <div className="card-title">Отбор по смыслу</div>
+      <div className="card-title">{t('settings.embed.title')}</div>
       <p className="muted small">
-        Эмбеддинги BotHub: агентам и куратору идут уроки проекта, близкие к задаче, а не весь список; почти одинаковые уроки и фразы не
-        копятся; старые сообщения вспоминаются по теме. Без ключа BotHub всё работает как раньше.
+        {t('settings.embed.hint')}
       </p>
       {!data ? (
-        <p className="muted small">{error ? errorText(error) : 'Загрузка…'}</p>
+        <p className="muted small">{error ? errorText(error) : t('common.loading')}</p>
       ) : (
         <>
           <p className="small">{embedLine(data)}</p>
           {embedLastCall(data.stats) && <p className="muted small">{embedLastCall(data.stats)}</p>}
           {data.stats.lastError && (
             <p className="error small">
-              Последняя ошибка{data.stats.lastErrorAt ? ` (${new Date(data.stats.lastErrorAt).toLocaleString()})` : ''}: {data.stats.lastError}
+              {t('settings.embed.lastError')}{data.stats.lastErrorAt ? ` (${dateFormat({ dateStyle: 'short', timeStyle: 'medium' }).format(new Date(data.stats.lastErrorAt))})` : ''}: {data.stats.lastError}
             </p>
           )}
         </>

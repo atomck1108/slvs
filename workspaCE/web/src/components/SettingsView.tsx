@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { SettingsInfo } from '../../../shared/types.ts';
 import { useApi, useProjectsTick } from '../api.ts';
 import { useDesk } from '../desk.ts';
+import { t } from '../i18n/index.ts';
 import { CliproxySettings } from './CliproxySettings.tsx';
 import { ProjectForm } from './settings/ProjectForm.tsx';
 import { CostSettingsCard } from './CostSettings.tsx';
@@ -18,6 +19,10 @@ import { FailoverSettings } from './Failover.tsx';
 import { NewProject } from './settings/NewProject.tsx';
 import { AppSettings } from './settings/AppSettings.tsx';
 import { ThemeCard, type Theme } from './settings/ThemeCard.tsx';
+import { LanguageCard } from './settings/LanguageCard.tsx';
+import { SettingsNav, allCards, loadTab } from './settings/SettingsNav.tsx';
+import type { SettingsTab } from './settings/settingsCards.ts';
+import { AboutSettings } from './AboutSettings.tsx';
 
 export type { Theme } from './settings/ThemeCard.tsx';
 export { Field, Toggle } from './settings/fields.tsx';
@@ -43,6 +48,7 @@ export function SettingsView({
   onTheme: (t: Theme) => void;
 }) {
   const [tick, setTick] = useState(0);
+  const [tab, setTab] = useState<SettingsTab>(loadTab);
   // Проекты поменялись в другой вкладке или куратором — страница перечитывается сама.
   const projectsTick = useProjectsTick();
   const info = useApi<SettingsInfo>('/api/settings/projects', tick + projectsTick);
@@ -57,8 +63,14 @@ export function SettingsView({
   const extSections = ext.settingsSections ?? [];
   const extSection = extSections.find((s) => s.id === projectId);
 
+  // Открыли служебный раздел (ссылка из другого экрана) — показываем вкладку, где он лежит.
+  const sectionTab = allCards(extSections).find((c) => c.section === projectId)?.tab;
+  useEffect(() => {
+    if (sectionTab) setTab(sectionTab);
+  }, [sectionTab, projectId]);
+
   if (!data) {
-    return <div className="page-loading">{info.error ?? 'Загружаю настройки…'}</div>;
+    return <div className="page-loading">{info.error ?? t('settings.view.loading')}</div>;
   }
   const apply = (next: SettingsInfo) => {
     setData(next);
@@ -68,116 +80,37 @@ export function SettingsView({
     <div className="page settings-page">
       <header className="page-head">
         <div>
-          <h1>Настройки</h1>
+          <h1>{t('settings.view.title')}</h1>
           <p className="muted small">
-            Хранятся в панели ({data.storeFile}), а не в файле конфига. Меняются здесь и действуют сразу, без перезапуска
-            S.L.V.S.; новые сессии берут новые настройки, уже открытые доживают со старыми.
+            {t('settings.view.hint', { file: data.storeFile })}
           </p>
           {version && <p className="muted small">S.L.V.S. {version}</p>}
         </div>
       </header>
       {data.restartNeeded && (
-        <div className="banner">Папка волта, корень репозиториев или удалённый доступ заработают после перезапуска S.L.V.S.</div>
+        <div className="banner">{t('settings.view.restartNeeded')}</div>
       )}
-      <nav
-        className="settings-tabs"
-        aria-label="Проекты"
-      >
-        {data.projects.map((p) => (
-          <a
-            key={p.id}
-            href={`#/p/${p.id}/settings`}
-            className={p.id === projectId ? 'active' : ''}
-          >
-            {p.name}
-            {!p.running && <span className="muted"> · после перезапуска</span>}
-          </a>
-        ))}
-        <a
-          href="#/p/_new/settings"
-          className={projectId === '_new' ? 'active' : ''}
-        >
-          + Новый проект
-        </a>
-        <a
-          href="#/p/_setup/settings"
-          className={projectId === '_setup' ? 'active' : ''}
-        >
-          Программы
-        </a>
-        <a
-          href="#/p/_cliproxy/settings"
-          className={projectId === '_cliproxy' ? 'active' : ''}
-        >
-          CLIProxy
-        </a>
-        <a
-          href="#/p/_failover/settings"
-          className={projectId === '_failover' ? 'active' : ''}
-        >
-          Переключение моделей
-        </a>
-        <a
-          href="#/p/_spend/settings"
-          className={projectId === '_spend' ? 'active' : ''}
-        >
-          Траты
-        </a>
-        <a
-          href="#/p/_prices/settings"
-          className={projectId === '_prices' ? 'active' : ''}
-        >
-          Цены моделей
-        </a>
-        <a
-          href="#/p/_telegram/settings"
-          className={projectId === '_telegram' ? 'active' : ''}
-        >
-          Telegram
-        </a>
-        <a
-          href="#/p/_agents/settings"
-          className={projectId === '_agents' ? 'active' : ''}
-        >
-          Внешние агенты
-        </a>
-        <a
-          href="#/p/_disk/settings"
-          className={projectId === '_disk' ? 'active' : ''}
-        >
-          Место на диске
-        </a>
-        <a
-          href="#/p/_look/settings"
-          className={projectId === '_look' ? 'active' : ''}
-        >
-          Вид
-        </a>
-        {extSections.map((s) => (
-          <a
-            key={s.id}
-            href={`#/p/${s.id}/settings`}
-            className={projectId === s.id ? 'active' : ''}
-          >
-            {s.label}
-          </a>
-        ))}
-        <a
-          href="#/p/_chats/settings"
-          className={projectId === '_chats' ? 'active' : ''}
-        >
-          Чаты
-        </a>
-      </nav>
+      <SettingsNav
+        projectId={projectId}
+        projects={data.projects}
+        extSections={extSections}
+        tab={tab}
+        onTab={setTab}
+      />
       {extSection ? (
         <extSection.Page />
+      ) : projectId === '_about' ? (
+        <AboutSettings />
       ) : projectId === '_chats' ? (
         <ChatsSettings projects={data.projects.map((p) => ({ id: p.id, name: p.name }))} />
       ) : projectId === '_look' ? (
-        <ThemeCard
-          theme={theme}
-          onTheme={onTheme}
-        />
+        <>
+          <LanguageCard />
+          <ThemeCard
+            theme={theme}
+            onTheme={onTheme}
+          />
+        </>
       ) : projectId === '_disk' ? (
         <DiskSettings eventTick={diskTick} />
       ) : projectId === '_telegram' ? (
@@ -211,12 +144,12 @@ export function SettingsView({
           project={project}
           info={data}
           onSaved={apply}
-          onReload={() => setTick((t) => t + 1)}
+          onReload={() => setTick((n) => n + 1)}
         />
       ) : (
-        <div className="banner">Нет проекта «{projectId}».</div>
+        <div className="banner">{t('settings.view.noProject', { id: projectId })}</div>
       )}
-      {!extSection && projectId !== '_cliproxy' && projectId !== '_setup' && projectId !== '_prices' && projectId !== '_spend' && projectId !== '_telegram' && projectId !== '_agents' && projectId !== '_failover' && projectId !== '_disk' && projectId !== '_look' && (
+      {!extSection && projectId !== '_cliproxy' && projectId !== '_setup' && projectId !== '_prices' && projectId !== '_spend' && projectId !== '_telegram' && projectId !== '_agents' && projectId !== '_failover' && projectId !== '_disk' && projectId !== '_look' && projectId !== '_about' && (
         <AppSettings
           app={data.app}
           onSaved={apply}

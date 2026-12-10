@@ -1,6 +1,7 @@
 import type { ProjectInfo, RepoInfo } from '../../../shared/types.ts';
 import { useApi } from '../api.ts';
 import { relativeTime } from '../format.ts';
+import { t } from '../i18n/index.ts';
 import { GitFetchButton } from './GitFetchButton.tsx';
 import { Icon } from './Icon.tsx';
 
@@ -11,8 +12,8 @@ export function WorkRepos({ project, tick }: { project: ProjectInfo; tick: numbe
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Репозитории · {project.name}</h1>
-          <p className="muted">{data ? `${data.length} репозиториев` : loading ? 'Сканирую…' : ''}</p>
+          <h1>{t('board.repos.title', { name: project.name })}</h1>
+          <p className="muted">{data ? t('board.repos.count', { n: data.length }) : loading ? t('board.repos.scanning') : ''}</p>
         </div>
         <GitFetchButton
           url={`/api/p/${project.id}/git/fetch`}
@@ -52,10 +53,10 @@ export function WorkRepos({ project, tick }: { project: ProjectInfo; tick: numbe
                     size={14}
                   />
                   <code className="bname">{r.currentBranch ?? '—'}</code>
-                  {r.dirty > 0 && <span className="chip tiny warn">{r.dirty} не закоммичено</span>}
+                  {r.dirty > 0 && <span className="chip tiny warn">{t('board.repos.dirty', { n: r.dirty })}</span>}
                   {r.ahead > 0 && <span className="chip tiny accent">↑{r.ahead}</span>}
                   {r.behind > 0 && <span className="chip tiny">↓{r.behind}</span>}
-                  {!r.hasUpstream && r.currentBranch && <span className="chip tiny muted">нет upstream</span>}
+                  {!r.hasUpstream && r.currentBranch && <span className="chip tiny muted">{t('board.repos.noUpstream')}</span>}
                 </div>
                 {r.lastCommit && (
                   <p className="muted small ellipsis">

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ProjectSettings, SettingsInfo } from '../../../../shared/types.ts';
 import { api, errorText } from '../../api.ts';
 import { ext } from '../../ext.ts';
+import { t } from '../../i18n/index.ts';
 import { ProjectMcpButton } from '../ProjectMcp.tsx';
 import { ProjectTokensCards } from '../ProjectTokens.tsx';
 import { PermissionsCard, WarmBuildCard } from '../PermissionsCard.tsx';
@@ -43,7 +44,7 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
       try {
         body = fromDraft(d, project);
       } catch {
-        throw new Error('Подсказки репозиториев — не JSON');
+        throw new Error(t('settings.pf.hintsNotJson'));
       }
       const next = await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'PUT', json: body });
       onSaved(next);
@@ -56,7 +57,7 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
   };
 
   const remove = async () => {
-    if (!confirm(`Убрать проект «${project.name}» из S.L.V.S.? Удаляются только его настройки; папки и файлы на диске остаются.`)) return;
+    if (!confirm(t('settings.pf.removeConfirm', { name: project.name }))) return;
     try {
       const next = await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'DELETE' });
       onSaved(next);
@@ -70,9 +71,9 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
   return (
     <>
       <section className="card">
-        <div className="card-title">Основное</div>
+        <div className="card-title">{t('settings.pf.general')}</div>
         <div className="settings-grid">
-          <Field label="Название">
+          <Field label={t('settings.pf.name')}>
             <input
               value={d.name}
               onChange={(e) => set('name', e.target.value)}
@@ -80,7 +81,7 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
           </Field>
           <Field
             label="id"
-            hint={isMain ? 'главный проект (первый в списке)' : 'в адресах панели, не меняется'}
+            hint={isMain ? t('settings.pf.idMain') : t('settings.pf.idFixed')}
           >
             <input
               value={project.id}
@@ -88,8 +89,8 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
             />
           </Field>
           <Field
-            label="Рабочая папка Claude"
-            hint="по умолчанию — первый репозиторий или папка репозиториев"
+            label={t('settings.pf.cwd')}
+            hint={t('settings.pf.cwdHint')}
           >
             <input
               value={d.cwd}
@@ -98,18 +99,18 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
             />
           </Field>
           <Field
-            label="Папка репозиториев"
-            hint="все подпапки с .git — репозитории проекта"
+            label={t('settings.pf.reposRoot')}
+            hint={t('settings.pf.reposRootHint')}
           >
             <input
               value={d.reposRoot}
-              placeholder="не задана"
+              placeholder={t('settings.pf.notSet')}
               onChange={(e) => set('reposRoot', e.target.value)}
             />
           </Field>
           <Field
-            label="Дополнительные папки"
-            hint="по одной в строке; пусто — репозитории и заметки проекта"
+            label={t('settings.pf.extraDirs')}
+            hint={t('settings.pf.extraDirsHint')}
             wide
           >
             <textarea
@@ -119,13 +120,13 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
             />
           </Field>
           <Field
-            label="Модель по умолчанию"
-            hint="пусто — общая модель панели"
+            label={t('settings.pf.model')}
+            hint={t('settings.pf.modelHint')}
           >
             <input
               list={`models-${project.id}`}
               value={d.model}
-              placeholder="из общих настроек"
+              placeholder={t('settings.pf.modelPh')}
               onChange={(e) => set('model', e.target.value)}
             />
             <datalist id={`models-${project.id}`}>
@@ -143,44 +144,44 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
       </section>
 
       <section className="card">
-        <div className="card-title">Git и автономия</div>
+        <div className="card-title">{t('settings.pf.gitTitle')}</div>
         <div className="settings-grid">
           <Field
-            label="Публикация в git"
-            hint={d.git === 'ask' ? 'git push, PR и MR — только владелец' : 'коммит, пуш, PR/MR и слияние без вопроса'}
+            label={t('settings.pf.git')}
+            hint={d.git === 'ask' ? t('settings.pf.gitAskHint') : t('settings.pf.gitMergeHint')}
           >
             <select
               value={d.git}
               onChange={(e) => set('git', e.target.value as Draft['git'])}
             >
-              <option value="ask">Вручную (ask)</option>
-              <option value="merge">Сама (merge)</option>
+              <option value="ask">{t('settings.pf.gitAsk')}</option>
+              <option value="merge">{t('settings.pf.gitMerge')}</option>
             </select>
           </Field>
           <Field
-            label="Автопуть доски"
-            hint="задачи сами идут до Done (только при merge)"
+            label={t('settings.pf.autoComplete')}
+            hint={t('settings.pf.autoCompleteHint')}
           >
             <select
               value={d.autoComplete}
               onChange={(e) => set('autoComplete', e.target.value as Draft['autoComplete'])}
             >
-              <option value="">Как у доски</option>
-              <option value="on">Да</option>
-              <option value="off">Нет</option>
+              <option value="">{t('settings.pf.acDefault')}</option>
+              <option value="on">{t('common.yes')}</option>
+              <option value="off">{t('common.no')}</option>
             </select>
           </Field>
           <Field
-            label="Разрешения"
+            label={t('settings.pf.permissions')}
             hint={AUTONOMY_HINT[d.autonomy]}
           >
             <select
               value={d.autonomy}
               onChange={(e) => set('autonomy', e.target.value as Draft['autonomy'])}
             >
-              <option value="ask">Спрашивать</option>
-              <option value="project">В папках проекта — без карточек</option>
-              <option value="all">Всё, кроме опасного</option>
+              <option value="ask">{t('settings.pf.autAsk')}</option>
+              <option value="project">{t('settings.pf.autProject')}</option>
+              <option value="all">{t('settings.pf.autAll')}</option>
             </select>
           </Field>
         </div>
@@ -215,14 +216,14 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
       />
 
       <section className="card">
-        <div className="card-title">Репозитории</div>
+        <div className="card-title">{t('settings.pf.repos')}</div>
         {d.repos.length === 0 && (project.foundRepos?.length ?? 0) > 0 && (
           <div className="muted small">
-            Найдены в папке {d.reposRoot || 'репозиториев'}: {project.foundRepos?.map((r) => r.name).join(', ')}. Добавьте репозитории ниже, чтобы задать их явно.
+            {t('settings.pf.foundRepos', { dir: d.reposRoot || t('settings.pf.reposRootFallback'), list: project.foundRepos?.map((r) => r.name).join(', ') ?? '' })}
           </div>
         )}
         {d.repos.length === 0 && !project.foundRepos?.length && (
-          <div className="muted small">Нет — без git-репозитория у проекта нет доски, и задачи на неё не заводятся. Добавьте папку с репозиторием.</div>
+          <div className="muted small">{t('settings.pf.noRepos')}</div>
         )}
         {d.repos.map((r, i) => (
           <div
@@ -236,15 +237,15 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
                 checked={(d.defaultRepo || d.repos[0]?.name || d.repos[0]?.path) === (r.name || r.path) && (d.defaultRepo ? true : i === 0)}
                 onChange={() => set('defaultRepo', r.name || r.path)}
               />
-              <span className="small">по умолчанию</span>
+              <span className="small">{t('settings.pf.repoDefault')}</span>
             </label>
             <input
-              placeholder="имя (по умолчанию — папка)"
+              placeholder={t('settings.pf.repoName')}
               value={r.name}
               onChange={(e) => setRepo(i, { name: e.target.value })}
             />
             <input
-              placeholder="папка, ~/projects/app"
+              placeholder={t('settings.pf.repoPath')}
               value={r.path}
               onChange={(e) => setRepo(i, { path: e.target.value })}
             />
@@ -252,12 +253,12 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
               value={r.host}
               onChange={(e) => setRepo(i, { host: e.target.value as RepoRow['host'] })}
             >
-              <option value="">хостинг: по адресу</option>
+              <option value="">{t('settings.pf.repoHost')}</option>
               <option value="github">GitHub</option>
               <option value="gitlab">GitLab</option>
             </select>
             <input
-              placeholder="remote: https://gitlab.example.com/g/app (пусто — из origin)"
+              placeholder={t('settings.pf.repoUrl')}
               value={r.url}
               onChange={(e) => setRepo(i, { url: e.target.value })}
             />
@@ -266,7 +267,7 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
               className="btn ghost small"
               onClick={() => set('repos', d.repos.filter((_, j) => j !== i))}
             >
-              Убрать
+              {t('settings.pf.repoRemove')}
             </button>
           </div>
         ))}
@@ -275,22 +276,22 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
           className="btn small"
           onClick={() => set('repos', [...d.repos, { name: '', path: '', host: '', url: '' }])}
         >
-          + Репозиторий
+          {t('settings.pf.addRepo')}
         </button>
       </section>
 
       <section className="card">
-        <div className="card-title">Задачи и заметки</div>
+        <div className="card-title">{t('settings.pf.tasksTitle')}</div>
         <Toggle
           checked={d.githubIssues}
           onChange={(v) => set('githubIssues', v)}
-          label="Issues и PR GitHub"
-          hint="из репозитория ниже или первого репозитория на github.com"
+          label={t('settings.pf.ghIssues')}
+          hint={t('settings.pf.ghIssuesHint')}
         />
         <div className="settings-grid">
           <Field
             label="GitHub owner/name"
-            hint="пусто — по remote репозиториев"
+            hint={t('settings.pf.ghHint')}
           >
             <input
               value={d.github}
@@ -299,18 +300,18 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
             />
           </Field>
           <Field
-            label="Заметки задач в волте"
-            hint="папка в Obsidian"
+            label={t('settings.pf.notes')}
+            hint={t('settings.pf.notesHint')}
           >
             <input
               value={d.notesDir}
-              placeholder="Проект/задачи"
+              placeholder={t('settings.pf.notesPh')}
               onChange={(e) => set('notesDir', e.target.value)}
             />
           </Field>
           <Field
-            label="Реестр багов"
-            hint="Markdown-таблица"
+            label={t('settings.pf.bugs')}
+            hint={t('settings.pf.bugsHint')}
           >
             <input
               value={d.bugsFile}
@@ -319,7 +320,7 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
             />
           </Field>
         </div>
-        <p className="muted small">Issues GitLab как источник задач пока не подтягиваются; PR/MR по GitLab открываются через glab.</p>
+        <p className="muted small">{t('settings.pf.gitlabNote')}</p>
       </section>
 
       <RedmineCard
@@ -358,11 +359,11 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
       />
 
       <section className="card">
-        <div className="card-title">MCP и скиллы проекта</div>
-        <p className="muted small">Свои серверы и скиллы проекта ведут владелец и куратор; изменения — карточками на решение.</p>
+        <div className="card-title">{t('settings.pf.mcpTitle')}</div>
+        <p className="muted small">{t('settings.pf.mcpHint')}</p>
         <div className="settings-inline">
           <ProjectMcpButton projectId={project.id} />
-          <span className="small muted">открыть список</span>
+          <span className="small muted">{t('settings.pf.openList')}</span>
         </div>
       </section>
       <SkillsSettingsCard
@@ -380,14 +381,14 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
 
       <div className="settings-save">
         {error && <div className="banner error">{error}</div>}
-        {saved && !dirty && <span className="small muted">Сохранено · действует сразу</span>}
+        {saved && !dirty && <span className="small muted">{t('settings.app.saved')}</span>}
         <button
           type="button"
           className="btn primary"
           disabled={busy || !dirty}
           onClick={() => void save()}
         >
-          {busy ? 'Сохраняю…' : 'Сохранить'}
+          {busy ? t('common.saving') : t('common.save')}
         </button>
         <button
           type="button"
@@ -395,20 +396,20 @@ export function ProjectForm({ project, info, onSaved, onReload }: { project: Pro
           disabled={busy || !dirty}
           onClick={() => setD(toDraft(project))}
         >
-          Отменить правки
+          {t('settings.pf.revert')}
         </button>
       </div>
 
       <section className="card settings-danger">
-        <div className="card-title">Убрать проект</div>
-        <p className="muted small">Из S.L.V.S. уходят только настройки проекта и его ключи. Папки, репозитории, заметки и чаты на диске остаются.</p>
+        <div className="card-title">{t('settings.pf.removeTitle')}</div>
+        <p className="muted small">{t('settings.pf.removeHint')}</p>
         <button
           type="button"
           className="btn danger small"
           disabled={info.projects.length <= 1}
           onClick={() => void remove()}
         >
-          Убрать «{project.name}»
+          {t('settings.pf.removeBtn', { name: project.name })}
         </button>
       </section>
     </>

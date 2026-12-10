@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { ChatItem } from '../../../../shared/types.ts';
 import { formatSize } from '../../attach.ts';
 import { localImageUrl, readImagePath, type SharedMedia } from '../../sharedMedia.ts';
+import { t } from '../../i18n/index.ts';
 import { Icon } from '../Icon.tsx';
 import { TimeStamp } from './basics.tsx';
 
@@ -34,7 +35,7 @@ export function ImageViewer({ src, name, caption, download, onClose }: { src: st
           href={download ?? src}
           download={name}
         >
-          <Icon name="download" /> Скачать
+          <Icon name="download" /> {t('chat.media.download')}
         </a>
         <a
           className="btn small ghost"
@@ -42,13 +43,13 @@ export function ImageViewer({ src, name, caption, download, onClose }: { src: st
           target="_blank"
           rel="noreferrer"
         >
-          <Icon name="external" /> Оригинал
+          <Icon name="external" /> {t('chat.media.original')}
         </a>
         <button
           className="icon-btn"
           onClick={onClose}
-          aria-label="Закрыть просмотр"
-          title="Закрыть (Esc)"
+          aria-label={t('chat.media.closeViewer')}
+          title={t('chat.media.closeEsc')}
         >
           <Icon name="x" />
         </button>
@@ -110,7 +111,7 @@ export function SharedMediaView({ media, ts }: { media: SharedMedia; ts: string 
           href={media.url}
           download={media.name}
           className="msg-attach-file"
-          title="Скачать"
+          title={t('chat.media.download')}
         >
           <Icon name="download" /> {media.name}
           {media.size !== null && <span className="muted small"> · {formatSize(media.size)}</span>}

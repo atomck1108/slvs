@@ -1,7 +1,7 @@
 // Траты агентов на задачу: чип в шапке страницы задачи и разбивка в карточке «Траты и бюджет»
 // (`Budget.tsx`; тест: taskCost.test.ts). Данные — `board/budget.rs` (задача доски) или `task_cost.rs`
 // (задача Redmine и другие задачи страницы задач: чаты, их субагенты, задачи доски из той же задачи).
-import { plural } from './format.ts';
+import { fmtNumber, t, tMap } from './i18n/index.ts';
 
 export function usd(x: number): string {
   if (!Number.isFinite(x)) return '—';
@@ -11,15 +11,24 @@ export function usd(x: number): string {
 }
 
 export function rub(x: number, rate: number | null | undefined): string {
-  return rate ? ` ≈ ${Math.round(x * rate).toLocaleString('ru')} ₽` : '';
+  return rate ? ` ≈ ${fmtNumber(Math.round(x * rate))} ₽` : '';
+}
+
+/** Точность суммы: нет суммы / вся точная / вся оценка / часть точная. */
+function accuracyKind(cost: number, exact: number): 'none' | 'exact' | 'estimate' | 'mixed' {
+  if (cost <= 0) return 'none';
+  if (exact >= cost - 1e-9) return 'exact';
+  if (exact <= 1e-9) return 'estimate';
+  return 'mixed';
 }
 
 /** «точно» / «оценка» / «точно $x + оценка». */
 export function accuracy(cost: number, exact: number): string {
-  if (cost <= 0) return '';
-  if (exact >= cost - 1e-9) return 'точно';
-  if (exact <= 1e-9) return 'оценка';
-  return `точно ${usd(exact)} + оценка`;
+  const k = accuracyKind(cost, exact);
+  if (k === 'none') return '';
+  if (k === 'exact') return t('stats.cost.exact');
+  if (k === 'estimate') return t('stats.cost.estimate');
+  return t('stats.cost.mixed', { exact: usd(exact) });
 }
 
 /** Строка разбивки: этап (или чат), подпись, модель, ходы, $. */
@@ -71,36 +80,36 @@ export function isExact(t: CostTotals): boolean {
 }
 
 /** Чип в шапке: «≈ $1.24 · ~₽115», «$0» до работы, «$0 · нет данных», когда ходов не нашлось вовсе. */
-export function costChipText(t: CostTotals, opts: { noDataHint?: boolean } = {}): string {
-  if (t.turns === 0) return opts.noDataHint ? '$0 · нет данных' : '$0';
-  const sum = `${isExact(t) ? '' : '≈ '}${usd(t.spent)}`;
-  return t.rate && t.spent > 0 ? `${sum} · ~₽${Math.round(t.spent * t.rate).toLocaleString('ru')}` : sum;
+export function costChipText(c: CostTotals, opts: { noDataHint?: boolean } = {}): string {
+  if (c.turns === 0) return opts.noDataHint ? t('stats.cost.noData') : '$0';
+  const sum = `${isExact(c) ? '' : '≈ '}${usd(c.spent)}`;
+  return c.rate && c.spent > 0 ? `${sum} · ~₽${fmtNumber(Math.round(c.spent * c.rate))}` : sum;
 }
 
 /** Подсказка чипа: ходы, точно или оценка, ходы без цены. */
-export function costTooltip(t: CostTotals): string {
-  if (t.turns === 0) return 'Трат агентов по задаче пока нет: ни одного хода модели не найдено. Нажми — подробности.';
-  const lines = [`Траты агентов на задачу: ${plural(t.turns, 'ход', 'хода', 'ходов')} модели`];
-  const acc = accuracy(t.spent, t.exact);
-  if (acc === 'точно') lines.push('точно: настоящая стоимость провайдера');
-  else if (acc === 'оценка') lines.push('оценка: токены × «Цены моделей»');
-  else if (acc) lines.push(`${acc} (токены × «Цены моделей»)`);
-  if (t.unpriced > 0) lines.push(`${plural(t.unpriced, 'ход', 'хода', 'ходов')} без цены — в сумму не вошли (модели нет в «Ценах моделей»)`);
-  lines.push('Нажми — подробности');
+export function costTooltip(c: CostTotals): string {
+  if (c.turns === 0) return t('stats.cost.tip.none');
+  const lines = [t('stats.cost.tip.head', { n: c.turns })];
+  const kind = accuracyKind(c.spent, c.exact);
+  if (kind === 'exact') lines.push(t('stats.cost.tip.exact'));
+  else if (kind === 'estimate') lines.push(t('stats.cost.tip.estimate'));
+  else if (kind === 'mixed') lines.push(t('stats.cost.tip.mixed', { acc: accuracy(c.spent, c.exact) }));
+  if (c.unpriced > 0) lines.push(t('stats.cost.tip.unpriced', { n: c.unpriced }));
+  lines.push(t('stats.cost.tip.more'));
   return lines.join('\n');
 }
 
-export const PHASE_LABEL: Record<string, string> = {
-  planning: 'Планирование',
-  running: 'Работа',
-  rework: 'Доработка',
-  review: 'Ревью',
-  gate: 'Проверка: ревьюер',
-  chat: 'Чат',
-  subagent: 'Субагенты',
-  restart: 'Перезапуск',
-  recover: 'Подъём',
-};
+export const PHASE_LABEL: Record<string, string> = tMap({
+  planning: 'stats.phase.planning',
+  running: 'stats.phase.running',
+  rework: 'stats.phase.rework',
+  review: 'stats.phase.review',
+  gate: 'stats.phase.gate',
+  chat: 'stats.phase.chat',
+  subagent: 'stats.phase.subagent',
+  restart: 'stats.phase.restart',
+  recover: 'stats.phase.recover',
+});
 
 /** Подпись строки: «Работа», «Чат «Сделать с Claude»», «Работа · доска #12». */
 export function rowLabel(r: CostRow): string {

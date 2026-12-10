@@ -3,6 +3,7 @@ import type { ProjectSettings, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
 import { effectiveStyle, readStyle, styleBody } from '../commStyle.ts';
 import { useDesk } from '../desk.ts';
+import { t } from '../i18n/index.ts';
 import { Field } from './SettingsView.tsx';
 
 /**
@@ -25,7 +26,7 @@ export function CommunicationStyleCard({ project, info, onSaved }: { project: Pr
     try {
       await api<SettingsInfo>('/api/settings/style', { method: 'POST', json: styleBody(gCurator, gAgents) ?? {} });
       onSaved(await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'PUT', json: { communicationStyle: styleBody(curator, agents) } }));
-      notify('Стиль общения сохранён', 'ok');
+      notify(t('settings.style.saved'), 'ok');
     } catch (e) {
       notify(errorText(e), 'error');
     } finally {
@@ -34,58 +35,57 @@ export function CommunicationStyleCard({ project, info, onSaved }: { project: Pr
   };
   return (
     <section className="card">
-      <h2>Стиль общения</h2>
+      <h2>{t('settings.style.title')}</h2>
       <p className="muted small">
-        Как куратор и агенты задач говорят с вами: свободный текст, например «кратко и по делу, без воды», «подробно, с объяснением причин», «на ты». Пусто — как
-        сейчас. Действует на новые сессии; куратору — после перезапуска.
+        {t('settings.style.hint')}
       </p>
       <div className="prices-grid">
         <Field
-          label="Куратор"
-          hint={curator.trim() ? 'стиль этого проекта' : live.curator ? `пусто — общий: «${live.curator}»` : 'пусто — как сейчас'}
+          label={t('settings.style.curator')}
+          hint={curator.trim() ? t('settings.style.curatorOwn') : live.curator ? t('settings.style.curatorShared', { style: live.curator }) : t('settings.style.curatorNone')}
           wide
         >
           <textarea
             rows={2}
             value={curator}
             onChange={(e) => setCurator(e.target.value)}
-            aria-label="Стиль общения куратора"
+            aria-label={t('settings.style.curatorAria')}
           />
         </Field>
         <Field
-          label="Агенты задач"
-          hint={live.agents ? `пусто — как у куратора; сейчас: «${live.agents}»` : 'пусто — как у куратора'}
+          label={t('settings.style.agents')}
+          hint={live.agents ? t('settings.style.agentsNow', { style: live.agents }) : t('settings.style.agentsLikeCurator')}
           wide
         >
           <textarea
             rows={2}
             value={agents}
             onChange={(e) => setAgents(e.target.value)}
-            aria-label="Стиль общения агентов задач"
+            aria-label={t('settings.style.agentsAria')}
           />
         </Field>
         <Field
-          label="По умолчанию для всех проектов: куратор"
-          hint="если у проекта стиль не задан"
+          label={t('settings.style.globalCurator')}
+          hint={t('settings.style.globalHint')}
           wide
         >
           <textarea
             rows={2}
             value={gCurator}
             onChange={(e) => setGCurator(e.target.value)}
-            aria-label="Общий стиль общения куратора"
+            aria-label={t('settings.style.globalCuratorAria')}
           />
         </Field>
         <Field
-          label="По умолчанию для всех проектов: агенты"
-          hint="пусто — как у куратора"
+          label={t('settings.style.globalAgents')}
+          hint={t('settings.style.agentsLikeCurator')}
           wide
         >
           <textarea
             rows={2}
             value={gAgents}
             onChange={(e) => setGAgents(e.target.value)}
-            aria-label="Общий стиль общения агентов задач"
+            aria-label={t('settings.style.globalAgentsAria')}
           />
         </Field>
       </div>
@@ -95,7 +95,7 @@ export function CommunicationStyleCard({ project, info, onSaved }: { project: Pr
           disabled={busy}
           onClick={() => void save()}
         >
-          Сохранить
+          {t('common.save')}
         </button>
       </div>
     </section>

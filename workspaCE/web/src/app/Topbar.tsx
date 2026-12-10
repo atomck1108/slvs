@@ -8,8 +8,10 @@ import { LimitsChip } from '../components/LimitsView.tsx';
 import { ClaudeStopBadge } from '../components/ClaudeStop.tsx';
 import { BusyCounter, ConnectionsMenu, PageSwitch } from '../components/TopbarStatus.tsx';
 import { ApprovalsButton } from '../components/Approvals.tsx';
+import { ProblemsCenter } from '../components/ProblemsCenter.tsx';
 import { ProjectSwitch } from './ProjectSwitch.tsx';
 import { workHref, type Route } from './route.ts';
+import { t } from '../i18n/index.ts';
 
 /** Шапка окна: знак S.L.V.S., проект, страницы проекта, источники, лимиты, телефон и кнопка Claude. */
 export function Topbar({
@@ -43,18 +45,18 @@ export function Topbar({
 }) {
   // Страницы проекта — одна выпадашка в шапке: человек всегда в одной из них.
   const pid = route.project;
-  const boardPage = project?.features.board ? [{ href: `#/p/${pid}/board`, label: 'Доска', active: route.page === 'board' }] : [];
+  const boardPage = project?.features.board ? [{ href: `#/p/${pid}/board`, label: t('setup.topbar.board'), active: route.page === 'board' }] : [];
   const projectPages = isRedmine
     ? [
-        { href: selectedId ? `#/p/${pid}/tasks/${selectedId}` : `#/p/${pid}/tasks`, label: 'Задачи', active: route.page === 'tasks' },
-        { href: `#/p/${pid}/projects`, label: 'Проекты', active: route.page === 'projects' },
-        { href: `#/p/${pid}/plan`, label: 'План работ', active: route.page === 'plan' },
+        { href: selectedId ? `#/p/${pid}/tasks/${selectedId}` : `#/p/${pid}/tasks`, label: t('setup.topbar.tasks'), active: route.page === 'tasks' },
+        { href: `#/p/${pid}/projects`, label: t('setup.topbar.projects'), active: route.page === 'projects' },
+        { href: `#/p/${pid}/plan`, label: t('setup.topbar.plan'), active: route.page === 'plan' },
         ...boardPage,
       ]
     : [
-        { href: workHref(pid, workKey), label: 'Задачи', active: route.page === 'work' },
+        { href: workHref(pid, workKey), label: t('setup.topbar.tasks'), active: route.page === 'work' },
         ...boardPage,
-        { href: `#/p/${pid}/repos`, label: 'Репозитории', active: route.page === 'repos' },
+        { href: `#/p/${pid}/repos`, label: t('setup.topbar.repos'), active: route.page === 'repos' },
       ];
 
   // Одна точка на кнопке «⋯»: красная, если хоть один источник с ошибкой.
@@ -64,7 +66,7 @@ export function Topbar({
   // Не подключённое (`off`) — не ошибка: ни красной точки, ни «есть ошибки».
   const shown = sourceList.filter((x) => !x?.off);
   const sourcesState = shown.some((x) => x && !x.ok) ? 'bad' : shown.every((x) => x?.ok) ? 'ok' : 'unknown';
-  const sourcesTitle = sourcesState === 'bad' ? 'источники: есть ошибки' : sourcesState === 'ok' ? 'источники: всё в порядке' : 'источники: проверяю…';
+  const sourcesTitle = sourcesState === 'bad' ? t('setup.topbar.sourcesBad') : sourcesState === 'ok' ? t('setup.topbar.sourcesOk') : t('setup.topbar.sourcesChecking');
   const sourceDots = (
     <div className="sources">
       {!isRedmine &&
@@ -98,7 +100,7 @@ export function Topbar({
       <ProdMcpDot projectId={route.project} />
       <ProjectMcpButton projectId={route.project} />
       <SourceDot
-        label="Харнес"
+        label={t('setup.topbar.harness')}
         status={status ? harnessTooltip(status.harness) : undefined}
       />
     </div>
@@ -108,7 +110,7 @@ export function Topbar({
     <a
       className={`icon-btn${route.page === 'settings' ? ' on' : ''}`}
       href={`#/p/${route.project}/settings`}
-      title="Настройки проекта"
+      title={t('setup.topbar.projectSettings')}
     >
       <Icon name="settings" />
     </a>
@@ -119,7 +121,7 @@ export function Topbar({
       <a
         className="brand"
         href={brandHref((projects ?? []).map((p) => p.id))}
-        title="Проект S.L.V.S."
+        title={t('setup.topbar.brand')}
       >
         <img className="brand-mark" src="/icon.svg" alt="" />
         <span className="brand-name">S.L.V.S.</span>
@@ -131,10 +133,11 @@ export function Topbar({
       />
       <PageSwitch
         pages={projectPages}
-        other={route.page === 'settings' ? 'Настройки' : route.page === 'limits' ? 'Лимиты' : route.page === 'remote' ? 'Телефон' : undefined}
+        other={route.page === 'settings' ? t('setup.topbar.settings') : route.page === 'limits' ? t('setup.topbar.limits') : route.page === 'remote' ? t('setup.topbar.phone') : undefined}
       />
       <div className="topbar-right">
         {/* На телефоне точки источников, fetch, обновление, лимиты, телефон и тема — в меню «⋯». */}
+        <ProblemsCenter />
         <BusyCounter />
         <div className="tb-extra">
         <ConnectionsMenu
@@ -152,7 +155,7 @@ export function Topbar({
         <a
           className={`icon-btn${route.page === 'remote' ? ' on' : ''}`}
           href="#/remote"
-          title={remote ? 'Это устройство и уведомления' : 'Телефон: привязка и уведомления'}
+          title={remote ? t('setup.topbar.phoneThis') : t('setup.topbar.phonePair')}
         >
           <Icon name="phone" />
         </a>
@@ -169,7 +172,7 @@ export function Topbar({
         <button
           className={`icon-btn${claudeOpen ? ' on' : ''}`}
           onClick={onClaude}
-          title={claudeOpen ? 'Скрыть Claude' : route.page === 'work' && boardTaskId ? 'Показать чат задачи' : 'Показать Claude'}
+          title={claudeOpen ? t('setup.topbar.hideClaude') : route.page === 'work' && boardTaskId ? t('setup.topbar.showTaskChat') : t('setup.topbar.showClaude')}
         >
           <Icon name="claude" />
         </button>
@@ -228,8 +231,8 @@ function TopbarMore({
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Ещё · ${sourcesTitle}`}
-        title={`Ещё · ${sourcesTitle}`}
+        aria-label={t('setup.topbar.moreWith', { title: sourcesTitle })}
+        title={t('setup.topbar.moreWith', { title: sourcesTitle })}
       >
         <span className="tb-more-dots">⋯</span>
         <span className={`tb-more-state ${sourcesState}`} />
@@ -238,11 +241,11 @@ function TopbarMore({
         <div
           className="tb-menu"
           role="menu"
-          aria-label="Ещё"
+          aria-label={t('setup.topbar.more')}
         >
           <div className="tb-menu-sources">{sources}</div>
           <div className="tb-menu-limits">
-            <span className="muted">Лимиты</span>
+            <span className="muted">{t('setup.topbar.limits')}</span>
             {limits}
           </div>
           <a
@@ -251,7 +254,7 @@ function TopbarMore({
             href="#/remote"
           >
             <Icon name="phone" />
-            Телефон и уведомления
+            {t('setup.topbar.phoneMenu')}
           </a>
           <a
             className={`tb-menu-item${settingsOn ? ' on' : ''}`}
@@ -259,7 +262,7 @@ function TopbarMore({
             href={settingsHref}
           >
             <Icon name="settings" />
-            Настройки
+            {t('setup.topbar.settings')}
           </a>
         </div>
       )}
@@ -271,8 +274,8 @@ function TopbarMore({
 function harnessTooltip(harness: HarnessStatus): SourceStatus {
   const lines = [harness.message];
   if (harness.path) lines.push(harness.path);
-  if (harness.skills.length) lines.push(`Навыки: ${harness.skills.join(', ')}`);
-  if (harness.agents.length) lines.push(`Субагенты: ${harness.agents.join(', ')}`);
+  if (harness.skills.length) lines.push(t('setup.topbar.skills', { list: harness.skills.join(', ') }));
+  if (harness.agents.length) lines.push(t('setup.topbar.agents', { list: harness.agents.join(', ') }));
   return { ok: harness.ok, message: lines.join('\n') };
 }
 
@@ -281,7 +284,7 @@ function SourceDot({ label, status }: { label: string; status: SourceStatus | un
   return (
     <span
       className={`source ${state}`}
-      title={status ? `${label}: ${status.message}` : `${label}: проверяю…`}
+      title={status ? `${label}: ${status.message}` : t('setup.topbar.checking', { label })}
     >
       <span className="source-dot" />
       <span className="hide-md">{label}</span>

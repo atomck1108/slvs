@@ -37,7 +37,8 @@ fn clean_store(paths: &Paths, env: &dyn Env) -> Value {
     if store["projects"].as_array().is_none_or(|a| a.is_empty()) {
         store["projects"] = json!([{
             "id": EMPTY_PROJECT_ID,
-            "name": "Мой проект",
+            // Чистый старт: настройки языка ещё нет — язык системы.
+            "name": crate::i18n::resolve(None, env).tr("Мой проект", "My project"),
             "git": "ask",
             "autonomy": "ask",
             "claude": { "cwd": config::path_string(&env.home()) },

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UpdateStatus } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
 import { copyText, useDesk, type ToastTone } from '../desk.ts';
-import { plural } from '../format.ts';
+import { t } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 import { isRelease, shortRef, updateKey, updateTaskLine, updateTitle } from '../updateText.ts';
 
@@ -32,9 +32,9 @@ function writeKey(key: string, value: string) {
 const short = shortRef;
 
 function minutes(sec: number): string {
-  if (sec < 60) return 'меньше минуты';
+  if (sec < 60) return t('setup.banner.lessMinute');
   const m = Math.round(sec / 60);
-  return plural(m, 'минута', 'минуты', 'минут');
+  return t('setup.banner.minutes', { n: m });
 }
 
 /**
@@ -110,13 +110,13 @@ export function UpdateBanner({
     lastManual.current = manualTick;
     void api<UpdateStatus>('/api/update').then((s) => {
       setStatus(s);
-      if (!s.configured) notify('Обновление из программы недоступно для этой установки: поставьте S.L.V.S. скриптом install-linux.sh или из релиза', 'error');
-      else if (s.error) notify(`Проверка обновлений: ${s.error}`, 'error');
+      if (!s.configured) notify(t('setup.banner.unavailable'), 'error');
+      else if (s.error) notify(t('setup.banner.checkError', { error: s.error }), 'error');
       else if (s.available) {
         setDismissed(null);
         writeKey(DISMISSED_KEY, '');
-      } else if (s.noOrigin) notify('Своего репозитория нет: подключите его в настройках проекта S.L.V.S. — тогда обновления и слияния пойдут в ваш git', 'ok');
-      else notify(`Установлена последняя версия (${short(s.current)})`, 'ok');
+      } else if (s.noOrigin) notify(t('setup.banner.noOriginToast'), 'ok');
+      else notify(t('setup.banner.latest', { ref: short(s.current) }), 'ok');
     });
   }, [manualTick, notify]);
 
@@ -125,7 +125,7 @@ export function UpdateBanner({
     const to = status?.updated?.to;
     if (!to || readKey(TOASTED_KEY) === to) return;
     writeKey(TOASTED_KEY, to);
-    notify(status?.updated?.rollback ? `S.L.V.S. откачен на прежнюю сборку ${short(to)}` : `S.L.V.S. обновлён до ${short(to)}`, 'ok');
+    notify(status?.updated?.rollback ? t('setup.banner.rolledBack', { ref: short(to) }) : t('setup.banner.updatedTo', { ref: short(to) }), 'ok');
   }, [status?.updated?.to, status?.updated?.rollback, notify]);
 
   if (!status?.configured) return null;
@@ -136,7 +136,7 @@ export function UpdateBanner({
       const s = await api<UpdateStatus>('/api/update/apply', { json: {} });
       setStatus(s);
       if (s.started?.kind === 'task')
-        notify(`У вас свои правки: заведена задача обновления #${s.started.number} — слияние идёт в её worktree, спорные места придут вопросом`, 'ok');
+        notify(t('setup.banner.taskStarted', { n: s.started.number }), 'ok');
     } catch (e) {
       notify(errorText(e), 'error');
     } finally {
@@ -150,7 +150,7 @@ export function UpdateBanner({
     const value = restarting ? 1 : Math.max(maxProgress.current.value, status.progress);
     maxProgress.current.value = value;
     const pct = Math.round(value * 100);
-    const stage = restarting ? 'Перезапуск…' : (status.stage?.label ?? 'Подготовка');
+    const stage = restarting ? t('setup.banner.restarting') : (status.stage?.label ?? t('setup.banner.preparing'));
     const step = status.stage && !restarting ? `${status.stage.index}/${status.stage.total} · ` : '';
     const last = status.logTail[status.logTail.length - 1];
     return (
@@ -161,13 +161,13 @@ export function UpdateBanner({
         <span className="spinner small" />
         <div className="update-progress">
           <div className="update-progress-head">
-            <strong>{restarting ? 'Перезапуск S.L.V.S.…' : `Обновляю S.L.V.S. до ${short(status.latest || status.current)}`}</strong>
+            <strong>{restarting ? t('setup.banner.restartingTitle') : t('setup.banner.updatingTo', { ref: short(status.latest || status.current) })}</strong>
             <span className="muted">
               {step}
               {stage}
             </span>
             <span className="update-pct">{pct}%</span>
-            {!restarting && status.etaSec !== null && <span className="muted">осталось ~{minutes(status.etaSec)}</span>}
+            {!restarting && status.etaSec !== null && <span className="muted">{t('setup.banner.eta', { time: minutes(status.etaSec) })}</span>}
           </div>
           <div
             className="update-bar"
@@ -192,8 +192,8 @@ export function UpdateBanner({
           {restarting && (
             <div className="update-log muted">
               {remote
-                ? 'Панель перезапускается — страница переподключится сама.'
-                : 'Окно закроется и откроется уже новая версия.'}
+                ? t('setup.banner.reconnect')
+                : t('setup.banner.windowReopens')}
             </div>
           )}
         </div>
@@ -210,11 +210,11 @@ export function UpdateBanner({
         <Icon name="alert" />
         <div className="update-progress">
           <div className="update-progress-head">
-            <strong>Обновление не удалось</strong>
+            <strong>{t('setup.banner.failed')}</strong>
             <span>{status.runError}</span>
           </div>
           {status.logTail.length > 0 && <pre className="update-tail mono">{status.logTail.slice(-4).join('\n')}</pre>}
-          {status.logPath && <div className="update-log muted">Журнал: {status.logPath}. Работает прежняя версия.</div>}
+          {status.logPath && <div className="update-log muted">{t('setup.banner.logPath', { path: status.logPath })}</div>}
         </div>
         <div className="update-actions">
           {status.canApply && (
@@ -223,7 +223,7 @@ export function UpdateBanner({
               onClick={() => void apply()}
               disabled={starting}
             >
-              Повторить
+              {t('setup.banner.retry')}
             </button>
           )}
           <button
@@ -233,7 +233,7 @@ export function UpdateBanner({
               writeKey(FAILED_KEY, String(status.runStarted));
             }}
           >
-            Скрыть
+            {t('setup.banner.hide')}
           </button>
         </div>
       </div>
@@ -255,7 +255,7 @@ export function UpdateBanner({
             <strong>{updateTaskLine(task)}</strong>
           </div>
           <div className="update-log muted">
-            Рабочее дерево клона не трогается; установить можно будет только после зелёных проверок и слияния.
+            {t('setup.banner.taskNote')}
           </div>
         </div>
         <div className="update-actions">
@@ -263,7 +263,7 @@ export function UpdateBanner({
             className="btn small"
             href={taskHref}
           >
-            Открыть задачу
+            {t('setup.banner.openTask')}
           </a>
           {task.state !== 'running' && (
             <button
@@ -274,7 +274,7 @@ export function UpdateBanner({
                 writeKey(TASK_DISMISSED_KEY, k);
               }}
             >
-              Скрыть
+              {t('setup.banner.hide')}
             </button>
           )}
         </div>
@@ -290,8 +290,8 @@ export function UpdateBanner({
         <Icon name="download" />
         <div className="update-progress">
           <div className="update-progress-head">
-            <strong>S.L.V.S. обновлён до {short(fresh.to)}</strong>
-            <span className="muted">Что-то не так — можно вернуть прежнюю сборку {short(status.rollback.commit)}.</span>
+            <strong>{t('setup.banner.updatedBanner', { ref: short(fresh.to) })}</strong>
+            <span className="muted">{t('setup.banner.rollbackHint', { ref: short(status.rollback.commit) })}</span>
           </div>
         </div>
         <div className="update-actions">
@@ -307,7 +307,7 @@ export function UpdateBanner({
               writeKey(ROLLBACK_DISMISSED_KEY, fresh.to);
             }}
           >
-            Скрыть
+            {t('setup.banner.hide')}
           </button>
         </div>
       </div>
@@ -323,10 +323,9 @@ export function UpdateBanner({
         <Icon name="download" />
         <div className="update-progress">
           <div className="update-progress-head">
-            <strong>Подключите свой репозиторий</strong>
+            <strong>{t('setup.banner.connectRepo')}</strong>
             <span>
-              S.L.V.S. поставлен из архива: у клона нет origin, и слияния задач не уходят в ваш git. Создайте пустой репозиторий на GitHub или GitLab и вставьте
-              его адрес в настройках проекта — «Обновить» и слияния будут работать с ним.
+              {t('setup.banner.connectRepoText')}
             </span>
           </div>
         </div>
@@ -337,14 +336,14 @@ export function UpdateBanner({
               location.hash = `#/p/${status.installProject}/settings`;
             }}
           >
-            Настроить
+            {t('setup.banner.configure')}
           </button>
           <button
             className="btn ghost small"
             onClick={() => setOwnRepoSnoozed(true)}
-            title="Напомнить после перезагрузки страницы"
+            title={t('setup.banner.laterTitle')}
           >
-            Позже
+            {t('setup.banner.later')}
           </button>
         </div>
       </div>
@@ -366,7 +365,7 @@ export function UpdateBanner({
       <div className="update-row">
         <Icon name="download" />
         <span className="update-title">
-          {release ? `Вышла S.L.V.S. ${status.latest} (у вас ${status.current})` : merged ? updateTaskLine(task) : updateTitle(n, local)}
+          {release ? t('setup.banner.releaseTitle', { latest: status.latest, current: status.current }) : merged ? updateTaskLine(task) : updateTitle(n, local)}
         </span>
         {status.commits.length + localCommits.length + notes.length > 0 && (
           <button
@@ -374,7 +373,7 @@ export function UpdateBanner({
             onClick={() => setOpen(!open)}
             aria-expanded={open}
           >
-            Что нового {open ? '▴' : '▾'}
+            {t('setup.banner.whatsNew')} {open ? '▴' : '▾'}
           </button>
         )}
         <div className="update-actions">
@@ -385,17 +384,17 @@ export function UpdateBanner({
               target="_blank"
               rel="noreferrer"
             >
-              Релиз
+              {t('setup.banner.release')}
             </a>
           )}
           {command ? (
             <button
               className="btn primary small"
               onClick={() => void copyText(command, notify)}
-              title="Эту установку обновляет менеджер пакетов: выполните команду в терминале"
+              title={t('setup.banner.commandTitle')}
             >
               <Icon name="copy" />
-              Скопировать команду
+              {t('setup.banner.copyCommand')}
             </button>
           ) : (
             <button
@@ -405,18 +404,18 @@ export function UpdateBanner({
               title={
                 status.blocked ??
                 (release
-                  ? `скачать ${status.asset ?? 'файл релиза'}, сверить размер и sha256, установить; приложение перезапустится само, при ошибке останется прежняя версия`
+                  ? t('setup.banner.applyRelease', { asset: status.asset ?? t('setup.banner.assetFallback') })
                   : merged
-                    ? 'сборка влитого обновления; приложение перезапустится само, прежняя сборка останется для отката'
+                    ? t('setup.banner.applyMerged')
                     : status.noOrigin
-                      ? `локальные коммиты клона (слитые задачи доски) и сборка; приложение перезапустится само`
+                      ? t('setup.banner.applyNoOrigin')
                       : status.diverged
-                        ? `задача обновления: слияние origin/${status.branch} с вашими правками в отдельном worktree, проверки и ревью; клон не трогается, ставится потом этой же кнопкой`
-                        : `git pull и сборка (${status.branch}); приложение перезапустится само`)
+                        ? t('setup.banner.applyDiverged', { branch: status.branch })
+                        : t('setup.banner.applyPull', { branch: status.branch }))
               }
             >
               {starting ? <span className="spinner small" /> : null}
-              {merged ? 'Установить' : 'Обновить'}
+              {merged ? t('setup.banner.install') : t('setup.banner.update')}
             </button>
           )}
           <button
@@ -425,24 +424,25 @@ export function UpdateBanner({
               setDismissed(key);
               writeKey(DISMISSED_KEY, key);
             }}
-            title="Скрыть до следующей новой версии"
+            title={t('setup.banner.laterTitle2')}
           >
-            Позже
+            {t('setup.banner.later')}
           </button>
         </div>
       </div>
       {command && (
         <div className="update-note">
-          Эту установку обновляет {status.kind === 'arch' ? 'pacman (нужен root)' : status.kind === 'brew' ? 'Homebrew' : 'Scoop'}: <code>{command}</code>
+          {t('setup.banner.updatedBy', { manager: status.kind === 'arch' ? t('setup.banner.pacman') : status.kind === 'brew' ? 'Homebrew' : 'Scoop' })}
+          <code>{command}</code>
         </div>
       )}
       {(status.blocked || status.error) && (
-        <div className="update-note">{status.blocked ?? `Последняя проверка не удалась: ${status.error}`}</div>
+        <div className="update-note">{status.blocked ?? t('setup.banner.lastCheckFailed', { error: status.error ?? '' })}</div>
       )}
       {status.noOrigin && (
         <div className="update-note">
-          Свой репозиторий не подключён — ставится локальная сборка клона (слитые задачи доски).{' '}
-          {status.installProject && <a href={`#/p/${status.installProject}/settings`}>Подключить свой репозиторий</a>}
+          {t('setup.banner.noOriginNote')}{' '}
+          {status.installProject && <a href={`#/p/${status.installProject}/settings`}>{t('setup.banner.connectLink')}</a>}
         </div>
       )}
       {open && notes && <div className="update-notes">{notes}</div>}
@@ -453,14 +453,14 @@ export function UpdateBanner({
               <code>{short(c.sha)}</code> {c.subject}
             </li>
           ))}
-          {status.count > status.commits.length && <li className="muted">…и ещё {status.count - status.commits.length}</li>}
-          {localCommits.length > 0 && <li className="muted">Локальные изменения, не установлены:</li>}
+          {status.count > status.commits.length && <li className="muted">{t('setup.banner.andMore', { n: status.count - status.commits.length })}</li>}
+          {localCommits.length > 0 && <li className="muted">{t('setup.banner.localNotInstalled')}</li>}
           {localCommits.map((c) => (
             <li key={`l-${c.sha}`}>
               <code>{short(c.sha)}</code> {c.subject}
             </li>
           ))}
-          {local > localCommits.length && <li className="muted">…и ещё {local - localCommits.length}</li>}
+          {local > localCommits.length && <li className="muted">{t('setup.banner.andMore', { n: local - localCommits.length })}</li>}
         </ul>
       )}
     </div>
@@ -484,9 +484,9 @@ export function RollbackButton({
     <button
       className="btn small"
       disabled={busy}
-      title={`Вернуть прежнюю сборку ${short(prev.commit)}${prev.time ? ` (поставлена ${prev.time.slice(0, 16).replace('T', ' ')})` : ''}; приложение перезапустится`}
+      title={t('setup.banner.rollbackTitle', { ref: short(prev.commit), time: prev.time ? t('setup.banner.rollbackTime', { time: prev.time.slice(0, 16).replace('T', ' ') }) : '' })}
       onClick={() => {
-        if (!confirm(`Откатить S.L.V.S. на прежнюю сборку ${short(prev.commit)}? Приложение перезапустится.`)) return;
+        if (!confirm(t('setup.banner.rollbackConfirm', { ref: short(prev.commit) }))) return;
         setBusy(true);
         void api<UpdateStatus>('/api/update/rollback', { json: {} })
           .then((s) => onDone?.(s))
@@ -495,7 +495,7 @@ export function RollbackButton({
       }}
     >
       {busy ? <span className="spinner small" /> : null}
-      Откатить
+      {t('setup.banner.rollback')}
     </button>
   );
 }
@@ -534,7 +534,7 @@ export function CheckUpdatesButton() {
       }}
     >
       {busy ? <span className="spinner small" /> : <Icon name="refresh" />}
-      Проверить обновления
+      {t('setup.banner.check')}
     </button>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, errorText, useApi } from '../api.ts';
+import { dateFormat, t } from '../i18n/index.ts';
 import './TelegramSettings.css';
 
 /**
@@ -52,15 +53,15 @@ export function TelegramSettings() {
   // Пока ждём /start — следим за привязкой.
   useEffect(() => {
     if (!s?.pairing || s.paired) return;
-    const t = setInterval(() => setTick((x) => x + 1), 2000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setTick((x) => x + 1), 2000);
+    return () => clearInterval(timer);
   }, [s?.pairing, s?.paired]);
 
   if (!s || !draft) {
     return (
       <section className="card">
         <div className="card-title">Telegram</div>
-        <p className="muted small">{error ? `Недоступно: ${error} (нужен Rust-сервер S.L.V.S.)` : 'Загрузка…'}</p>
+        <p className="muted small">{error ? t('integrations.external.unavailable', { error }) : t('common.loading')}</p>
       </section>
     );
   }
@@ -85,15 +86,15 @@ export function TelegramSettings() {
   };
 
   const saveToken = async (value: string) => {
-    if ((await run('/api/telegram/token', { token: value }, value ? 'Токен сохранён' : 'Токен удалён')) !== null) setToken('');
+    if ((await run('/api/telegram/token', { token: value }, value ? t('integrations.telegram.tokenSaved') : t('integrations.telegram.tokenRemoved'))) !== null) setToken('');
   };
   const test = async () => {
     const r = await run('/api/telegram/test', {});
     if (r)
       setNote(
         r.sent
-          ? `Бот @${String((r as unknown as { bot: string }).bot)} отвечает, тестовое сообщение отправлено`
-          : 'Бот отвечает; привяжите чат, чтобы получить сообщение',
+          ? t('integrations.telegram.testSent', { bot: String((r as unknown as { bot: string }).bot) })
+          : t('integrations.telegram.testNoChat'),
       );
     setTick((x) => x + 1);
   };
@@ -106,21 +107,19 @@ export function TelegramSettings() {
         <div className="card-title">
           Telegram
           <span className={`chip tiny ${s.paired && s.connected ? 'ok' : s.tokenSet ? 'warn' : 'bad'}`}>
-            {!s.tokenSet ? 'не настроен' : !s.paired ? 'не привязан' : s.connected ? 'работает' : 'нет связи'}
+            {!s.tokenSet ? t('integrations.telegram.notConfigured') : !s.paired ? t('integrations.telegram.notPaired') : s.connected ? t('integrations.status.running') : t('integrations.telegram.noConnection')}
           </span>
         </div>
         <p className="muted small">
-          Карточки «Ждут решения» приходят в вашего бота: разрешения, «Нужны решения», правила, бюджет, отчёт за сутки. Отвечать — кнопками или ответом (reply)
-          на сообщение; решение то же, что в панели, в истории — «в Telegram». Входящих подключений не нужно: панель сама опрашивает Telegram.
+          {t('integrations.telegram.intro1')}
         </p>
         <p className="muted small">
-          Кураторы проектов пишут сюда сами — важные итоги и вопросы, с именем проекта в начале. Ответьте реплаем на сообщение куратора: текст, фото или файл
-          придут в его чат с пометкой «из Telegram», а ответ куратора вернётся реплаем.
+          {t('integrations.telegram.intro2')}
         </p>
 
-        <h3 className="small">1. Бот</h3>
+        <h3 className="small">{t('integrations.telegram.step1')}</h3>
         <p className="muted small">
-          Создайте бота у{' '}
+          {t('integrations.telegram.createBot')}{' '}
           <a
             href="https://t.me/BotFather"
             target="_blank"
@@ -128,17 +127,17 @@ export function TelegramSettings() {
           >
             @BotFather
           </a>{' '}
-          (команда <code>/newbot</code>) и вставьте токен.
+          {t('integrations.telegram.commandPre')} <code>/newbot</code>{t('integrations.telegram.commandPost')}
         </p>
         <label className="field">
           <span>
-            Токен бота: <b>{s.tokenSet ? 'задан' : 'не задан'}</b>
+            {t('integrations.telegram.tokenLabel')} <b>{s.tokenSet ? t('integrations.keys.set') : t('integrations.keys.notSet')}</b>
             {s.bot ? ` · @${s.bot}` : ''}
           </span>
           <input
             type="password"
             autoComplete="off"
-            placeholder={s.tokenSet ? 'новый токен — заменить' : '123456789:AA…'}
+            placeholder={s.tokenSet ? t('integrations.telegram.newToken') : '123456789:AA…'}
             value={token}
             onChange={(e) => setToken(e.target.value)}
           />
@@ -150,41 +149,41 @@ export function TelegramSettings() {
             disabled={busy || !token.trim()}
             onClick={() => void saveToken(token)}
           >
-            Сохранить
+            {t('common.save')}
           </button>
           {s.tokenSet && (
             <button
               type="button"
               className="btn small ghost"
               disabled={busy}
-              onClick={() => confirm('Удалить токен? Бот перестанет присылать карточки.') && void saveToken('')}
+              onClick={() => confirm(t('integrations.telegram.confirmRemove')) && void saveToken('')}
             >
-              Удалить
+              {t('common.delete')}
             </button>
           )}
         </div>
 
-        <h3 className="small">2. Привязка</h3>
+        <h3 className="small">{t('integrations.telegram.step2')}</h3>
         {s.paired ? (
           <div className="settings-inline">
             <span className="small">
-              Привязан: <b>{s.paired.name ?? 'владелец'}</b>
-              {s.paired.at ? ` · с ${new Date(s.paired.at).toLocaleString()}` : ''}. Сообщения от других людей бот не принимает
-              {s.ignored ? ` (пропущено: ${s.ignored})` : ''}.
+              {t('integrations.telegram.paired')} <b>{s.paired.name ?? t('integrations.telegram.owner')}</b>
+              {s.paired.at ? t('integrations.telegram.since', { when: dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s.paired.at)) }) : ''}. {t('integrations.telegram.othersIgnored')}
+              {s.ignored ? t('integrations.telegram.skipped', { n: s.ignored }) : ''}.
             </span>
             <button
               type="button"
               className="btn small ghost"
               disabled={busy}
-              onClick={() => void run('/api/telegram/unpair', {}, 'Отвязано')}
+              onClick={() => void run('/api/telegram/unpair', {}, t('integrations.telegram.unpaired'))}
             >
-              Отвязать
+              {t('integrations.telegram.unpair')}
             </button>
           </div>
         ) : s.pairing ? (
           <div className="telegram-pair">
             <p className="small">
-              Отправьте боту{' '}
+              {t('integrations.telegram.sendToBot')}{' '}
               {s.pairing.link ? (
                 <a
                   href={s.pairing.link}
@@ -194,23 +193,23 @@ export function TelegramSettings() {
                   @{s.bot}
                 </a>
               ) : (
-                'вашему боту'
+                t('integrations.telegram.yourBot')
               )}{' '}
-              сообщение:
+              {t('integrations.telegram.message')}
             </p>
             <code className="telegram-code">{s.pairing.command}</code>
-            <p className="muted small">Код одноразовый, действует 10 минут. Привязывается тот, кто первым отправит код.</p>
+            <p className="muted small">{t('integrations.telegram.codeNote')}</p>
           </div>
         ) : (
           <div className="settings-inline">
-            <span className="muted small">Чат не привязан.</span>
+            <span className="muted small">{t('integrations.telegram.noChat')}</span>
             <button
               type="button"
               className="btn small primary"
               disabled={busy || !s.tokenSet}
               onClick={() => void run('/api/telegram/pair', {})}
             >
-              Привязать
+              {t('integrations.telegram.pair')}
             </button>
           </div>
         )}
@@ -221,15 +220,15 @@ export function TelegramSettings() {
             disabled={busy || !s.tokenSet}
             onClick={() => void test()}
           >
-            Проверить
+            {t('integrations.accounts.test')}
           </button>
           {note && <span className="small muted">{note}</span>}
         </div>
-        {s.lastError && <div className="banner warn small">Последняя ошибка: {s.lastError}</div>}
+        {s.lastError && <div className="banner warn small">{t('integrations.telegram.lastError', { error: s.lastError })}</div>}
       </section>
 
       <section className="card">
-        <div className="card-title">Что присылать</div>
+        <div className="card-title">{t('integrations.telegram.whatToSend')}</div>
         <div className="telegram-kinds">
           {s.kinds.map((k) => (
             <label
@@ -256,7 +255,7 @@ export function TelegramSettings() {
               })
             }
           />
-          Разрешать опасные действия из Telegram (со вторым нажатием «Точно разрешить?»). Выключено — только «Отклонить», разрешить — в панели.
+          {t('integrations.telegram.danger')}
         </label>
         <label className="settings-toggle small">
           <input
@@ -269,14 +268,14 @@ export function TelegramSettings() {
               })
             }
           />
-          Тихие часы: сообщения приходят без звука
+          {t('integrations.telegram.quiet')}
         </label>
         {draft.quiet && (
           <div className="settings-inline telegram-quiet">
             <>
               <input
                 type="time"
-                aria-label="С"
+                aria-label={t('integrations.telegram.from')}
                 value={draft.quiet.from}
                 onChange={(e) =>
                   setDraft({
@@ -288,7 +287,7 @@ export function TelegramSettings() {
               <span className="small">—</span>
               <input
                 type="time"
-                aria-label="До"
+                aria-label={t('integrations.telegram.to')}
                 value={draft.quiet.to}
                 onChange={(e) =>
                   setDraft({
@@ -301,10 +300,10 @@ export function TelegramSettings() {
           </div>
         )}
         <label className="field">
-          <span>Адрес панели для ссылок</span>
+          <span>{t('integrations.telegram.panelUrl')}</span>
           <input
             type="url"
-            placeholder="https://мой-пк.ts.net:4318 (пусто — без ссылки)"
+            placeholder={t('integrations.telegram.panelUrlPlaceholder')}
             value={draft.panelUrl}
             onChange={(e) => setDraft({ ...draft, panelUrl: e.target.value })}
           />
@@ -314,9 +313,9 @@ export function TelegramSettings() {
             type="button"
             className="btn small primary"
             disabled={busy || !dirty}
-            onClick={() => void run('/api/telegram/settings', draft, 'Сохранено · действует сразу')}
+            onClick={() => void run('/api/telegram/settings', draft, t('integrations.tokens.savedNow'))}
           >
-            Сохранить
+            {t('common.save')}
           </button>
         </div>
       </section>

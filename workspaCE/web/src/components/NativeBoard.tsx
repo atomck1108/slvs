@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AgtxTask } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
 import { useDesk } from '../desk.ts';
+import { t as tr } from '../i18n/index.ts';
 import { AttachButton, AttachList, useAttachments } from './Attachments.tsx';
 import { Icon } from './Icon.tsx';
 
@@ -43,10 +44,10 @@ export function ProjectKnowledge({ projectId, open }: { projectId: string; open?
       open={open}
     >
       <summary className="small">
-        Знания проекта: инструкции и файлы {k.data ? `(${k.data.files.length})` : ''}
+        {tr('board.knowledge.title')} {k.data ? `(${k.data.files.length})` : ''}
       </summary>
       <label className="field">
-        <span className="small muted">Инструкции — коротко: попадут в промпт куратора и каждого агента (с их следующего запуска)</span>
+        <span className="small muted">{tr('board.knowledge.instructionsHint')}</span>
         <textarea
           value={value}
           rows={4}
@@ -57,22 +58,22 @@ export function ProjectKnowledge({ projectId, open }: { projectId: string; open?
         <button
           className="btn small"
           disabled={busy || text === null}
-          onClick={() => void save({ instructions: value }, 'Инструкции сохранены')}
+          onClick={() => void save({ instructions: value }, tr('board.knowledge.instructionsSaved'))}
         >
-          Сохранить инструкции
+          {tr('board.knowledge.saveInstructions')}
         </button>
       </div>
       <div className="field">
-        <span className="small muted">Файлы проекта: куратор видит их и передаёт задачам{k.data ? ` · ${k.data.dir}` : ''}</span>
+        <span className="small muted">{tr('board.knowledge.filesHint')}{k.data ? ` · ${k.data.dir}` : ''}</span>
         <ul className="knowledge-files">
           {k.data?.files.map((f) => (
             <li key={f.name}>
-              <code>{f.name}</code> <span className="muted small">{Math.max(1, Math.round(f.size / 1024))} КБ</span>
+              <code>{f.name}</code> <span className="muted small">{tr('common.size.kb', { n: Math.max(1, Math.round(f.size / 1024)) })}</span>
               <button
                 className="icon-btn"
-                title="Убрать файл"
+                title={tr('board.knowledge.removeFile')}
                 disabled={busy}
-                onClick={() => void save({ remove: [f.name] }, 'Файл убран')}
+                onClick={() => void save({ remove: [f.name] }, tr('board.knowledge.fileRemoved'))}
               >
                 <Icon name="x" />
               </button>
@@ -94,11 +95,11 @@ export function ProjectKnowledge({ projectId, open }: { projectId: string; open?
             onClick={() =>
               void (async () => {
                 const files = await attach.payload();
-                await save({ files }, 'Файлы добавлены');
+                await save({ files }, tr('board.knowledge.filesAdded'));
               })()
             }
           >
-            Добавить в файлы проекта
+            {tr('board.knowledge.addFiles')}
           </button>
         </div>
       </div>
@@ -128,17 +129,17 @@ export function DiffDialog({ projectId, task, onClose }: { projectId: string; ta
       className="dialog"
       onClose={onClose}
     >
-      <h2>Дифф: {task.title}</h2>
+      <h2>{tr('board.diff.title', { title: task.title })}</h2>
       {diff.error && <div className="banner error">{diff.error}</div>}
       {d && (
         <>
           <p className="small">
-            <code>{d.branch}</code> → <code>{d.base}</code>: коммитов {d.ahead}
-            {d.dirty.length > 0 && <span className="warn"> · в worktree незакоммичено: {d.dirty.length}</span>}
+            <code>{d.branch}</code> → <code>{d.base}</code>: {tr('board.diff.commits', { n: d.ahead })}
+            {d.dirty.length > 0 && <span className="warn"> · {tr('board.diff.dirty', { n: d.dirty.length })}</span>}
           </p>
-          <pre className="diff-stat">{d.stat || 'Изменений нет'}</pre>
+          <pre className="diff-stat">{d.stat || tr('board.diff.noChanges')}</pre>
           <p className="muted small">
-            Влить вручную: <code>git merge --no-ff {d.branch}</code> в {d.base}.
+            {tr('board.diff.mergeManually')} <code>git merge --no-ff {d.branch}</code> {tr('board.diff.into')} {d.base}.
           </p>
         </>
       )}
@@ -147,7 +148,7 @@ export function DiffDialog({ projectId, task, onClose }: { projectId: string; ta
           className="btn"
           onClick={() => dialog.current?.close()}
         >
-          Закрыть
+          {tr('common.close')}
         </button>
       </div>
     </dialog>

@@ -130,7 +130,7 @@ impl Telegram {
                 self.set_update(Some(UpdCard { state: UpdState::Applying, started, ..c }));
                 Some("Обновление запущено".into())
             }
-            Err(e) if e == crate::update::ALREADY => Some(e),
+            Err(e) if crate::update::is_already(&e) => Some(e),
             Err(e) => {
                 let s = desk.updater.status().await;
                 if s.state == "failed" && s.run_started.is_some_and(|r| r >= t0) {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { ProjectSettings, QualityCheckSetting, QualitySettings, QualitySuggestion, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
+import { t } from '../i18n/index.ts';
 import { Field, Toggle } from './SettingsView.tsx';
 import { ReviewPrecisionHint } from './ReviewPrecision.tsx';
 import { VisualChecksSettings } from './VisualChecks.tsx';
@@ -81,8 +82,8 @@ function fromDraft(d: Draft, orig: QualitySettings): QualitySettings {
     .filter((c) => c.command.trim())
     .map((c) => {
       const o: QualityCheckSetting = { name: c.name.trim() || c.command.trim().slice(0, 40), command: c.command.trim() };
-      const t = int(c.timeout);
-      if (t) o.timeout = t;
+      const timeout = int(c.timeout);
+      if (timeout) o.timeout = timeout;
       if (c.onlyIf.trim()) o.onlyIf = c.onlyIf.trim();
       if (c.repo.trim()) o.repo = c.repo.trim();
       return o;
@@ -150,11 +151,10 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
   const off = d.checks.length === 0 && d.mode === 'off';
   return (
     <section className="card">
-      <div className="card-title">Проверка перед слиянием</div>
+      <div className="card-title">{t('settings.q.title')}</div>
       <p className="small muted">
-        Агент сказал «готово» — до слияния панель сама вливает базовую ветку в ветку задачи, прогоняет проверки в её worktree и, если
-        включено, зовёт независимого ревьюера. Не прошло — задача обратно в Running с выводом. Действует сразу, без перезапуска.
-        {off && ' Проверок пока нет — не подключено.'}
+        {t('settings.q.hint')}
+        {off && ` ${t('settings.q.noChecks')}`}
       </p>
       <div className="quality-rows">
         {d.checks.map((c, i) => (
@@ -163,35 +163,35 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
             key={i}
           >
             <input
-              aria-label="Название"
-              placeholder="название"
+              aria-label={t('settings.q.name')}
+              placeholder={t('settings.q.namePh')}
               value={c.name}
               onChange={(e) => setCheck(i, { name: e.target.value })}
             />
             <input
               className="q-cmd"
-              aria-label="Команда"
-              placeholder="команда (sh), например cargo test"
+              aria-label={t('settings.q.command')}
+              placeholder={t('settings.q.commandPh')}
               value={c.command}
               onChange={(e) => setCheck(i, { command: e.target.value })}
             />
             <input
-              aria-label="Таймаут, с"
-              placeholder="900 с"
+              aria-label={t('settings.q.timeout')}
+              placeholder={t('settings.q.timeoutPh')}
               inputMode="numeric"
               value={c.timeout}
               onChange={(e) => setCheck(i, { timeout: e.target.value })}
             />
             <input
               className="q-only"
-              aria-label="Только если поменялись"
-              placeholder="только если поменялись: web/**"
+              aria-label={t('settings.q.onlyIf')}
+              placeholder={t('settings.q.onlyIfPh')}
               value={c.onlyIf}
               onChange={(e) => setCheck(i, { onlyIf: e.target.value })}
             />
             <input
-              aria-label="Репозиторий"
-              placeholder="репозиторий: все"
+              aria-label={t('settings.q.repo')}
+              placeholder={t('settings.q.repoPh')}
               value={c.repo}
               onChange={(e) => setCheck(i, { repo: e.target.value })}
             />
@@ -205,7 +205,7 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
                 )
               }
             >
-              Убрать
+              {t('settings.q.remove')}
             </button>
           </div>
         ))}
@@ -216,14 +216,14 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
           key={n}
         >
           <span>
-            ⚠ «{n}» нестабильна: падала и проходила с повтора {flaky.data?.checks[n]?.count} раз — стоит починить тест.
+            {t('settings.q.flaky', { name: n, count: flaky.data?.checks[n]?.count ?? 0 })}
           </span>
           <button
             type="button"
             className="btn small ghost"
             onClick={() => void resetFlaky(n)}
           >
-            Починил — сбросить
+            {t('settings.q.flakyReset')}
           </button>
         </div>
       ))}
@@ -232,10 +232,10 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
         className="btn small"
         onClick={() => set('checks', [...d.checks, { name: '', command: '', timeout: '', onlyIf: '', repo: '' }])}
       >
-        + Проверка
+        {t('settings.q.addCheck')}
       </button>
       <label className="field wide">
-        <span>Известные красные тесты (красные на базе)</span>
+        <span>{t('settings.q.knownRed')}</span>
         <textarea
           rows={3}
           placeholder="server: src/old.test.ts, **/proxied-fetch*"
@@ -243,14 +243,13 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
           onChange={(e) => set('knownRed', e.target.value)}
         />
         <small className="muted">
-          Строка на репозиторий: «имя: файлы тестов через запятую» (без имени — для всех). Проверка, упавшая только на них, слияние не держит, новое падение держит; агент видит список в
-          сообщении задачи.
+          {t('settings.q.knownRedHint')}
         </small>
       </label>
-      {sugg.data && !sugg.data.connected && <p className="small muted">У проекта нет своей доски — не подключено.</p>}
+      {sugg.data && !sugg.data.connected && <p className="small muted">{t('settings.q.noBoard')}</p>}
       {suggestions.length > 0 && (
         <>
-          <p className="small muted">Подсказки по файлам репозитория (сами не включаются):</p>
+          <p className="small muted">{t('settings.q.suggest')}</p>
           <ul className="quality-suggest">
             {suggestions.map((s) => (
               <li key={s.command}>
@@ -259,7 +258,7 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
                   className="btn small"
                   onClick={() => set('checks', [...d.checks, { name: s.name, command: s.command, timeout: String(s.timeout), onlyIf: s.onlyIf ?? '', repo: '' }])}
                 >
-                  Добавить
+                  {t('common.add')}
                 </button>
                 <code>{s.command}</code>
                 <span className="small muted">{s.why}</span>
@@ -270,7 +269,7 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
       )}
       {(sugg.data?.claudeMd.length ?? 0) > 0 && (
         <details>
-          <summary className="small muted">Проверки из CLAUDE.md (агент и так видит их в Review)</summary>
+          <summary className="small muted">{t('settings.q.claudeMd')}</summary>
           <ul className="small">
             {sugg.data?.claudeMd.map((l, i) => (
               <li key={i}>{l}</li>
@@ -281,39 +280,39 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
       <Toggle
         checked={d.presync}
         onChange={(v) => set('presync', v)}
-        label="Влить базовую ветку в ветку задачи перед проверками"
-        hint="конфликт — агенту, пока у него есть контекст, а не при слиянии"
+        label={t('settings.q.presync')}
+        hint={t('settings.q.presyncHint')}
       />
       <div className="settings-grid">
         <Field
-          label="Независимое ревью"
-          hint="короткая сессия только на чтение, по возможности на другой модели"
+          label={t('settings.q.review')}
+          hint={t('settings.q.reviewHint')}
         >
           <select
             value={d.mode}
             onChange={(e) => set('mode', e.target.value as Draft['mode'])}
           >
-            <option value="off">Выключено</option>
-            <option value="big">Для крупных и чувствительных правок</option>
-            <option value="always">Всегда</option>
+            <option value="off">{t('common.off')}</option>
+            <option value="big">{t('settings.q.modeBig')}</option>
+            <option value="always">{t('settings.q.modeAlways')}</option>
           </select>
           <ReviewPrecisionHint projectId={project.id} />
         </Field>
         {d.mode !== 'off' && (
           <>
             <Field
-              label="Модель ревьюера"
-              hint="пусто — другая, чем у агента"
+              label={t('settings.q.model')}
+              hint={t('settings.q.modelHint')}
             >
               <input
                 value={d.model}
-                placeholder="другая, чем у агента"
+                placeholder={t('settings.q.modelHint')}
                 onChange={(e) => set('model', e.target.value)}
               />
             </Field>
             <Field
-              label="Потолок токенов ревью"
-              hint="дальше ревью прерывается и слияние не держит"
+              label={t('settings.q.maxTokens')}
+              hint={t('settings.q.maxTokensHint')}
             >
               <input
                 inputMode="numeric"
@@ -327,8 +326,8 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
         {d.mode === 'big' && (
           <>
             <Field
-              label="Крупный дифф, строк"
-              hint="больше — ревью"
+              label={t('settings.q.bigLines')}
+              hint={t('settings.q.bigLinesHint')}
             >
               <input
                 inputMode="numeric"
@@ -338,20 +337,20 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
               />
             </Field>
             <Field
-              label="Чувствительные пути"
-              hint="через запятую: **/migrations/**, *.sql"
+              label={t('settings.q.sensitive')}
+              hint={t('settings.q.sensitiveHint')}
             >
               <input
                 value={d.sensitive}
-                placeholder="не заданы"
+                placeholder={t('settings.q.notSet')}
                 onChange={(e) => set('sensitive', e.target.value)}
               />
             </Field>
           </>
         )}
         <Field
-          label="Другая модель после возвратов"
-          hint="столько возвратов подряд — перезапуск на другой модели; 0 — никогда"
+          label={t('settings.q.retryAfter')}
+          hint={t('settings.q.retryAfterHint')}
         >
           <input
             inputMode="numeric"
@@ -361,8 +360,8 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
           />
         </Field>
         <Field
-          label="Возвратов до остановки"
-          hint="следующий провал — стоп и сводка куратору"
+          label={t('settings.q.maxReturns')}
+          hint={t('settings.q.maxReturnsHint')}
         >
           <input
             inputMode="numeric"
@@ -372,8 +371,8 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
           />
         </Field>
         <Field
-          label="Повтор упавшей проверки"
-          hint="раз на том же коммите; прошла с повтора — «нестабильна»; таймаут — не больше раза; 0 — без повтора"
+          label={t('settings.q.flakyRetries')}
+          hint={t('settings.q.flakyRetriesHint')}
         >
           <input
             inputMode="numeric"
@@ -383,26 +382,26 @@ export function QualitySettingsCard({ project, onSaved }: { project: ProjectSett
           />
         </Field>
         <Field
-          label="Модели для перезапуска"
-          hint="через запятую; пусто — запасные из цепочки задач"
+          label={t('settings.q.retryModels')}
+          hint={t('settings.q.retryModelsHint')}
         >
           <input
             value={d.retryModels}
-            placeholder="из цепочки задач"
+            placeholder={t('settings.q.retryModelsPh')}
             onChange={(e) => set('retryModels', e.target.value)}
           />
         </Field>
       </div>
       {error && <div className="banner error">{error}</div>}
       <div className="settings-save">
-        {saved && !dirty && <span className="small muted">Сохранено · действует сразу</span>}
+        {saved && !dirty && <span className="small muted">{t('settings.app.saved')}</span>}
         <button
           type="button"
           className="btn primary"
           disabled={busy || !dirty}
           onClick={() => void save()}
         >
-          {busy ? 'Сохраняю…' : 'Сохранить проверки'}
+          {busy ? t('common.saving') : t('settings.q.save')}
         </button>
       </div>
       <VisualChecksSettings

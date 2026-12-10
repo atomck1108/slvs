@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApi, useDeskEvents } from '../api.ts';
 import { refreshesCliproxy } from '../modelsEvents.ts';
+import { t } from '../i18n/index.ts';
 import type { Status } from './cliproxy-settings/types.ts';
 import { StatusCard, KeysCard } from './cliproxy-settings/StatusCard.tsx';
 import { ConfigCard } from './cliproxy-settings/ConfigCard.tsx';
@@ -17,14 +18,14 @@ import './CliproxySettings.css';
 
 export function CliproxySettings() {
   const [tick, setTick] = useState(0);
-  const reload = () => setTick((t) => t + 1);
+  const reload = () => setTick((n) => n + 1);
   // Прокси поднят сторожем или перезапущен из другого места — состояние и списки свежие.
   useDeskEvents((e) => {
     if (refreshesCliproxy(e)) reload();
   });
   const st = useApi<Status>('/api/cliproxy/status', tick);
   const s = st.data;
-  if (!s) return <div className="page-loading">{st.error ?? 'Проверяю CLIProxy…'}</div>;
+  if (!s) return <div className="page-loading">{st.error ?? t('integrations.cliproxy.checking')}</div>;
   return (
     <div className="cpx">
       <StatusCard

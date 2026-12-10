@@ -238,7 +238,7 @@ pub fn view(desk: &Desk, pid: &str) -> Value {
     json!({
         "enabled": s.enabled,
         "models": if s.non_claude_only { "nonClaude" } else { "all" },
-        "engine": "Встроенный индекс символов (эвристики, без LLM, локально)",
+        "engine": desk.config().lang.tr("Встроенный индекс символов (эвристики, без LLM, локально)", "Built-in symbol index (heuristics, no LLM, local)"),
         "languages": ["Rust", "TypeScript/JavaScript", "GDScript", "Python", "C/C++", "Go"],
         "tools": TOOLS,
         "toolTokens": tokens,

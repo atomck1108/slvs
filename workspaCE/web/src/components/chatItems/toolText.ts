@@ -1,3 +1,5 @@
+import { t } from '../../i18n/index.ts';
+
 export function str(value: unknown): string {
   return typeof value === 'string' ? value : value === undefined || value === null ? '' : JSON.stringify(value);
 }
@@ -21,7 +23,7 @@ export function toolSummary(name: string, input: unknown, short: (p: string) => 
     case 'Glob':
       return str(i.pattern);
     case 'Grep':
-      return `${str(i.pattern)}${i.path ? `  в ${short(str(i.path))}` : ''}`;
+      return `${str(i.pattern)}${i.path ? `  ${t('chat.toolText.in')} ${short(str(i.path))}` : ''}`;
     case 'WebFetch':
       return str(i.url);
     case 'WebSearch':
@@ -30,7 +32,7 @@ export function toolSummary(name: string, input: unknown, short: (p: string) => 
     case 'Task':
       return str(i.description);
     case 'TodoWrite':
-      return Array.isArray(i.todos) ? `${i.todos.length} пунктов` : '';
+      return Array.isArray(i.todos) ? t('chat.toolText.todos', { n: i.todos.length }) : '';
     case 'Skill':
       return str(i.skill);
     default:
@@ -51,5 +53,5 @@ export function toolLabel(name: string): string {
 
 export function clipLines(text: string, max = 60): string {
   const lines = text.split('\n');
-  return lines.length > max ? `${lines.slice(0, max).join('\n')}\n… ещё ${lines.length - max} строк` : text;
+  return lines.length > max ? `${lines.slice(0, max).join('\n')}\n${t('chat.toolText.moreLines', { n: lines.length - max })}` : text;
 }

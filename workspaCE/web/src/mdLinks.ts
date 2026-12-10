@@ -3,7 +3,7 @@
 /** Применяет fn к тексту вне блоков кода и инлайн-кода. */
 export function outsideCode(md: string, fn: (text: string) => string): string {
   return md
-    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
+    .split(/(\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60)/g)
     .map((part, i) => (i % 2 === 1 ? part : fn(part)))
     .join('');
 }

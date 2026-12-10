@@ -6,21 +6,48 @@ pub(super) async fn route_list(State(desk): State<AppState>) -> Result<Response,
     Ok(Json(view(&desk, &store)).into_response())
 }
 
-pub(super) fn body(bytes: &Bytes) -> Result<Value, ApiError> {
-    serde_json::from_slice(bytes).map_err(|e| err(400, format!("Некорректный JSON: {e}")))
+pub(super) fn body(bytes: &Bytes, lang: Lang) -> Result<Value, ApiError> {
+    serde_json::from_slice(bytes).map_err(|e| err(400, format!("{}: {e}", lang.tr("Некорректный JSON", "Invalid JSON"))))
+}
+
+/// «Нет проекта «id»».
+fn no_project(lang: Lang, id: &str) -> ApiError {
+    err(
+        404,
+        match lang {
+            Lang::Ru => format!("Нет проекта «{id}»"),
+            Lang::En => format!("No project \"{id}\""),
+        },
+    )
+}
+
+/// «Проект «id» уже есть».
+fn project_exists(lang: Lang, id: &str) -> ApiError {
+    err(
+        409,
+        match lang {
+            Lang::Ru => format!("Проект «{id}» уже есть"),
+            Lang::En => format!("Project \"{id}\" already exists"),
+        },
+    )
+}
+
+fn name_required(lang: Lang) -> ApiError {
+    err(400, lang.tr("У проекта должно быть название", "The project needs a name"))
 }
 
 /// `PUT /api/settings/projects/:pid` — запись проекта целиком (неизвестные странице ключи остаются).
 pub(super) async fn route_put(State(desk): State<AppState>, UrlPath(pid): UrlPath<String>, bytes: Bytes) -> Result<Response, ApiError> {
-    let incoming = body(&bytes)?;
-    let Some(incoming) = incoming.as_object() else { return Err(err(400, "Нужен объект настроек проекта")) };
+    let lang = desk.config().lang;
+    let incoming = body(&bytes, lang)?;
+    let Some(incoming) = incoming.as_object() else { return Err(err(400, lang.tr("Нужен объект настроек проекта", "Project settings object expected"))) };
     let _lock = store_lock();
     let mut store = current_store(&desk)?;
-    let list = projects_mut(&mut store)?;
+    let list = projects_mut(&mut store, lang)?;
     let Some(entry) = list.iter_mut().find(|p| p["id"].as_str() == Some(&pid)) else {
-        return Err(err(404, format!("Нет проекта «{pid}»")));
+        return Err(no_project(lang, &pid));
     };
-    let obj = entry.as_object_mut().ok_or_else(|| err(500, "Хранилище повреждено"))?;
+    let obj = entry.as_object_mut().ok_or_else(|| err(500, store_damaged(lang)))?;
     for (k, v) in incoming {
         if matches!(k.as_str(), "id" | "secrets" | "running" | "foundRepos") {
             continue;
@@ -33,10 +60,10 @@ pub(super) async fn route_put(State(desk): State<AppState>, UrlPath(pid): UrlPat
     }
     strip_secret_fields(obj);
     if obj.get("name").and_then(Value::as_str).is_none_or(|n| n.trim().is_empty()) {
-        return Err(err(400, "У проекта должно быть название"));
+        return Err(name_required(lang));
     }
     let cfg = validate(&desk, &store)?;
-    save_store(&desk.paths.data_dir, &store).map_err(|e| err(500, format!("Не сохранить настройки: {e:#}")))?;
+    save_store(&desk.paths.data_dir, &store).map_err(|e| err(500, format!("{}: {e:#}", lang.tr("Не сохранить настройки", "Could not save settings"))))?;
     apply(&desk, cfg);
     tracing::info!("настройки проекта {pid} сохранены и применены");
     Ok(Json(view(&desk, &store)).into_response())
@@ -44,24 +71,28 @@ pub(super) async fn route_put(State(desk): State<AppState>, UrlPath(pid): UrlPat
 
 /// `POST /api/settings/projects` — новый проект `{ id, name }`: git `ask`, без автономии, без Redmine.
 pub(super) async fn route_create(State(desk): State<AppState>, bytes: Bytes) -> Result<Response, ApiError> {
-    let b = body(&bytes)?;
+    let lang = desk.config().lang;
+    let b = body(&bytes, lang)?;
     if b.get("source").is_some_and(|s| !s.is_null()) {
-        return create_from_source(&desk, &b).await;
+        return create_from_source(&desk, &b, lang).await;
     }
     let id = b["id"].as_str().unwrap_or("").trim().to_string();
     let name = b["name"].as_str().unwrap_or("").trim().to_string();
     if !config::valid_project_id(&id) {
-        return Err(err(400, "id проекта: латиница в нижнем регистре, цифры и «-», до 40 знаков"));
+        return Err(err(
+            400,
+            lang.tr("id проекта: латиница в нижнем регистре, цифры и «-», до 40 знаков", "Project id: lowercase Latin letters, digits and \"-\", up to 40 characters"),
+        ));
     }
     if name.is_empty() {
-        return Err(err(400, "У проекта должно быть название"));
+        return Err(name_required(lang));
     }
     let _lock = store_lock();
     let mut store = current_store(&desk)?;
     if has_project(&store, &id) {
-        return Err(err(409, format!("Проект «{id}» уже есть")));
+        return Err(project_exists(lang, &id));
     }
-    let list = projects_mut(&mut store)?;
+    let list = projects_mut(&mut store, lang)?;
     let mut entry = json!({ "id": id, "name": name, "repos": [], "git": "ask", "autonomy": "ask", "mcpPerTask": crate::board::mcp_pick::AUTO });
     if let Some(cwd) = b["cwd"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         entry["claude"] = json!({ "cwd": cwd });
@@ -75,7 +106,7 @@ pub(super) async fn route_create(State(desk): State<AppState>, bytes: Bytes) -> 
 }
 
 /// Новый проект из папки или ссылки GitHub/GitLab (клонирование — `project_source.rs`).
-async fn create_from_source(desk: &crate::Desk, b: &Value) -> Result<Response, ApiError> {
+async fn create_from_source(desk: &crate::Desk, b: &Value, lang: Lang) -> Result<Response, ApiError> {
     let taken: Vec<String> = project_entries(&current_store(desk)?).filter_map(|p| p["id"].as_str().map(String::from)).collect();
     // Клонирование — без блокировки хранилища; запись — под ней, по свежему хранилищу.
     let new = crate::project_source::build(b, &desk.env.home(), &taken).await?;
@@ -83,14 +114,14 @@ async fn create_from_source(desk: &crate::Desk, b: &Value) -> Result<Response, A
     let _lock = store_lock();
     let mut store = current_store(desk)?;
     if has_project(&store, &id) {
-        return Err(err(409, format!("Проект «{id}» уже есть")));
+        return Err(project_exists(lang, &id));
     }
-    let list = projects_mut(&mut store)?;
+    let list = projects_mut(&mut store, lang)?;
     list.push(new.entry);
     validate(desk, &store)?;
     save_store(&desk.paths.data_dir, &store).map_err(internal)?;
     if let Some((name, value)) = new.secret {
-        set_secret(&desk.paths.data_dir, &id, name, &value).map_err(|e| err(500, format!("Проект создан, но токен не сохранён: {e:#}")))?;
+        set_secret(&desk.paths.data_dir, &id, name, &value).map_err(|e| err(500, format!("{}: {e:#}", lang.tr("Проект создан, но токен не сохранён", "Project created, but the token was not saved"))))?;
     }
     // Токен клонирования входит в конфиг проекта — собрать конфиг уже с ним.
     apply(desk, validate(desk, &store)?);
@@ -100,16 +131,17 @@ async fn create_from_source(desk: &crate::Desk, b: &Value) -> Result<Response, A
 
 /// `DELETE /api/settings/projects/:pid` — убрать проект из настроек. Файлы на диске не трогаются.
 pub(super) async fn route_delete(State(desk): State<AppState>, UrlPath(pid): UrlPath<String>) -> Result<Response, ApiError> {
+    let lang = desk.config().lang;
     let lock = store_lock();
     let mut store = current_store(&desk)?;
-    let list = projects_mut(&mut store)?;
+    let list = projects_mut(&mut store, lang)?;
     let before = list.len();
     list.retain(|p| p["id"].as_str() != Some(&pid));
     if list.len() == before {
-        return Err(err(404, format!("Нет проекта «{pid}»")));
+        return Err(no_project(lang, &pid));
     }
     if list.is_empty() {
-        return Err(err(400, "Последний проект удалить нельзя"));
+        return Err(err(400, lang.tr("Последний проект удалить нельзя", "The last project cannot be removed")));
     }
     let cfg = validate(&desk, &store)?;
     save_store(&desk.paths.data_dir, &store).map_err(internal)?;
@@ -127,11 +159,12 @@ pub(super) async fn route_delete(State(desk): State<AppState>, UrlPath(pid): Url
 
 /// `POST /api/settings/projects/order` — `{ ids: [...] }`: порядок проектов (первый — главный).
 pub(super) async fn route_order(State(desk): State<AppState>, bytes: Bytes) -> Result<Response, ApiError> {
-    let b = body(&bytes)?;
+    let lang = desk.config().lang;
+    let b = body(&bytes, lang)?;
     let ids: Vec<String> = b["ids"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
     let _lock = store_lock();
     let mut store = current_store(&desk)?;
-    let list = projects_mut(&mut store)?;
+    let list = projects_mut(&mut store, lang)?;
     list.sort_by_key(|p| ids.iter().position(|i| Some(i.as_str()) == p["id"].as_str()).unwrap_or(usize::MAX));
     let cfg = validate(&desk, &store)?;
     save_store(&desk.paths.data_dir, &store).map_err(internal)?;
@@ -142,14 +175,15 @@ pub(super) async fn route_order(State(desk): State<AppState>, bytes: Bytes) -> R
 /// `POST /api/settings/projects/:pid/secrets` — `{ "redmineApiKey": "…" }` задать, `null` — убрать.
 /// Значения назад не отдаются: только «задан»/«не задан».
 pub(super) async fn route_secrets(State(desk): State<AppState>, UrlPath(pid): UrlPath<String>, bytes: Bytes) -> Result<Response, ApiError> {
-    let b = body(&bytes)?;
+    let lang = desk.config().lang;
+    let b = body(&bytes, lang)?;
     let _lock = store_lock();
     let store = current_store(&desk)?;
     if !has_project(&store, &pid) {
-        return Err(err(404, format!("Нет проекта «{pid}»")));
+        return Err(no_project(lang, &pid));
     }
     let mut secrets = read_secrets(&desk.paths.data_dir);
-    let all = secrets.as_object_mut().ok_or_else(|| err(500, "Секреты повреждены"))?;
+    let all = secrets.as_object_mut().ok_or_else(|| err(500, lang.tr("Секреты повреждены", "Secrets are damaged")))?;
     let mine = all.entry(pid.clone()).or_insert_with(|| json!({}));
     for k in SECRET_KEYS {
         match b.get(k) {
@@ -184,6 +218,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/settings/projects/{pid}", axum::routing::put(route_put).delete(route_delete))
         .route("/api/settings/projects/{pid}/secrets", post(route_secrets))
         .route("/api/settings/app", post(route_app))
+        .route("/api/onboarding", get(route_onboarding))
+        .route("/api/lang", get(route_lang))
         .merge(crate::board::selfproj::routes())
         .merge(crate::board::style::routes())
 }

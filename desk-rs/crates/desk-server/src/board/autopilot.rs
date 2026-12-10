@@ -463,19 +463,20 @@ pub fn status(desk: &Desk, pid: &str) -> Value {
     let m = desk.board.memory.get(pid, &Agent::Curator);
     let on = desk.config().board.auto.continue_secs > 0 && desk.config().board.memory.enabled;
     let line = m.plan.line();
+    let lang = desk.config().lang;
     let (kind, text) = if !on {
-        ("off", "активный режим выключен".to_string())
+        ("off", lang.tr("активный режим выключен", "active mode is off").to_string())
     } else if m.auto.paused {
-        ("paused", "на паузе".to_string())
+        ("paused", lang.tr("на паузе", "paused").to_string())
     } else if let Some(r) = &m.auto.stopped {
-        ("stopped", format!("встал: {r}"))
+        ("stopped", format!("{} {r}", lang.tr("встал:", "stopped:")))
     } else if let Some(r) = &m.auto.waiting {
         ("waiting", r.clone())
     } else if let Some(c) = m.plan.current() {
         let pos = line.as_deref().and_then(|l| l.strip_prefix("План: ")).and_then(|l| l.split(' ').next()).unwrap_or("").to_string();
-        ("active", format!("активен · пункт {pos} · {}", store::clip(&c.text, 60)))
+        ("active", format!("{} {pos} · {}", lang.tr("активен · пункт", "active · step"), store::clip(&c.text, 60)))
     } else {
-        ("idle", "в плане нет открытых пунктов".to_string())
+        ("idle", lang.tr("в плане нет открытых пунктов", "no open steps in the plan").to_string())
     };
     json!({ "kind": kind, "text": text, "paused": m.auto.paused, "dayTurns": m.auto.day_turns, "line": line })
 }

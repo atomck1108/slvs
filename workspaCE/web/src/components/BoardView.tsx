@@ -10,11 +10,13 @@ import type {
 } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
 import { useDesk } from '../desk.ts';
+import { t as tr, useLang } from '../i18n/index.ts';
 import { relativeTime } from '../format.ts';
 import { RedmineRepoStrip, useRedmineCardFilter } from './RedmineBoard.tsx';
 import { Icon } from './Icon.tsx';
 import { RedmineCards, useRedmineBoard } from './RedmineBoardCards.tsx';
 import { extraCount } from '../boardColumns.ts';
+import { EMPTY } from '../onboardingText.ts';
 import { useModels } from './ModelPicker.tsx';
 import { useBoardProgress } from './TaskProgress.tsx';
 import { DiffDialog } from './NativeBoard.tsx';
@@ -43,9 +45,12 @@ interface Props {
   tick: number;
   agentId: string | null;
   onCoordinator: (session: SessionState) => void;
+  /** Открыть чат куратора проекта (подсказка на пустой доске). */
+  onCurator?: () => void;
 }
 
-export function BoardView({ project, tick, agentId }: Props) {
+export function BoardView({ project, tick, agentId, onCurator }: Props) {
+  useLang();
   const { notify } = useDesk();
   const board = useApi<BoardState>(`/api/p/${project.id}/board`, tick);
   const cardFilter = useRedmineCardFilter(board.data);
@@ -85,8 +90,8 @@ export function BoardView({ project, tick, agentId }: Props) {
         json: model === undefined ? { action } : { action, model },
       });
       const route = res && typeof res === 'object' && 'route' in res ? res.route : null;
-      if (route?.changed && route.model) notify(`Grok сменил модель на ${modelName(route.model, models.data)}: ${route.reason}`, 'info');
-      else notify('Переход поставлен в очередь доски', 'ok');
+      if (route?.changed && route.model) notify(tr('board.view.routeChanged', { model: modelName(route.model, models.data), reason: route.reason ?? '' }), 'info');
+      else notify(tr('board.view.queuedMove'), 'ok');
     });
 
   const reroute = (t: AgtxTask) =>
@@ -112,11 +117,11 @@ export function BoardView({ project, tick, agentId }: Props) {
     if (col?.statuses.includes(t.status)) return; // своя колонка: порядок меняется броском на карточку
     const action = columnDropAction(t.status, column, data?.gitPolicy);
     if (!action) {
-      notify(`Из ${STATUS_LABEL[t.status]} в ${col?.label ?? column} задачу не перенести — только вперёд по этапам`, 'info');
+      notify(tr('board.view.cannotMove', { from: STATUS_LABEL[t.status], to: col?.label ?? column }), 'info');
       return;
     }
     if (isFrozen(t) && (LAUNCHES.has(action) || action === 'move_to_review')) {
-      notify('Задача заморожена: сначала разморозьте её', 'info');
+      notify(tr('board.view.frozenFirst'), 'info');
       return;
     }
     const label = nativeActions(t.status, data?.gitPolicy).find((a) => a.action === action)?.label ?? action;
@@ -193,10 +198,10 @@ export function BoardView({ project, tick, agentId }: Props) {
     <div className="page board-page">
       <header className="page-head">
         <div>
-          <h1>Доска · {project.name}</h1>
+          <h1>{tr('board.view.title', { name: project.name })}</h1>
           <p className="muted">
             {data &&
-              `Задач ${data.tasks.length + rb.total} · агентов в работе ${data.tasks.filter((t) => t.phaseStatus === 'working' && !t.prePlan).length} из ${data.maxParallel ?? 3}${data.tasks.some((t) => t.prePlan) ? ` + предплан ${data.tasks.filter((t) => t.prePlan).length}` : ''}${data.tasks.some((t) => t.phaseStatus === 'queued') ? ` · в очереди ${data.tasks.filter((t) => t.phaseStatus === 'queued').length}` : ''} · git: ${data.gitPolicy === 'ask' ? 'ask (вливаете вы)' : 'merge'}`}
+              `${tr('board.view.summary', { tasks: data.tasks.length + rb.total, working: data.tasks.filter((t) => t.phaseStatus === 'working' && !t.prePlan).length, max: data.maxParallel ?? 3 })}${data.tasks.some((t) => t.prePlan) ? ` + ${tr('board.view.prePlan', { n: data.tasks.filter((t) => t.prePlan).length })}` : ''}${data.tasks.some((t) => t.phaseStatus === 'queued') ? ` · ${tr('board.view.inQueue', { n: data.tasks.filter((t) => t.phaseStatus === 'queued').length })}` : ''} · git: ${data.gitPolicy === 'ask' ? tr('board.view.gitAsk') : 'merge'}`}
           </p>
         </div>
         <div className="board-tools">
@@ -206,23 +211,23 @@ export function BoardView({ project, tick, agentId }: Props) {
               className="input small board-search"
               type="search"
               value={query}
-              placeholder="#12 или слово"
-              title="Найти задачу по номеру или заголовку"
+              placeholder={tr('board.view.searchPlaceholder')}
+              title={tr('board.view.searchTitle')}
               onChange={(e) => setQuery(e.target.value)}
             />
             <button
               className="btn ghost"
-              title="Вид карточек (сохраняется в настройках доски)"
+              title={tr('board.view.cardViewTitle')}
               onClick={() => void saveColumns({ compact: !compact })}
             >
-              {compact ? 'Подробно' : 'Компактно'}
+              {compact ? tr('board.view.detailed') : tr('board.view.compact')}
             </button>
             <button
               className="btn ghost"
-              title="Токены, стоимость и время задач и куратора"
+              title={tr('board.view.statsTitle')}
               onClick={() => setStatsOf('project')}
             >
-              Статистика
+              {tr('board.view.stats')}
             </button>
             <ColumnSettingsMenu
               settings={columnSettings}
@@ -234,9 +239,9 @@ export function BoardView({ project, tick, agentId }: Props) {
             <button
               className="btn ghost board-models-btn"
               onClick={() => setSettings(true)}
-              title="Настройки доски: модели агентов"
+              title={tr('board.view.settingsTitle')}
             >
-              <Icon name="settings" /> Агенты: <ModelTag
+              <Icon name="settings" /> {tr('board.view.agents')} <ModelTag
                 id={data.models.defaultModel ?? (data.models.routerOn ? 'auto' : null)}
                 info={models.data}
               />
@@ -247,12 +252,12 @@ export function BoardView({ project, tick, agentId }: Props) {
             disabled={!data}
             onClick={() => setNewTask(true)}
           >
-            <Icon name="plus" /> Задача
+            <Icon name="plus" /> {tr('board.view.task')}
           </button>
           <button
             className="icon-btn"
             onClick={() => void board.reload(true)}
-            title="Перечитать доску"
+            title={tr('board.view.reload')}
           >
             <Icon
               name="refresh"
@@ -278,6 +283,22 @@ export function BoardView({ project, tick, agentId }: Props) {
             : setRevealed((s) => new Set(s).add(key))
         }
       />
+      {data && !data.error && data.tasks.length + rb.total === 0 && (
+        <div className="board-empty">
+          <div>
+            <b>{EMPTY.boardTitle}</b>
+            <p className="muted small">{EMPTY.boardText}</p>
+          </div>
+          {onCurator && (
+            <button
+              className="btn primary"
+              onClick={onCurator}
+            >
+              {EMPTY.boardButton}
+            </button>
+          )}
+        </div>
+      )}
       <div
         className="board"
         style={{ gridTemplateColumns: `repeat(${Math.max(layout.visible.length, 1)}, minmax(220px, 1fr))` }}
@@ -293,7 +314,7 @@ export function BoardView({ project, tick, agentId }: Props) {
                 {col.label} <span className="tgroup-count">{items.length + extraCount(col, rb.counts)}</span>
                 <button
                   className="icon-btn board-col-hide"
-                  title="Скрыть колонку (вернуть — «скрытые» над доской или «Колонки»)"
+                  title={tr('board.view.hideColumn')}
                   onClick={() => {
                     setRevealed((s) => {
                       const n = new Set(s);
@@ -309,13 +330,13 @@ export function BoardView({ project, tick, agentId }: Props) {
                   />
                 </button>
               </h2>
-              {items.length + extraCount(col, rb.counts) === 0 && <div className="empty-small">Пусто</div>}
+              {items.length + extraCount(col, rb.counts) === 0 && <div className="empty-small">{tr('board.view.empty')}</div>}
               {col.key === 'done' && (items.length > 0 || Boolean(rb.counts.done)) && (
                 <button
                   className="link-btn small board-done-toggle"
                   onClick={() => setDoneOpen((o) => !o)}
                 >
-                  {doneOpen ? 'свернуть до заголовков' : 'показать карточки'}
+                  {doneOpen ? tr('board.view.collapse') : tr('board.view.showCards')}
                 </button>
               )}
               {col.key === 'done' && !doneOpen
@@ -403,7 +424,7 @@ export function BoardView({ project, tick, agentId }: Props) {
           onClose={() => setSettings(false)}
           onSaved={() => {
             setSettings(false);
-            notify('Настройки доски сохранены', 'ok');
+            notify(tr('board.view.settingsSaved'), 'ok');
             void board.reload(true);
           }}
         />
@@ -434,7 +455,7 @@ export function BoardView({ project, tick, agentId }: Props) {
           onClose={() => setNewTask(false)}
           onCreated={() => {
             setNewTask(false);
-            notify('Задача добавлена в Backlog', 'ok');
+            notify(tr('board.view.taskAdded'), 'ok');
             void board.reload(true);
           }}
         />

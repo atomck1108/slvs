@@ -5,7 +5,7 @@ use super::*;
 // ---------- HTTP ----------
 
 fn need_board(desk: &crate::Desk, pid: &str) -> Result<(), ApiError> {
-    if super::super::native(&desk.config(), pid) { Ok(()) } else { Err(ApiError::new(404, "У проекта нет своей доски")) }
+    if super::super::native(&desk.config(), pid) { Ok(()) } else { Err(super::super::no_board(&desk.config())) }
 }
 
 /// `?days=N` запроса; нет или не число — `default`.

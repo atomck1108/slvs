@@ -1,3 +1,5 @@
+import { t } from './i18n/index.ts';
+
 /** Эмбеддинги через BotHub (`GET /api/embed`, `desk-server/src/embed.rs`): типы и тексты карточки. */
 
 export type EmbedStats = {
@@ -24,16 +26,16 @@ export type EmbedStatus = {
 
 /** Главная строка: работает ли отбор по смыслу и почему нет. */
 export function embedLine(s: EmbedStatus): string {
-  if (!s.enabled) return 'Выключено настройкой bothubUsage.embeddings — уроки и память без отбора по смыслу.';
-  if (!s.key) return 'Нет ключа BotHub — уроки и память без отбора по смыслу (подключите BotHub на вкладке CLIProxy).';
+  if (!s.enabled) return t('settings.embed.disabled');
+  if (!s.key) return t('settings.embed.noKey');
   const dims = s.stats.dimensions ?? s.dimensions;
-  const model = `${s.model}${dims ? `, ${dims} измерений` : ''}`;
-  if (s.paused) return `BotHub недавно не ответил — пауза, пока без отбора (${model}).`;
-  return `Работает: ${model}${s.host ? ` через ${s.host}` : ''}.`;
+  const model = `${s.model}${dims ? `, ${t('settings.embed.dims', { n: dims })}` : ''}`;
+  if (s.paused) return t('settings.embed.paused', { model });
+  return s.host ? t('settings.embed.workingVia', { model, host: s.host }) : t('settings.embed.working', { model });
 }
 
 /** Строка о последнем запросе; запросов не было — `null`. */
 export function embedLastCall(s: EmbedStats): string | null {
   if (!s.calls || s.lastMs == null) return null;
-  return `Последний запрос: ${s.lastTexts ?? 0} текст. за ${s.lastMs} мс; всего ${s.calls} запр., ${s.texts} текст.`;
+  return t('settings.embed.lastCall', { last: s.lastTexts ?? 0, ms: s.lastMs, calls: s.calls, texts: s.texts });
 }

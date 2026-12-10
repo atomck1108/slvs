@@ -3,6 +3,7 @@ import type { ProjectInfo, WorkTaskDetail } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
 import { useDesk } from '../desk.ts';
 import { dateTime, formatFullTime, formatTime, relativeTime } from '../format.ts';
+import { t, tMap } from '../i18n/index.ts';
 import { workTaskActions } from '../prompts.ts';
 import { TaskChatButton } from './TaskChatButton.tsx';
 import { TaskPlanCard } from './AgentPlan.tsx';
@@ -18,7 +19,7 @@ import { TaskEfficiencyCard } from './Efficiency.tsx';
 import { TaskVisualCard } from './VisualChecks.tsx';
 import { TaskBudgetCard, TaskCostCard, TaskCostChip, scrollToCostCard, useTaskBudget, useTaskCost } from './Budget.tsx';
 
-const PRIORITY_LABEL: Record<string, string> = { urgent: 'срочно', high: 'высокий', low: 'низкий' };
+const PRIORITY_LABEL: Record<string, string> = tMap({ urgent: 'board.priority.urgent', high: 'board.priority.high', low: 'board.priority.low' });
 
 type Tab = 'about' | 'history' | 'note' | 'git';
 
@@ -51,7 +52,7 @@ export function WorkTaskDetailView({
   if (!task) {
     return (
       <div className="detail">
-        {error ? <div className="banner error">{error}</div> : <div className="detail-loading">{loading ? 'Загружаю задачу…' : ''}</div>}
+        {error ? <div className="banner error">{error}</div> : <div className="detail-loading">{loading ? t('board.detail.loading') : ''}</div>}
       </div>
     );
   }
@@ -62,7 +63,7 @@ export function WorkTaskDetailView({
     setCreating(true);
     try {
       await api(`/api/p/${project.id}/task/note?key=${encodeURIComponent(task.key)}`, { json: {} });
-      notify('Заметка создана', 'ok');
+      notify(t('board.work.noteCreated'), 'ok');
       setTab('note');
       void reload();
     } catch (e) {
@@ -82,12 +83,12 @@ export function WorkTaskDetailView({
         className="back-btn"
         onClick={onBack}
       >
-        <Icon name="back" /> Задачи
+        <Icon name="back" /> {t('board.detail.back')}
       </button>
 
       <header className="detail-head">
         <div className="detail-kicker">
-          <span className={`chip tiny src-${task.source}`}>{mark ? 'доска' : SOURCE_LABEL[task.source]}</span>
+          <span className={`chip tiny src-${task.source}`}>{mark ? t('board.source.board') : SOURCE_LABEL[task.source]}</span>
           {mark && <span>#{mark.number}</span>}
           {mark && task.pr && (
             <a
@@ -105,7 +106,7 @@ export function WorkTaskDetailView({
           {mark?.agtxId && (
             <span
               className="chip tiny muted"
-              title="Номер задачи на старой доске agtx"
+              title={t('board.work.agtxNumber')}
             >
               agtx {mark.agtxId.slice(0, 8)}
             </span>
@@ -117,7 +118,7 @@ export function WorkTaskDetailView({
               rel="noreferrer"
               className="kicker-link"
             >
-              {workTaskRefLabel(task) || 'ссылка'} <Icon
+              {workTaskRefLabel(task) || t('board.work.link')} <Icon
                 name="external"
                 size={13}
               />
@@ -130,19 +131,19 @@ export function WorkTaskDetailView({
         <h1>{task.title}</h1>
         <div className="detail-meta">
           <span className={`pill stage-${task.stage}`}>{task.statusLabel}</span>
-          {mark?.frozen && <span className="chip tiny frozen">{mark.curator ? 'делает куратор' : 'заморожена'}</span>}
+          {mark?.frozen && <span className="chip tiny frozen">{mark.curator ? t('board.card.byCurator') : t('board.card.frozen')}</span>}
           {mark && mark.priority !== 'normal' && <span className="chip tiny">{PRIORITY_LABEL[mark.priority] ?? mark.priority}</span>}
           {mark?.autoFlow && (
             <span
               className="chip tiny accent"
-              title="Автопуть: задача сама идёт до Done (git merge)"
+              title={t('board.work.autoFlow')}
             >
               {mark.autoFlow}
             </span>
           )}
-          {mark?.dormant && !mark.frozen && <span className="chip tiny muted">стоит: {mark.dormant}</span>}
+          {mark?.dormant && !mark.frozen && <span className="chip tiny muted">{t('board.work.onHold', { reason: mark.dormant })}</span>}
           {task.bug && <span>{task.bug.where}</span>}
-          {task.bug && <span>нашёл: {task.bug.foundBy}</span>}
+          {task.bug && <span>{t('board.work.foundBy', { name: task.bug.foundBy })}</span>}
           {task.issue?.labels.map((l) => (
             <span
               key={l}
@@ -151,7 +152,7 @@ export function WorkTaskDetailView({
               {l}
             </span>
           ))}
-          {task.updated && <span title={dateTime(task.updated)}>обновлена {relativeTime(task.updated)}</span>}
+          {task.updated && <span title={dateTime(task.updated)}>{t('board.detail.updatedAgo', { when: relativeTime(task.updated) })}</span>}
         </div>
         <div className="detail-actions">
           {mark?.redmine && project.features.redmine && (
@@ -167,7 +168,7 @@ export function WorkTaskDetailView({
               onClick={() => askClaude(task.key, analyze.text)}
               title={analyze.hint}
             >
-              <Icon name="claude" /> Разобрать с Claude
+              <Icon name="claude" /> {t('board.detail.analyzeWithClaude')}
             </button>
           )}
           <TaskChatButton target={workChatTarget(project.id, task)} />
@@ -175,9 +176,9 @@ export function WorkTaskDetailView({
             <a
               className="btn ghost"
               href={`#/p/${project.id}/board?task=${mark.number}`}
-              title="Карточка на доске"
+              title={t('board.work.boardCard')}
             >
-              На доске
+              {t('board.work.onBoard')}
             </a>
           )}
           {task.note ? (
@@ -185,7 +186,7 @@ export function WorkTaskDetailView({
               className="btn"
               href={task.note.obsidianUrl}
             >
-              <Icon name="note" /> Открыть в Obsidian
+              <Icon name="note" /> {t('board.detail.openObsidian')}
             </a>
           ) : (
             project.features.notes && (
@@ -194,14 +195,14 @@ export function WorkTaskDetailView({
                 disabled={creating}
                 onClick={() => void createNote()}
               >
-                <Icon name="plus" /> Создать заметку
+                <Icon name="plus" /> {t('board.detail.createNote')}
               </button>
             )
           )}
           <button
             className="btn ghost"
             onClick={() => void reload(true)}
-            title="Перечитать без кэша"
+            title={t('board.work.reloadNoCache')}
           >
             <Icon name="refresh" />
           </button>
@@ -214,7 +215,7 @@ export function WorkTaskDetailView({
             className="readiness-pct"
             title={
               mark
-                ? `Тот же процент, что на доске${mark.approximate ? ' (примерно, по этапу)' : mark.progressSource === 'git' ? ' (по вехам: план, ветка, коммиты, PR)' : ' (по шагам агента)'}`
+                ? `${t('board.work.sameAsBoard')}${mark.approximate ? ` ${t('board.work.byStage')}` : mark.progressSource === 'git' ? ` ${t('board.work.byMilestonesFull')}` : ` ${t('board.work.byAgentSteps')}`}`
                 : undefined
             }
           >
@@ -223,8 +224,8 @@ export function WorkTaskDetailView({
             <span className="pct-sign">%</span>
           </div>
           <div className="readiness-next">
-            <span className="label">Следующий шаг</span>
-            <strong>{task.readiness.next ?? 'Всё сделано'}</strong>
+            <span className="label">{t('board.detail.nextStep')}</span>
+            <strong>{task.readiness.next ?? t('board.detail.allDone')}</strong>
           </div>
           <TaskCostChip
             data={mark ? budget.data : cost}
@@ -265,7 +266,7 @@ export function WorkTaskDetailView({
 
       {task.branches.length > 0 && (
         <section className="card">
-          <h2 className="card-title">Ветки</h2>
+          <h2 className="card-title">{t('board.work.branches')}</h2>
           {task.branches.map((b) => (
             <BranchLine
               key={`${b.repo}:${b.branch}`}
@@ -284,10 +285,10 @@ export function WorkTaskDetailView({
       >
         {(
           [
-            ['about', 'Описание', null],
-            ...(mark ? ([['history', 'История', task.history?.length || null]] as const) : []),
-            ['note', 'Заметка', null],
-            ['git', 'Коммиты', commitCount || null],
+            ['about', t('board.detail.description'), null],
+            ...(mark ? ([['history', t('board.detail.history'), task.history?.length || null]] as const) : []),
+            ['note', t('board.detail.tab.note'), null],
+            ['git', t('board.detail.tab.commits'), commitCount || null],
           ] as const
         ).map(([key, label, count]) => (
           <button
@@ -307,21 +308,21 @@ export function WorkTaskDetailView({
         <div className="tab-body">
           {task.bug && (
             <section className="card">
-              <h2 className="card-title">Баг №{task.bug.number}</h2>
+              <h2 className="card-title">{t('board.work.bugTitle', { n: task.bug.number })}</h2>
               <dl className="kv">
-                <dt>Дата</dt>
+                <dt>{t('board.work.date')}</dt>
                 <dd>{task.bug.date}</dd>
-                <dt>Где</dt>
+                <dt>{t('board.work.where')}</dt>
                 <dd>
                   <Markdown text={task.bug.where} />
                 </dd>
-                <dt>Статус</dt>
+                <dt>{t('board.work.status')}</dt>
                 <dd>
                   <Markdown text={task.bug.status} />
                 </dd>
                 {task.bug.commit && (
                   <>
-                    <dt>Коммит</dt>
+                    <dt>{t('board.work.commit')}</dt>
                     <dd>
                       <code>{task.bug.commit}</code>
                     </dd>
@@ -340,8 +341,8 @@ export function WorkTaskDetailView({
               >
                 #{task.pr.number}
               </a>{' '}
-              · {task.pr.state.toLowerCase()} · ветка <code>{task.pr.branch}</code>
-              {task.pr.mergedAt ? ` · влит ${relativeTime(task.pr.mergedAt)}` : ''}
+              · {task.pr.state.toLowerCase()} · {t('board.work.branch')} <code>{task.pr.branch}</code>
+              {task.pr.mergedAt ? ` · ${t('board.work.merged', { when: relativeTime(task.pr.mergedAt) })}` : ''}
             </p>
           )}
           {body ? (
@@ -349,7 +350,7 @@ export function WorkTaskDetailView({
               <Markdown text={body} />
             </section>
           ) : (
-            !task.bug && <div className="empty-small">Описания нет.</div>
+            !task.bug && <div className="empty-small">{t('board.detail.noDescription')}</div>
           )}
           {mark ? <TaskBudgetCard view={budget} /> : <TaskCostCard data={cost} />}
           {mark && (
@@ -386,7 +387,7 @@ export function WorkTaskDetailView({
         <div className="tab-body">
           {mark.lastReport && (
             <section className="card">
-              <h2 className="card-title">Итог агента</h2>
+              <h2 className="card-title">{t('board.card.agentReport')}</h2>
               <Markdown text={mark.lastReport} />
             </section>
           )}
@@ -406,7 +407,7 @@ export function WorkTaskDetailView({
               ))}
             </ul>
           ) : (
-            <div className="empty-small">Истории нет.</div>
+            <div className="empty-small">{t('board.work.noHistory')}</div>
           )}
         </div>
       )}
@@ -417,14 +418,14 @@ export function WorkTaskDetailView({
           </section>
         ) : (
           <div className="empty-small">
-            Заметки нет.
+            {t('board.work.noNote')}
             {project.features.notes && (
               <button
                 className="btn small"
                 disabled={creating}
                 onClick={() => void createNote()}
               >
-                Создать
+                {t('board.work.create')}
               </button>
             )}
           </div>

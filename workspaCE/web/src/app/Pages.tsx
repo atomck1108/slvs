@@ -5,6 +5,8 @@ import { PlanView } from '../components/PlanView.tsx';
 import { RemoteView } from '../components/RemoteView.tsx';
 import { SettingsView, type Theme } from '../components/SettingsView.tsx';
 import { LimitsView, type useLimits } from '../components/LimitsView.tsx';
+import { Onboarding } from '../components/Onboarding.tsx';
+import { EMPTY, WIZARD_HASH, WIZARD_SECTION } from '../onboardingText.ts';
 import { ProjectsView } from '../components/ProjectsView.tsx';
 import { TaskDetailView } from '../components/TaskDetail.tsx';
 import { TaskList } from '../components/TaskList.tsx';
@@ -14,6 +16,7 @@ import { WorkTaskList } from '../components/WorkTaskList.tsx';
 import type { TaskChatTarget } from '../desk.ts';
 import { Overview, WorkOverview } from './Overview.tsx';
 import { clip, HOME, workHref, type Route } from './route.ts';
+import { t } from '../i18n/index.ts';
 
 type Api<T> = ReturnType<typeof useApi<T>>;
 
@@ -42,6 +45,7 @@ export function Pages({
   onRetry,
   onCoordinator,
   onLimitsRefresh,
+  onOnboardingDone,
 }: {
   route: Route;
   project: ProjectInfo | null;
@@ -66,6 +70,8 @@ export function Pages({
   onRetry: () => void;
   onCoordinator: (session: SessionState) => void;
   onLimitsRefresh: () => void;
+  /** Мастер первого запуска пройден или пропущен. */
+  onOnboardingDone: () => void;
 }) {
   const taskList = tasks.data?.tasks ?? null;
   return (
@@ -167,6 +173,7 @@ export function Pages({
         <section className="col detail-col wide">
           <BoardView
             project={project}
+            onCurator={() => showChat({ project: project.id, key: null, page: true })}
             tick={tick}
             agentId={route.agent}
             onCoordinator={onCoordinator}
@@ -197,7 +204,18 @@ export function Pages({
           <RemoteView client={client} />
         </section>
       )}
-      {route.page === 'settings' && (
+      {route.page === 'settings' && route.section === WIZARD_SECTION && (
+        <section className="col detail-col wide">
+          <Onboarding
+            projects={projects.data ?? []}
+            currentProject={route.project}
+            onProjectsChanged={() => void projects.reload()}
+            onDone={onOnboardingDone}
+            showChat={showChat}
+          />
+        </section>
+      )}
+      {route.page === 'settings' && route.section !== WIZARD_SECTION && (
         <section className="col detail-col wide">
           <SettingsView
             projectId={route.section ?? route.project}
@@ -210,7 +228,27 @@ export function Pages({
       )}
       {!isRedmine && !project && route.page !== 'remote' && route.page !== 'limits' && route.page !== 'settings' && (
         <section className="col detail-col wide">
-          <div className="page-loading">{projects.error ?? (projects.loading ? 'Загружаю проекты…' : route.project === HOME || !projects.data?.length ? 'Нет проектов. Создайте проект в настройках.' : `Нет проекта «${route.project}»`)}</div>
+          {projects.data && !projects.data.length && !projects.error ? (
+            <div className="page-empty">
+              <p>{EMPTY.noProjects}</p>
+              <div className="settings-inline">
+                <a
+                  className="btn primary"
+                  href="#/p/_new/settings"
+                >
+                  {EMPTY.addProject}
+                </a>
+                <a
+                  className="btn ghost"
+                  href={WIZARD_HASH}
+                >
+                  {EMPTY.openWizard}
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div className="page-loading">{projects.error ?? (projects.loading ? t('setup.pages.loadingProjects') : route.project === HOME ? t('setup.pages.noProjects') : t('setup.pages.noProject', { id: route.project }))}</div>
+          )}
         </section>
       )}
     </>

@@ -63,7 +63,7 @@ openssl = { version = "0.10", features = ["vendored"] }
 
 # Windows: свободное место на диске (`disk.rs`); OpenSSL для web-push — из исходников, как на Mac.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Storage_FileSystem"] }
 openssl = { version = "0.10", features = ["vendored"] }
 
 [dev-dependencies]

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ProjectSettings, SettingsInfo } from "../../../shared/types.ts";
 import { api, errorText, useApi } from "../api.ts";
+import { dateFormat, t, tMap } from "../i18n/index.ts";
 import { Field } from "./SettingsView.tsx";
 import "./SkillsSettings.css";
 
@@ -37,27 +38,30 @@ interface Info {
   reviewModel: string | null;
 }
 
-const LABEL: Record<string, string> = {
-  commitStyle: "Стиль коммитов",
-  commitPattern: "Формат первой строки (regex)",
-  commitExample: "Пример коммита",
-  commitTypes: "Типы (conventional)",
-  language: "Язык",
-  subjectMax: "Длина первой строки",
-  trailers: "Обязательные строки в конце",
-  mergeTemplate: "Слияние панели",
-  syncTemplate: "Слияние базы в ветку",
-  branchTemplate: "Имя ветки",
-  branchPattern: "Формат ветки (regex)",
-  prTitleTemplate: "Заголовок PR/MR",
-  prBodyTemplate: "Текст PR/MR",
-  notes: "Правила агенту",
-};
+const LABEL: Record<string, string> = tMap({
+  commitStyle: "settings.conv.label.commitStyle",
+  commitPattern: "settings.conv.label.commitPattern",
+  commitExample: "settings.conv.label.commitExample",
+  commitTypes: "settings.conv.label.commitTypes",
+  language: "settings.conv.label.language",
+  subjectMax: "settings.conv.label.subjectMax",
+  trailers: "settings.conv.label.trailers",
+  mergeTemplate: "settings.conv.label.mergeTemplate",
+  syncTemplate: "settings.conv.label.syncTemplate",
+  branchTemplate: "settings.conv.label.branchTemplate",
+  branchPattern: "settings.conv.label.branchPattern",
+  prTitleTemplate: "settings.conv.label.prTitleTemplate",
+  prBodyTemplate: "settings.conv.label.prBodyTemplate",
+  notes: "settings.conv.label.notes",
+});
 const LISTS = new Set(["commitTypes", "trailers", "notes"]);
+// Источник приходит с сервера по-русски.
 const ORIGIN_CLASS: Record<string, string> = {
-  владелец: "ok",
-  куратор: "ok",
+  владелец: "ok", // i18n-ok: server origin value
+  куратор: "ok", // i18n-ok: server origin value
 };
+const originText = (o: string): string =>
+  o === "владелец" ? t("settings.conv.originOwner") : o === "куратор" ? t("settings.conv.originCurator") : o; // i18n-ok: server origin value
 
 const show = (v: unknown): string =>
   Array.isArray(v)
@@ -105,7 +109,7 @@ const when = (iso: string | null) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
-    : d.toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    : dateFormat({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
 };
 
 function FieldInputs({
@@ -203,7 +207,7 @@ export function ConventionsCard({
         }),
       );
       setState({ saved: true });
-      setTick((t) => t + 1);
+      setTick((n) => n + 1);
     } catch (e) {
       setState({ error: errorText(e) });
     }
@@ -213,7 +217,7 @@ export function ConventionsCard({
     try {
       await api(`${base}/review/${encodeURIComponent(repo)}`, { method: "POST" });
       setState({});
-      setTick((t) => t + 1);
+      setTick((n) => n + 1);
     } catch (e) {
       setState({ error: errorText(e) });
     }
@@ -223,28 +227,23 @@ export function ConventionsCard({
   return (
     <section className="card">
       <div className="card-title">
-        Правила проекта (коммиты, ветки, PR){" "}
+        {t("settings.conv.title")}{" "}
         <span className={`chip tiny${withRules > 0 ? " ok" : ""}`}>
           {!data
-            ? "не подключено"
+            ? t("settings.conv.notConnected")
             : withRules > 0
-              ? `${withRules} из ${data.repos.length} репоз.`
-              : "не подключено"}
+              ? t("settings.conv.withRules", { n: withRules, total: data.repos.length })
+              : t("settings.conv.notConnected")}
         </span>
       </div>
       <p className="muted small">
-        У каждого репозитория свои правила: панель находит их в CLAUDE.md,
-        AGENTS.md, скиллах, .cursor/rules, commitlint, хуках и шаблонах PR,
-        куратор перечитывает их при изменениях. По ним панель называет ветку
-        задачи, пишет свои слияния и PR/MR, напоминает агенту на Running и
-        Review (любой модели) и проверяет коммиты перед слиянием. Правка
-        владельца главнее куратора и найденного.
+        {t("settings.conv.hint")}
       </p>
-      {info.error && !data && <p className="muted small">не подключено: {info.error}</p>}
+      {info.error && !data && <p className="muted small">{t("settings.conv.notConnected")}: {info.error}</p>}
       {data && (
         <>
           <div className="settings-grid">
-            <Field label="Ворота «коммиты по правилам»" hint="авто — включены, где правила есть">
+            <Field label={t("settings.conv.gate")} hint={t("settings.conv.gateHint")}>
               <select
                 value={gate}
                 onChange={(e) => {
@@ -252,15 +251,15 @@ export function ConventionsCard({
                   setGate(e.target.value);
                 }}
               >
-                <option value="">авто</option>
-                <option value="true">вкл</option>
-                <option value="false">выкл</option>
+                <option value="">{t("settings.conv.auto")}</option>
+                <option value="true">{t("settings.conv.on")}</option>
+                <option value="false">{t("settings.conv.off")}</option>
               </select>
             </Field>
-            <Field label="Модель для чтения правил" hint="пусто — читает сам куратор">
+            <Field label={t("settings.conv.model")} hint={t("settings.conv.modelHint")}>
               <input
                 value={model}
-                placeholder="куратор"
+                placeholder={t("settings.conv.curator")}
                 onChange={(e) => {
                   setState({});
                   setModel(e.target.value);
@@ -278,14 +277,14 @@ export function ConventionsCard({
                   <div className="sk-head">
                     <b className="sk-name">{r.name}</b>
                     <span className={`chip tiny${r.any ? " ok" : ""}`}>
-                      {r.any ? (r.gate ? "правила · ворота вкл" : "правила") : "правил нет"}
+                      {r.any ? (r.gate ? t("settings.conv.rulesGate") : t("settings.conv.rules")) : t("settings.conv.noRules")}
                     </span>
                     <span className="small muted">
                       {r.reviewedAt
-                        ? `проверено: ${r.reviewedBy ?? "куратор"}, ${when(r.reviewedAt)}`
+                        ? t("settings.conv.reviewed", { by: r.reviewedBy ?? t("settings.conv.curator"), when: when(r.reviewedAt) })
                         : r.pending
-                          ? "ждёт куратора"
-                          : "куратор ещё не смотрел"}
+                          ? t("settings.conv.pending")
+                          : t("settings.conv.notReviewed")}
                     </span>
                     <button
                       type="button"
@@ -293,20 +292,20 @@ export function ConventionsCard({
                       disabled={state.busy}
                       onClick={() => void reviewAgain(r.name)}
                     >
-                      Проверить заново
+                      {t("settings.conv.reviewAgain")}
                     </button>
                     <button
                       type="button"
                       className="btn small ghost"
                       onClick={() => setOpen(isOpen ? null : r.name)}
                     >
-                      {isOpen ? "свернуть" : "править"}
+                      {isOpen ? t("settings.conv.collapse") : t("settings.conv.edit")}
                     </button>
                   </div>
                   {rows.length === 0 ? (
                     <div className="small muted sk-desc">
-                      Правил не найдено — панель ведёт себя как раньше.
-                      {r.files.length > 0 ? ` Просмотрено: ${r.files.join(", ")}.` : ""}
+                      {t("settings.conv.noneFound")}
+                      {r.files.length > 0 ? ` ${t("settings.conv.scanned", { files: r.files.join(", ") })}` : ""}
                     </div>
                   ) : (
                     <dl className="cv-rules small">
@@ -317,7 +316,7 @@ export function ConventionsCard({
                             <dt className="muted">{LABEL[k] ?? k}</dt>
                             <dd>
                               <code>{show(e.value)}</code>{" "}
-                              <span className={`chip tiny ${ORIGIN_CLASS[e.origin] ?? ""}`}>{e.origin}</span>{" "}
+                              <span className={`chip tiny ${ORIGIN_CLASS[e.origin] ?? ""}`}>{originText(e.origin)}</span>{" "}
                               <span className="muted">{e.source}</span>
                             </dd>
                           </div>
@@ -328,14 +327,14 @@ export function ConventionsCard({
                   {isOpen && (
                     <>
                       <div className="settings-grid">
-                        <Field label="Ворота у репозитория">
+                        <Field label={t("settings.conv.repoGate")}>
                           <select
                             value={d.gate ?? ""}
                             onChange={(e) => setRepos((x) => ({ ...x, [r.name]: { ...d, gate: e.target.value } }))}
                           >
-                            <option value="">как у проекта</option>
-                            <option value="true">вкл</option>
-                            <option value="false">выкл</option>
+                            <option value="">{t("settings.conv.likeProject")}</option>
+                            <option value="true">{t("settings.conv.on")}</option>
+                            <option value="false">{t("settings.conv.off")}</option>
                           </select>
                         </Field>
                         <label className="small sk-flag">
@@ -346,7 +345,7 @@ export function ConventionsCard({
                               setRepos((x) => ({ ...x, [r.name]: { ...d, off: e.target.checked ? "true" : "" } }))
                             }
                           />{" "}
-                          не брать найденное и решения куратора
+                          {t("settings.conv.off2")}
                         </label>
                       </div>
                       <FieldInputs
@@ -365,7 +364,7 @@ export function ConventionsCard({
             })}
           </ul>
           <details className="small">
-            <summary>Общие умолчания проекта (репозиторий берёт их, если своих нет)</summary>
+            <summary>{t("settings.conv.defaults")}</summary>
             <FieldInputs
               fields={fields}
               draft={proj}
@@ -377,23 +376,23 @@ export function ConventionsCard({
             />
           </details>
           <p className="small muted">
-            Подстановки в шаблонах: {"{task.title} {task.id} {task.number} {redmine} {type} {slug} {base}"}.
+            {t("settings.conv.substitutions")} {"{task.title} {task.id} {task.number} {redmine} {type} {slug} {base}"}.
           </p>
           <div className="settings-inline">
             <button type="button" className="btn primary small" disabled={!dirty || state.busy} onClick={() => void save()}>
-              {state.busy ? "Сохраняю…" : "Сохранить правила"}
+              {state.busy ? t("common.saving") : t("settings.conv.save")}
             </button>
             <button
               type="button"
               className="btn small ghost"
               onClick={() => {
                 setRescan(true);
-                setTick((t) => t + 1);
+                setTick((n) => n + 1);
               }}
             >
-              Пересканировать
+              {t("settings.conv.rescan")}
             </button>
-            {state.saved && !dirty && <span className="small muted">Сохранено · действует сразу</span>}
+            {state.saved && !dirty && <span className="small muted">{t("settings.app.saved")}</span>}
           </div>
           {state.error && <div className="banner error">{state.error}</div>}
         </>

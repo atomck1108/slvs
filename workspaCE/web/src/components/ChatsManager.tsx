@@ -8,6 +8,7 @@ import { groupChat } from '../toolBrief.ts';
 import { formatSize } from './Attachments.tsx';
 import { Icon } from './Icon.tsx';
 import { useDesk } from '../desk.ts';
+import { t, useLang } from '../i18n/index.ts';
 
 /** Ответ на разрешение в окне чтения не нужен: чат закрыт. */
 const noAnswer = async () => {};
@@ -18,14 +19,12 @@ export type ChatDeleteRequest =
   | { kind: 'many'; ids: string[] }
   | { kind: 'filter'; project: string; emptyOnly?: boolean; olderThanDays?: number; label: string };
 
-const FILE_HINT =
-  'Без галочки удаляется только запись в списке S.L.V.S. — разговор можно продолжить в терминале: claude --resume. ' +
-  'С галочкой через 10 секунд удаляется и транскрипт ~/.claude/projects/…/<id>.jsonl (с субагентами) — навсегда.';
+const fileHint = () => t('chat.manager.fileHint');
 
 function requestText(r: ChatDeleteRequest): string {
-  if (r.kind === 'one') return `Удалить чат «${r.title || 'без названия'}»?`;
-  if (r.kind === 'many') return `Удалить выбранные чаты (${r.ids.length})?`;
-  return `Удалить ${r.label}?`;
+  if (r.kind === 'one') return t('chat.manager.deleteOne', { title: r.title || t('chat.manager.untitled') });
+  if (r.kind === 'many') return t('chat.manager.deleteMany', { n: r.ids.length });
+  return t('chat.manager.deleteFilter', { label: r.label });
 }
 
 async function perform(r: ChatDeleteRequest, files: boolean): Promise<ChatRemoval> {
@@ -61,13 +60,13 @@ export function useChatDelete(
       const removal = await perform(r, files);
       changed.current(removal.removed.map((s) => s.sdkSessionId));
       if (removal.removed.length === 0) {
-        notify(removal.skipped.length ? `Ничего не удалено: ${removal.skipped.map((s) => s.reason).join('; ')}` : 'Под условие не попал ни один чат', 'info');
+        notify(removal.skipped.length ? t('chat.manager.nothingDeleted', { reasons: removal.skipped.map((s) => s.reason).join('; ') }) : t('chat.manager.nothingMatched'), 'info');
         return;
       }
       setToast({ removal, until: Date.now() + removal.undoMs });
     } catch (e) {
       const text = errorText(e);
-      if (onCuratorRefused && text.includes('чат куратора')) onCuratorRefused();
+      if (onCuratorRefused && /чат куратора|curator chat/i.test(text)) onCuratorRefused(); // i18n-ok: server error text
       else notify(text, 'error');
     }
   };
@@ -79,7 +78,7 @@ export function useChatDelete(
     try {
       await api('/api/claude/sessions/stored/undo', { json: { token } });
       changed.current([]);
-      notify('Чаты возвращены', 'ok');
+      notify(t('chat.manager.restored'), 'ok');
     } catch (e) {
       notify(errorText(e), 'error');
     }
@@ -110,6 +109,7 @@ export function useChatDelete(
 }
 
 function DeleteChatDialog({ text, onConfirm, onClose }: { text: string; onConfirm: (files: boolean) => void; onClose: () => void }) {
+  useLang();
   const dialog = useRef<HTMLDialogElement>(null);
   const [files, setFiles] = useState(false);
   useEffect(() => {
@@ -128,23 +128,23 @@ function DeleteChatDialog({ text, onConfirm, onClose }: { text: string; onConfir
           checked={files}
           onChange={(e) => setFiles(e.target.checked)}
         />{' '}
-        удалить и файл разговора Claude Code
+        {t('chat.manager.alsoFile')}
       </label>
       <p className="muted small">
-        {FILE_HINT} Куратора и чаты незакрытых задач доски удалить нельзя.
+        {fileHint()} {t('chat.manager.protected')}
       </p>
       <div className="dialog-actions">
         <button
           className="btn"
           onClick={() => dialog.current?.close()}
         >
-          Отмена
+          {t('common.cancel')}
         </button>
         <button
           className="btn danger"
           onClick={() => onConfirm(files)}
         >
-          Удалить
+          {t('common.delete')}
         </button>
       </div>
     </dialog>
@@ -152,6 +152,7 @@ function DeleteChatDialog({ text, onConfirm, onClose }: { text: string; onConfir
 }
 
 function UndoToast({ removal, until, onUndo, onDone }: { removal: ChatRemoval; until: number; onUndo: () => void; onDone: () => void }) {
+  useLang();
   const [left, setLeft] = useState(Math.max(0, until - Date.now()));
   const done = useRef(onDone);
   done.current = onDone;
@@ -164,7 +165,7 @@ function UndoToast({ removal, until, onUndo, onDone }: { removal: ChatRemoval; u
     return () => clearInterval(t);
   }, [until]);
   const n = removal.removed.length;
-  const what = n === 1 ? `Чат «${removal.removed[0]?.title ?? ''}» удалён` : `Удалено чатов: ${n}`;
+  const what = n === 1 ? t('chat.manager.deletedOne', { title: removal.removed[0]?.title ?? '' }) : t('chat.manager.deletedMany', { n });
   return (
     <div
       className="undo-toast"
@@ -172,14 +173,14 @@ function UndoToast({ removal, until, onUndo, onDone }: { removal: ChatRemoval; u
     >
       <span className="ellipsis">
         {what}
-        {removal.files ? ' вместе с файлами Claude Code' : ''}
-        {removal.skipped.length ? ` · пропущено ${removal.skipped.length}` : ''}
+        {removal.files ? ` ${t('chat.manager.withFiles')}` : ''}
+        {removal.skipped.length ? ` · ${t('chat.manager.skipped', { n: removal.skipped.length })}` : ''}
       </span>
       <button
         className="btn small"
         onClick={onUndo}
       >
-        Отменить · {Math.ceil(left / 1000)}
+        {t('chat.manager.undo', { s: Math.ceil(left / 1000) })}
       </button>
     </div>
   );
@@ -205,6 +206,7 @@ export function ChatsManager({
   tick: number;
   onDelete: (r: ChatDeleteRequest) => void;
 }) {
+  useLang();
   const chats = useApi<ChatInfo[]>(`/api/claude/sessions/stored?project=${encodeURIComponent(projectId)}`, tick);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [reading, setReading] = useState<ChatInfo | null>(null);
@@ -230,23 +232,23 @@ export function ChatsManager({
   return (
     <div className="chats-section">
       <div className="muted small">
-        {chats.data ? `${list.length} чатов · файлы Claude Code ${formatSize(totalSize)}` : chats.error ?? 'Загрузка…'}
+        {chats.data ? t('chat.manager.summary', { n: list.length, size: formatSize(totalSize) }) : chats.error ?? t('common.loading')}
       </div>
       <div className="chats-actions">
         <button
           className="btn small"
           disabled={emptyCount === 0}
-          onClick={() => onDelete({ kind: 'filter', project: projectId, emptyOnly: true, label: `пустые чаты (${emptyCount})` })}
-          title="Нет сообщений или меньше двух ходов"
+          onClick={() => onDelete({ kind: 'filter', project: projectId, emptyOnly: true, label: t('chat.manager.emptyLabel', { n: emptyCount }) })}
+          title={t('chat.manager.emptyTitle')}
         >
-          Удалить пустые · {emptyCount}
+          {t('chat.manager.deleteEmpty', { n: emptyCount })}
         </button>
         <button
           className="btn small"
           disabled={oldCount === 0}
-          onClick={() => onDelete({ kind: 'filter', project: projectId, olderThanDays: 30, label: `чаты старше 30 дней (${oldCount})` })}
+          onClick={() => onDelete({ kind: 'filter', project: projectId, olderThanDays: 30, label: t('chat.manager.oldLabel', { n: oldCount }) })}
         >
-          Старше 30 дней · {oldCount}
+          {t('chat.manager.older', { n: oldCount })}
         </button>
         <span className="grow" />
         <button
@@ -254,7 +256,7 @@ export function ChatsManager({
           disabled={checked.size === 0}
           onClick={() => onDelete({ kind: 'many', ids: [...checked] })}
         >
-          <Icon name="trash" /> Удалить выбранные · {checked.size}
+          <Icon name="trash" /> {t('chat.manager.deleteSelected', { n: checked.size })}
         </button>
       </div>
       <div className="chats-table">
@@ -264,19 +266,19 @@ export function ChatsManager({
             checked={allOn}
             disabled={selectable.length === 0}
             onChange={() => setChecked(allOn ? new Set() : new Set(selectable.map((c) => c.sdkSessionId)))}
-            aria-label="Выбрать все"
+            aria-label={t('chat.manager.selectAll')}
           />
-          <span className="grow">Чат</span>
-          <span className="chats-num">Ходы</span>
-          <span className="chats-num">Размер</span>
-          <span className="chats-date">Когда</span>
+          <span className="grow">{t('chat.manager.colChat')}</span>
+          <span className="chats-num">{t('chat.manager.colTurns')}</span>
+          <span className="chats-num">{t('chat.manager.colSize')}</span>
+          <span className="chats-date">{t('chat.manager.colWhen')}</span>
           <span className="chats-trash" />
         </label>
         {list.map((c) => (
           <label
             key={c.sdkSessionId}
             className={`chats-row${c.locked ? ' locked' : ''}`}
-            title={c.locked ?? `${c.sdkSessionId}\nСоздан ${formatFullTime(c.createdAt)}\nПоследняя активность ${formatFullTime(c.lastActiveAt)}`}
+            title={c.locked ?? `${c.sdkSessionId}\n${t('chat.manager.created', { time: formatFullTime(c.createdAt) })}\n${t('chat.manager.lastActive', { time: formatFullTime(c.lastActiveAt) })}`}
           >
             <input
               type="checkbox"
@@ -285,13 +287,13 @@ export function ChatsManager({
               onChange={() => toggle(c.sdkSessionId)}
             />
             <span className="grow chats-title">
-              <span className="ellipsis">{c.title || 'без названия'}</span>
+              <span className="ellipsis">{c.title || t('chat.manager.untitled')}</span>
               <span className="chats-tags">
                 {c.taskKey && <span className="chip">{c.taskKey}</span>}
-                {c.live && <span className="chip ok">открыт</span>}
-                {c.empty && <span className="chip">пустой</span>}
-                {!c.transcript && <span className="chip">нет файла</span>}
-                {c.locked && <span className="chip warn">защищён</span>}
+                {c.live && <span className="chip ok">{t('chat.manager.tagOpen')}</span>}
+                {c.empty && <span className="chip">{t('chat.manager.tagEmpty')}</span>}
+                {!c.transcript && <span className="chip">{t('chat.manager.tagNoFile')}</span>}
+                {c.locked && <span className="chip warn">{t('chat.manager.tagLocked')}</span>}
               </span>
             </span>
             <span className="chats-num">{c.turns}</span>
@@ -305,9 +307,9 @@ export function ChatsManager({
                   if (!ok && c.transcript) setReading(c);
                 });
               }}
-              title="Открыть этот чат в панели справа"
+              title={t('chat.manager.openTitle')}
             >
-              Открыть
+              {t('common.open')}
             </button>
             {c.transcript && (
               <button
@@ -316,8 +318,8 @@ export function ChatsManager({
                   e.preventDefault();
                   setReading(c);
                 }}
-                title="Прочитать (без запуска Claude)"
-                aria-label="Прочитать чат"
+                title={t('chat.manager.readTitle')}
+                aria-label={t('chat.manager.readLabel')}
               >
                 <Icon name="note" />
               </button>
@@ -327,11 +329,11 @@ export function ChatsManager({
                 className="btn small ghost"
                 onClick={(e) => {
                   e.preventDefault();
-                  if (confirm(`Сделать чат «${c.title || 'без названия'}» куратором проекта? Нынешний куратор уйдёт в старые чаты.`)) onAdopt(c.sdkSessionId);
+                  if (confirm(t('chat.manager.adoptConfirm', { title: c.title || t('chat.manager.untitled') }))) onAdopt(c.sdkSessionId);
                 }}
-                title="Сделать этот чат куратором проекта (нынешний — в старые чаты)"
+                title={t('chat.manager.adoptTitle')}
               >
-                куратором
+                {t('chat.manager.adopt')}
               </button>
             )}
             <button
@@ -341,16 +343,16 @@ export function ChatsManager({
                 e.preventDefault();
                 onDelete({ kind: 'one', id: c.sdkSessionId, title: c.title });
               }}
-              title={c.locked ?? 'Удалить этот чат'}
-              aria-label="Удалить чат"
+              title={c.locked ?? t('chat.empty.deleteTitle')}
+              aria-label={t('chat.empty.deleteLabel')}
             >
               <Icon name="trash" />
             </button>
           </label>
         ))}
-        {chats.data && list.length === 0 && <div className="empty-small">Сохранённых чатов нет.</div>}
+        {chats.data && list.length === 0 && <div className="empty-small">{t('chat.manager.none')}</div>}
       </div>
-      <p className="muted small">{FILE_HINT}</p>
+      <p className="muted small">{fileHint()}</p>
       {reading && (
         <ChatReader
           chat={reading}
@@ -374,6 +376,7 @@ export function ChatReader({
   /** Чат завершённой задачи: переход к куратору проекта одним нажатием. */
   onCurator?: () => void;
 }) {
+  useLang();
   const dialog = useRef<HTMLDialogElement>(null);
   const items = useApi<{ items: ChatItem[]; older: number }>(`/api/claude/sessions/stored/${encodeURIComponent(chat.sdkSessionId)}/items?limit=300`);
   useEffect(() => {
@@ -385,15 +388,15 @@ export function ChatReader({
       className="dialog chat-reader"
       onClose={onClose}
     >
-      <h2 className="ellipsis">{chat.title || 'без названия'}</h2>
+      <h2 className="ellipsis">{chat.title || t('chat.manager.untitled')}</h2>
       <div className="muted small">
         <span title={formatFullTime(chat.lastActiveAt)}>{formatTime(chat.lastActiveAt)}</span>
-        {chat.turns !== undefined ? ` · ходов ${chat.turns}` : ''}
-        {items.data?.older ? ` · раньше ещё ${items.data.older}` : ''}
+        {chat.turns !== undefined ? ` · ${t('chat.manager.turns', { n: chat.turns })}` : ''}
+        {items.data?.older ? ` · ${t('chat.manager.earlierMore', { n: items.data.older })}` : ''}
       </div>
       <div className="chat-reader-log">
         {items.error && <div className="banner error">{items.error}</div>}
-        {!items.data && !items.error && <div className="muted small">Загрузка…</div>}
+        {!items.data && !items.error && <div className="muted small">{t('common.loading')}</div>}
         {/* Каждый элемент отдельно, субагенты — карточками со своей лентой. */}
         {withDaySeparators(groupChat(items.data?.items ?? [], true)).map((unit) =>
           unit.kind === 'day' ? (
@@ -417,16 +420,16 @@ export function ChatReader({
           />
           ) : null,
         )}
-        {items.data && items.data.items.length === 0 && <div className="empty-small">В транскрипте нет сообщений.</div>}
+        {items.data && items.data.items.length === 0 && <div className="empty-small">{t('chat.manager.noMessages')}</div>}
       </div>
       <div className="dialog-actions">
         {onCurator && (
           <button
             className="btn"
             onClick={onCurator}
-            title="Открыть чат куратора проекта"
+            title={t('chat.manager.curatorTitle')}
           >
-            ★ Куратор
+            ★ {t('chat.roles.curator')}
           </button>
         )}
         {actions?.(() => dialog.current?.close())}
@@ -434,7 +437,7 @@ export function ChatReader({
           className="btn"
           onClick={() => dialog.current?.close()}
         >
-          Закрыть
+          {t('common.close')}
         </button>
       </div>
     </dialog>
@@ -443,6 +446,7 @@ export function ChatReader({
 
 /** Раздел настроек «Чаты»: все чаты выбранного проекта — открыть в панели, прочитать, удалить. */
 export function ChatsSettings({ projects }: { projects: { id: string; name: string }[] }) {
+  useLang();
   const { notify, openStoredChat } = useDesk();
   // Проект раздела — свой выбор (помнится), иначе последний открытый проект, иначе первый.
   const [chosen, setChosen] = useLocalStorage<string | null>('desk.chatsProject', null);
@@ -460,12 +464,12 @@ export function ChatsSettings({ projects }: { projects: { id: string; name: stri
   return (
     <section className="card">
       <div className="chats-settings-head">
-        <h2>Чаты</h2>
+        <h2>{t('chat.manager.title')}</h2>
         <select
           className="select small"
           value={projectId}
           onChange={(e) => setProjectId(e.target.value)}
-          aria-label="Проект"
+          aria-label={t('chat.manager.project')}
         >
           {projects.map((p) => (
             <option
@@ -478,8 +482,7 @@ export function ChatsSettings({ projects }: { projects: { id: string; name: stri
         </select>
       </div>
       <p className="muted small">
-        Все чаты проекта. В панели Claude чат выбирает место: на странице задачи и по кнопке «Чат» — чат этой задачи, в остальных местах — куратор
-        проекта. Отсюда можно открыть любой чат.
+        {t('chat.manager.intro')}
       </p>
       {projectId && (
         <ChatsManager
@@ -492,7 +495,7 @@ export function ChatsSettings({ projects }: { projects: { id: string; name: stri
             void api(`/api/p/${encodeURIComponent(projectId)}/board/curator/adopt`, { json: { sdk } })
               .then(() => {
                 setTick((t) => t + 1);
-                notify('Этот чат теперь куратор; прежний — в старых чатах', 'ok');
+                notify(t('chat.manager.adopted'), 'ok');
               })
               .catch((e: unknown) => notify(errorText(e), 'error'))
           }

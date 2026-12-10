@@ -1,26 +1,25 @@
+import { t, tMap } from '../../i18n/index.ts';
+
 export type Theme = 'system' | 'light' | 'dark';
-const THEMES: { id: Theme; label: string }[] = [
-  { id: 'system', label: 'Как в системе' },
-  { id: 'light', label: 'Светлая' },
-  { id: 'dark', label: 'Тёмная' },
-];
+const THEMES: Theme[] = ['system', 'light', 'dark'];
+const THEME_LABEL = tMap<Theme>({ system: 'settings.theme.system', light: 'settings.theme.light', dark: 'settings.theme.dark' });
 
 /** Тема оформления: своя у каждого устройства и браузера (localStorage), сервер её не хранит. */
 export function ThemeCard({ theme, onTheme }: { theme: Theme; onTheme: (t: Theme) => void }) {
   return (
     <section className="card">
-      <div className="card-title">Тема</div>
-      <p className="muted small">Своя на каждом устройстве: телефон и ПК выбирают отдельно.</p>
+      <div className="card-title">{t('settings.theme.title')}</div>
+      <p className="muted small">{t('settings.theme.hint')}</p>
       <div className="theme-pick">
-        {THEMES.map((t) => (
+        {THEMES.map((id) => (
           <button
-            key={t.id}
+            key={id}
             type="button"
-            className={`btn small${t.id === theme ? ' primary' : ''}`}
-            aria-pressed={t.id === theme}
-            onClick={() => onTheme(t.id)}
+            className={`btn small${id === theme ? ' primary' : ''}`}
+            aria-pressed={id === theme}
+            onClick={() => onTheme(id)}
           >
-            {t.label}
+            {THEME_LABEL[id]}
           </button>
         ))}
       </div>

@@ -3,6 +3,7 @@ import type { AgtxTask } from '../../../shared/types.ts';
 import { useApi } from '../api.ts';
 import { useBothub } from '../desk.ts';
 import { formatCost, formatDuration, formatTokens } from '../format.ts';
+import { fmtNumber, t, tMap } from '../i18n/index.ts';
 import './BoardMetrics.css';
 import { ReviewPrecisionSection } from './ReviewPrecision.tsx';
 import { EfficiencySection } from './Efficiency.tsx';
@@ -101,45 +102,53 @@ export interface TaskStats {
   sessions?: { session: string; turns: number; ratio: number | null; recent: number | null; low: boolean }[];
 }
 
-export const totalTok = (t: Tok): number => t.input + t.output + t.cacheRead + t.cacheWrite;
+export const totalTok = (tok: Tok): number => tok.input + tok.output + tok.cacheRead + tok.cacheWrite;
 
 /** Доля входа из кэша промптов: cache_read / (input + cache_read + cache_write). */
-export function cacheRatio(t: Tok): number | null {
-  const all = t.input + t.cacheRead + t.cacheWrite;
-  return all > 0 ? t.cacheRead / all : null;
+export function cacheRatio(tok: Tok): number | null {
+  const all = tok.input + tok.cacheRead + tok.cacheWrite;
+  return all > 0 ? tok.cacheRead / all : null;
 }
 
 const pct = (x: number | null): string => (x === null ? '—' : `${Math.round(x * 100)}%`);
 
-function CacheLine({ t, warnings }: { t: Tok; warnings: number }) {
-  const r = cacheRatio(t);
+function CacheLine({ tok, warnings }: { tok: Tok; warnings: number }) {
+  const r = cacheRatio(tok);
   if (r === null) return null;
   return (
     <p className="small">
-      Кэш промптов: <b>{pct(r)}</b> входа из кэша
-      {warnings > 0 && <span className="muted"> · кэш промптов почти не работает в {warnings} сесс. — что-то меняет начало промпта</span>}
+      {t('stats.metrics.cache')}: <b>{pct(r)}</b> {t('stats.metrics.cacheOfInput')}
+      {warnings > 0 && <span className="muted"> · {t('stats.metrics.cacheWarn', { n: warnings })}</span>}
     </p>
   );
 }
 
-const PHASE: Record<string, string> = { planning: 'Planning', running: 'Running', review: 'Review', restart: 'перезапуск', recover: 'подъём', curator: 'куратор', gate: 'ревьюер ворот' };
-const WAKE: Record<string, string> = { auto: 'по плану', event: 'событием доски', owner: 'владельцем', other: 'до отметки' };
-const OUTCOME: Record<string, string> = { done: 'готова', cancelled: 'остановлена', failed: 'встала' };
+const PHASE: Record<string, string> = tMap({
+  planning: 'stats.metrics.phase.planning',
+  running: 'stats.metrics.phase.running',
+  review: 'stats.metrics.phase.review',
+  restart: 'stats.metrics.phase.restart',
+  recover: 'stats.metrics.phase.recover',
+  curator: 'stats.metrics.phase.curator',
+  gate: 'stats.metrics.phase.gate',
+});
+const WAKE: Record<string, string> = tMap({ auto: 'stats.metrics.wake.auto', event: 'stats.metrics.wake.event', owner: 'stats.metrics.wake.owner', other: 'stats.metrics.wake.other' });
+const OUTCOME: Record<string, string> = tMap({ done: 'stats.metrics.outcome.done', cancelled: 'stats.metrics.outcome.cancelled', failed: 'stats.metrics.outcome.failed' });
 
 /** Части времени: подпись и цвет полосы. */
 export const TIME_PARTS: { key: keyof Times; label: string; cls: string }[] = [
-  { key: 'work', label: 'работа', cls: 'work' },
-  { key: 'permitCurator', label: 'разрешение у куратора', cls: 'curator' },
-  { key: 'owner', label: 'ждёт владельца', cls: 'owner' },
-  { key: 'curator', label: 'ответ куратора', cls: 'ask' },
-  { key: 'failover', label: 'смена модели, лимиты', cls: 'failover' },
-  { key: 'queue', label: 'очередь', cls: 'queue' },
+  { key: 'work', get label() { return t('stats.metrics.time.work'); }, cls: 'work' },
+  { key: 'permitCurator', get label() { return t('stats.metrics.time.permitCurator'); }, cls: 'curator' },
+  { key: 'owner', get label() { return t('stats.metrics.time.owner'); }, cls: 'owner' },
+  { key: 'curator', get label() { return t('stats.metrics.time.curator'); }, cls: 'ask' },
+  { key: 'failover', get label() { return t('stats.metrics.time.failover'); }, cls: 'failover' },
+  { key: 'queue', get label() { return t('stats.metrics.time.queue'); }, cls: 'queue' },
 ];
 
-function cost(t: Tok): string {
-  if (t.turns > 0 && t.unpriced === t.turns) return '—';
-  const how = t.cost <= 0 ? '' : (t.exact ?? 0) >= t.cost - 1e-9 ? ' точно' : (t.exact ?? 0) > 0 ? ' (часть точно)' : ' оценка';
-  return `${formatCost(t.cost)}${t.unpriced > 0 ? '+' : ''}${how}`;
+function cost(tok: Tok): string {
+  if (tok.turns > 0 && tok.unpriced === tok.turns) return '—';
+  const how = tok.cost <= 0 ? '' : (tok.exact ?? 0) >= tok.cost - 1e-9 ? ` ${t('stats.cost.exact')}` : (tok.exact ?? 0) > 0 ? ` (${t('stats.metrics.partExact')})` : ` ${t('stats.cost.estimate')}`;
+  return `${formatCost(tok.cost)}${tok.unpriced > 0 ? '+' : ''}${how}`;
 }
 
 function dur(ms: number): string {
@@ -148,13 +157,13 @@ function dur(ms: number): string {
 
 function TimeBar({ time }: { time: Times }) {
   const total = TIME_PARTS.reduce((s, p) => s + time[p.key], 0);
-  if (total <= 0) return <p className="muted small">Времени по фазам пока нет.</p>;
+  if (total <= 0) return <p className="muted small">{t('stats.metrics.noTime')}</p>;
   return (
     <>
       <div
         className="mx-bar"
         role="img"
-        aria-label="Время по видам"
+        aria-label={t('stats.metrics.timeByKind')}
       >
         {TIME_PARTS.filter((p) => time[p.key] > 0).map((p) => (
           <span
@@ -198,16 +207,16 @@ export function ProjectStatsDialog({ projectId, onClose }: { projectId: string; 
       className="dialog mx-dialog"
       onClose={onClose}
     >
-      <h2>Статистика доски</h2>
+      <h2>{t('stats.metrics.title')}</h2>
       <a
         className="small"
         href="#/p/_spend/settings"
         onClick={onClose}
       >
-        Траты всех проектов в $ и экономия кэша →
+        {t('stats.metrics.spendLink')}
       </a>
       {res.error && <div className="banner error">{res.error}</div>}
-      {s && !s.hasData && <p className="muted">Данных пока нет: они копятся с ходами агентов и куратора.</p>}
+      {s && !s.hasData && <p className="muted">{t('stats.metrics.noData')}</p>}
       {s && s.hasData && (
         <>
           <div className="mx-tiles">
@@ -216,34 +225,34 @@ export function ProjectStatsDialog({ projectId, onClose }: { projectId: string; 
                 key={w.days}
                 className={`mx-tile${w.days === days ? ' on' : ''}`}
                 onClick={() => setDays(w.days)}
-                title="Подробности за этот срок"
+                title={t('stats.metrics.windowTip')}
               >
-                <span className="muted small">{w.days === 1 ? '24 ч' : `${w.days} д`}</span>
+                <span className="muted small">{w.days === 1 ? t('stats.metrics.h24') : t('stats.metrics.days', { n: w.days })}</span>
                 <b>{formatTokens(totalTok(w.tokens))}</b>
                 <span className="small">{cost(w.tokens)}</span>
                 <span className="muted small">
-                  задач {w.tasks} · готово {w.done}
-                  {w.returns > 0 ? ` · возвратов ${w.returns}` : ''}
+                  {t('stats.metrics.windowTasks', { tasks: w.tasks, done: w.done })}
+                  {w.returns > 0 ? t('stats.metrics.windowReturns', { n: w.returns }) : ''}
                 </span>
               </button>
             ))}
           </div>
 
-          <h3 className="mx-h">По моделям</h3>
+          <h3 className="mx-h">{t('stats.metrics.byModel')}</h3>
           {s.models.length === 0 ? (
-            <p className="muted small">Ходов агентов за срок нет.</p>
+            <p className="muted small">{t('stats.metrics.noAgentTurns')}</p>
           ) : (
             <div className="mx-scroll">
               <table className="mx-table small">
                 <thead>
                   <tr>
-                    <th>Модель</th>
-                    <th>Задач</th>
-                    <th title="Готовы из законченных">Успех</th>
-                    <th>Токенов</th>
-                    <th>Цена</th>
-                    <th title="Время ходов на задачу">Время</th>
-                    <th title="Возвратов на доработку">Возвр.</th>
+                    <th>{t('stats.metrics.col.model')}</th>
+                    <th>{t('stats.metrics.col.tasks')}</th>
+                    <th title={t('stats.metrics.col.successTip')}>{t('stats.metrics.col.success')}</th>
+                    <th>{t('stats.metrics.col.tokens')}</th>
+                    <th>{t('stats.metrics.col.price')}</th>
+                    <th title={t('stats.metrics.col.timeTip')}>{t('stats.metrics.col.time')}</th>
+                    <th title={t('stats.metrics.col.returnsTip')}>{t('stats.metrics.col.returns')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -260,24 +269,24 @@ export function ProjectStatsDialog({ projectId, onClose }: { projectId: string; 
                   ))}
                 </tbody>
               </table>
-              <p className="muted small">Средние на задачу; цена — по «Ценам моделей»{bothub ? ' (настоящая стоимость BotHub — точно)' : ''}, без цены — «—».</p>
+              <p className="muted small">{t('stats.metrics.avgNote', { bothub: bothub ? t('stats.metrics.avgBothub') : '' })}</p>
             </div>
           )}
 
           <CacheLine
-            t={s.tokens}
+            tok={s.tokens}
             warnings={s.cacheWarnings?.length ?? 0}
           />
           {(s.cacheWarnings ?? []).length > 0 && (
             <ul className="mx-legend small muted">
               {(s.cacheWarnings ?? []).map((w) => (
                 <li key={w.session}>
-                  {w.task ? `#${w.number} ${w.title}` : 'куратор'}: {pct(w.ratio)} за последние ходы ({w.turns} ходов)
+                  {w.task ? `#${w.number} ${w.title}` : t('stats.eff.curator')}: {t('stats.metrics.cacheRecent', { pct: pct(w.ratio), n: w.turns })}
                 </li>
               ))}
             </ul>
           )}
-          {s.usdRub ? <p className="muted small">Курс: {s.usdRub} ₽ за $ · за срок ≈ {Math.round(s.tokens.cost * s.usdRub).toLocaleString('ru')} ₽</p> : null}
+          {s.usdRub ? <p className="muted small">{t('stats.metrics.rate', { rate: s.usdRub, sum: fmtNumber(Math.round(s.tokens.cost * s.usdRub)) })}</p> : null}
 
           <ReviewPrecisionSection
             projectId={projectId}
@@ -294,12 +303,12 @@ export function ProjectStatsDialog({ projectId, onClose }: { projectId: string; 
             days={days}
           />
 
-          <h3 className="mx-h">Время задач</h3>
+          <h3 className="mx-h">{t('stats.metrics.taskTime')}</h3>
           <TimeBar time={s.time} />
 
-          <h3 className="mx-h">Куратор</h3>
+          <h3 className="mx-h">{t('stats.eff.curatorTitle')}</h3>
           <p className="small">
-            {formatTokens(totalTok(s.curator))} токенов, {cost(s.curator)} — <b>{Math.round(s.curatorShare * 100)}%</b> всех токенов доски · ходов {s.curator.turns}
+            {t('stats.metrics.curatorLine', { tokens: formatTokens(totalTok(s.curator)), cost: cost(s.curator) })} <b>{Math.round(s.curatorShare * 100)}%</b> {t('stats.metrics.curatorShare', { n: s.curator.turns })}
           </p>
           {Object.keys(s.wakes).length > 0 && (
             <ul className="mx-legend small">
@@ -313,7 +322,7 @@ export function ProjectStatsDialog({ projectId, onClose }: { projectId: string; 
 
           {s.slowest.length > 0 && (
             <>
-              <h3 className="mx-h">Самые долгие этапы</h3>
+              <h3 className="mx-h">{t('stats.metrics.slowest')}</h3>
               <ol className="mx-slow small">
                 {s.slowest.map((x) => (
                   <li key={`${x.task}:${x.phase}`}>
@@ -334,7 +343,7 @@ export function ProjectStatsDialog({ projectId, onClose }: { projectId: string; 
           className="btn"
           onClick={() => dialog.current?.close()}
         >
-          Закрыть
+          {t('common.close')}
         </button>
       </div>
     </dialog>
@@ -353,15 +362,15 @@ export function TaskStatsDialog({ projectId, task, onClose }: { projectId: strin
       className="dialog mx-dialog"
       onClose={onClose}
     >
-      <h2>Статистика: {task.title}</h2>
+      <h2>{t('stats.metrics.taskTitle', { title: task.title })}</h2>
       {res.error && <div className="banner error">{res.error}</div>}
       {s && s.tokens.turns === 0 && Object.keys(s.phaseMs).length === 0 ? (
-        <p className="muted">По задаче ещё нет данных.</p>
+        <p className="muted">{t('stats.metrics.noTaskData')}</p>
       ) : (
         s && (
           <>
             <p className="small">
-              <b>{formatTokens(totalTok(s.tokens))}</b> токенов · {cost(s.tokens)} · ходов {s.tokens.turns}
+              <b>{formatTokens(totalTok(s.tokens))}</b> {t('stats.metrics.tokensTurns', { cost: cost(s.tokens), turns: s.tokens.turns })}
               {s.outcome && ` · ${OUTCOME[s.outcome] ?? s.outcome}`}
               {(s.linesAdded > 0 || s.linesDeleted > 0) && (
                 <>
@@ -372,7 +381,7 @@ export function TaskStatsDialog({ projectId, task, onClose }: { projectId: strin
             </p>
 
             <CacheLine
-              t={s.tokens}
+              tok={s.tokens}
               warnings={(s.sessions ?? []).filter((x) => x.low).length}
             />
 
@@ -381,11 +390,11 @@ export function TaskStatsDialog({ projectId, task, onClose }: { projectId: strin
                 <table className="mx-table small">
                   <thead>
                     <tr>
-                      <th>Этап</th>
-                      <th>Модель</th>
-                      <th>Ходов</th>
-                      <th title="вход / выход / кэш">Токенов</th>
-                      <th>Цена</th>
+                      <th>{t('stats.metrics.col.stage')}</th>
+                      <th>{t('stats.metrics.col.model')}</th>
+                      <th>{t('stats.metrics.col.turns')}</th>
+                      <th title={t('stats.metrics.col.tokensTip')}>{t('stats.metrics.col.tokens')}</th>
+                      <th>{t('stats.metrics.col.price')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -394,7 +403,7 @@ export function TaskStatsDialog({ projectId, task, onClose }: { projectId: strin
                         <td>{PHASE[p.phase] ?? p.phase}</td>
                         <td className="mx-model">{p.model}</td>
                         <td>{p.turns}</td>
-                        <td title={`вход ${p.input}, выход ${p.output}, кэш: чтение ${p.cacheRead}, запись ${p.cacheWrite}`}>{formatTokens(totalTok(p))}</td>
+                        <td title={t('stats.usage.tokenTitle', { input: p.input, read: p.cacheRead, write: p.cacheWrite, output: p.output })}>{formatTokens(totalTok(p))}</td>
                         <td>{cost(p)}</td>
                       </tr>
                     ))}
@@ -405,7 +414,7 @@ export function TaskStatsDialog({ projectId, task, onClose }: { projectId: strin
 
             {Object.keys(s.phaseMs).length > 0 && (
               <>
-                <h3 className="mx-h">Время по этапам</h3>
+                <h3 className="mx-h">{t('stats.metrics.timeByStage')}</h3>
                 <ul className="mx-legend small">
                   {['planning', 'running', 'review']
                     .filter((p) => s.phaseMs[p] !== undefined)
@@ -419,22 +428,22 @@ export function TaskStatsDialog({ projectId, task, onClose }: { projectId: strin
               </>
             )}
 
-            <h3 className="mx-h">Возвраты и сбои</h3>
+            <h3 className="mx-h">{t('stats.metrics.returnsFailures')}</h3>
             <ul className="mx-legend small">
               <li>
-                возвратов <b>{returns}</b>
+                {t('stats.metrics.returns')} <b>{returns}</b>
                 {returns > 0 && (
                   <span className="muted">
                     {' '}
-                    (ревью агента {s.returns.selfReview}, проверки {s.returns.check}, независимое ревью {s.returns.review}, слияние {s.returns.merge})
+                    ({t('stats.metrics.returnsDetail', { self: s.returns.selfReview, check: s.returns.check, review: s.returns.review, merge: s.returns.merge })})
                   </span>
                 )}
               </li>
               <li>
-                перезапусков <b>{s.restarts}</b>, подъёмов после сбоя <b>{s.recoveries}</b>
+                {t('stats.metrics.restarts')} <b>{s.restarts}</b>, {t('stats.metrics.recoveries')} <b>{s.recoveries}</b>
               </li>
               <li>
-                смен модели <b>{s.modelSwitches}</b>, из них на запасную <b>{s.failovers}</b>
+                {t('stats.metrics.switches')} <b>{s.modelSwitches}</b>, {t('stats.metrics.toFallback')} <b>{s.failovers}</b>
               </li>
             </ul>
           </>
@@ -445,7 +454,7 @@ export function TaskStatsDialog({ projectId, task, onClose }: { projectId: strin
           className="btn"
           onClick={() => dialog.current?.close()}
         >
-          Закрыть
+          {t('common.close')}
         </button>
       </div>
     </dialog>

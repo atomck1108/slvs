@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { errorText } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import { skillAddBody } from './mcpLogic.ts';
 
 export function AddServer({ busy, onAdd, onImport }: { busy: boolean; onAdd: (b: Record<string, unknown>) => void; onImport: (source: string) => void }) {
@@ -13,23 +14,23 @@ export function AddServer({ busy, onAdd, onImport }: { busy: boolean; onAdd: (b:
       setBad(null);
       onAdd({ name, definition, note });
     } catch (e) {
-      setBad(`Определение — не JSON: ${errorText(e)}`);
+      setBad(t('integrations.mcpAdd.notJson', { error: errorText(e) }));
     }
   };
   return (
     <details className="mcp-kind">
       <summary>
-        <b>Добавить сервер или импортировать</b>
+        <b>{t('integrations.mcpAdd.title')}</b>
       </summary>
       <label className="mcp-field">
-        Имя:{' '}
+        {t('integrations.mcpAdd.name')}{' '}
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
       </label>
       <label className="mcp-field">
-        Определение (формат Claude Code; секреты — <code>{'${env:ИМЯ}'}</code>):
+        {t('integrations.mcpAdd.definition')} <code>{`\${env:${t('integrations.mcpAdd.envName')}}`}</code>{t('integrations.mcpAdd.definitionEnd')}
         <textarea
           rows={6}
           value={def}
@@ -37,7 +38,7 @@ export function AddServer({ busy, onAdd, onImport }: { busy: boolean; onAdd: (b:
         />
       </label>
       <label className="mcp-field">
-        Заметка:{' '}
+        {t('integrations.mcpAdd.note')}{' '}
         <input
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -51,7 +52,7 @@ export function AddServer({ busy, onAdd, onImport }: { busy: boolean; onAdd: (b:
           disabled={busy}
           onClick={() => onImport('cursor')}
         >
-          Из Cursor
+          {t('integrations.mcpAdd.fromCursor')}
         </button>
         <button
           type="button"
@@ -59,7 +60,7 @@ export function AddServer({ busy, onAdd, onImport }: { busy: boolean; onAdd: (b:
           disabled={busy}
           onClick={() => onImport('claude')}
         >
-          Из Claude
+          {t('integrations.mcpAdd.fromClaude')}
         </button>
         <button
           type="button"
@@ -67,7 +68,7 @@ export function AddServer({ busy, onAdd, onImport }: { busy: boolean; onAdd: (b:
           disabled={busy || !name.trim()}
           onClick={submit}
         >
-          Проверить и добавить
+          {t('integrations.mcpAdd.checkAdd')}
         </button>
       </div>
     </details>
@@ -82,26 +83,26 @@ export function AddSkill({ busy, onAdd }: { busy: boolean; onAdd: (b: Record<str
   const local = url.startsWith('/');
   return (
     <details>
-      <summary className="small">Добавить скилл</summary>
+      <summary className="small">{t('integrations.mcpAdd.addSkill')}</summary>
       <label className="mcp-field small">
-        git (https) или папка на диске:{' '}
+        {t('integrations.mcpAdd.skillSource')}{' '}
         <input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://github.com/… или /home/…/my-skill"
+          placeholder={t('integrations.mcpAdd.skillPlaceholder')}
         />
       </label>
       {!local && (
         <>
           <label className="mcp-field small">
-            Путь в репозитории:{' '}
+            {t('integrations.mcpAdd.skillPath')}{' '}
             <input
               value={path}
               onChange={(e) => setPath(e.target.value)}
             />
           </label>
           <label className="mcp-field small">
-            Ветка, тег или коммит:{' '}
+            {t('integrations.mcpAdd.skillRef')}{' '}
             <input
               value={ref}
               onChange={(e) => setRef(e.target.value)}
@@ -110,7 +111,7 @@ export function AddSkill({ busy, onAdd }: { busy: boolean; onAdd: (b: Record<str
         </>
       )}
       <label className="mcp-field small">
-        Имя (необязательно):{' '}
+        {t('integrations.mcpAdd.skillName')}{' '}
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -123,7 +124,7 @@ export function AddSkill({ busy, onAdd }: { busy: boolean; onAdd: (b: Record<str
           disabled={busy || !url.trim()}
           onClick={() => onAdd(skillAddBody({ url, path, ref, name }))}
         >
-          Проверить и добавить
+          {t('integrations.mcpAdd.checkAdd')}
         </button>
       </div>
     </details>

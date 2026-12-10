@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SettingsInfo } from '../../../../shared/types.ts';
 import { api, errorText } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import { orNull, str } from './draft.ts';
 import { Field, Toggle } from './fields.tsx';
 
@@ -28,18 +29,18 @@ export function AppSettings({ app, onSaved }: { app: Record<string, unknown>; on
         },
       });
       onSaved(next);
-      setMsg(next.restartNeeded ? 'Сохранено · волт, репозитории и удалённый доступ — после перезапуска' : 'Сохранено · действует сразу');
+      setMsg(next.restartNeeded ? t('settings.app.savedRestart') : t('settings.app.saved'));
     } catch (e) {
       setMsg(errorText(e));
     }
   };
   return (
     <section className="card">
-      <div className="card-title">Общие настройки панели</div>
+      <div className="card-title">{t('settings.app.title')}</div>
       <div className="settings-grid">
         <Field
-          label="Модель по умолчанию"
-          hint="пусто — из настроек Claude Code"
+          label={t('settings.app.model')}
+          hint={t('settings.app.modelHint')}
         >
           <input
             value={v.model}
@@ -47,8 +48,8 @@ export function AppSettings({ app, onSaved }: { app: Record<string, unknown>; on
           />
         </Field>
         <Field
-          label="Программа claude"
-          hint="пусто — встроенная"
+          label={t('settings.app.executable')}
+          hint={t('settings.app.executableHint')}
         >
           <input
             value={v.executable}
@@ -56,8 +57,8 @@ export function AppSettings({ app, onSaved }: { app: Record<string, unknown>; on
           />
         </Field>
         <Field
-          label="Волт Obsidian"
-          hint="после перезапуска S.L.V.S."
+          label={t('settings.app.vault')}
+          hint={t('settings.app.restartHint')}
         >
           <input
             value={v.vaultPath}
@@ -65,8 +66,8 @@ export function AppSettings({ app, onSaved }: { app: Record<string, unknown>; on
           />
         </Field>
         <Field
-          label="Папка репозиториев"
-          hint="общая, по умолчанию для главного проекта; после перезапуска S.L.V.S."
+          label={t('settings.app.reposRoot')}
+          hint={t('settings.app.reposRootHint')}
         >
           <input
             value={v.reposRoot}
@@ -74,8 +75,8 @@ export function AppSettings({ app, onSaved }: { app: Record<string, unknown>; on
           />
         </Field>
         <Field
-          label="Порт входа с телефона"
-          hint="после перезапуска S.L.V.S."
+          label={t('settings.app.port')}
+          hint={t('settings.app.restartHint')}
         >
           <input
             inputMode="numeric"
@@ -87,7 +88,7 @@ export function AppSettings({ app, onSaved }: { app: Record<string, unknown>; on
         <Toggle
           checked={v.remote}
           onChange={(x) => setV({ ...v, remote: x })}
-          label="Вход с телефона"
+          label={t('settings.app.remote')}
         />
       </div>
       <div className="settings-inline">
@@ -96,7 +97,7 @@ export function AppSettings({ app, onSaved }: { app: Record<string, unknown>; on
           className="btn"
           onClick={() => void save()}
         >
-          Сохранить общие
+          {t('settings.app.save')}
         </button>
         {msg && <span className="small muted">{msg}</span>}
       </div>

@@ -2,6 +2,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { Stage, WorkSource, WorkTask } from '../../../shared/types.ts';
 import { useLocalStorage } from '../api.ts';
 import { STAGE_LABEL, STAGE_ORDER, relativeTime } from '../format.ts';
+import { t as tr, tMap } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 import { ReadinessBar } from './Readiness.tsx';
 import { TaskChatButton } from './TaskChatButton.tsx';
@@ -13,14 +14,14 @@ export function workChatTarget(projectId: string, task: WorkTask): TaskChatTarge
   return task.board ? { project: projectId, board: task.board.id, label } : { project: projectId, key: task.key, label };
 }
 
-export const SOURCE_LABEL: Record<WorkSource, string> = {
-  agtx: 'agtx',
-  board: 'доска',
-  pr: 'PR',
-  issue: 'issue',
-  bug: 'баг',
-  note: 'заметка',
-};
+export const SOURCE_LABEL: Record<WorkSource, string> = tMap({
+  agtx: 'board.source.agtx',
+  board: 'board.source.board',
+  pr: 'board.source.pr',
+  issue: 'board.source.issue',
+  bug: 'board.source.bug',
+  note: 'board.source.note',
+});
 
 /** Короткий номер задачи: #12, №3, первые символы id задачи agtx. */
 export function workTaskRefLabel(task: WorkTask): string {
@@ -78,14 +79,14 @@ export function WorkTaskList({ projectId, tasks, loading, error, errors, selecte
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Название, номер, ветка, сервис…"
-          aria-label="Поиск задач"
+          placeholder={tr('board.work.searchPlaceholder')}
+          aria-label={tr('board.list.searchLabel')}
         />
         {query && (
           <button
             className="icon-btn"
             onClick={() => setQuery('')}
-            aria-label="Очистить"
+            aria-label={tr('board.list.clear')}
           >
             <Icon name="x" />
           </button>
@@ -99,7 +100,7 @@ export function WorkTaskList({ projectId, tasks, loading, error, errors, selecte
               className={`chip tiny src-${s}${sources.includes(s) ? ' off' : ''}`}
               onClick={() => toggleSource(s)}
               aria-pressed={!sources.includes(s)}
-              title={sources.includes(s) ? 'Показать' : 'Скрыть'}
+              title={sources.includes(s) ? tr('common.show') : tr('common.hide')}
             >
               {SOURCE_LABEL[s]}
             </button>
@@ -117,8 +118,8 @@ export function WorkTaskList({ projectId, tasks, loading, error, errors, selecte
         </div>
       ))}
       {error && <div className="banner error">{error}</div>}
-      {!tasks && loading && <div className="empty-small">Собираю задачи…</div>}
-      {tasks && groups.length === 0 && <div className="empty-small">{query ? 'Ничего не нашлось' : 'Задач нет'}</div>}
+      {!tasks && loading && <div className="empty-small">{tr('board.work.collecting')}</div>}
+      {tasks && groups.length === 0 && <div className="empty-small">{query ? tr('board.list.nothingFound') : tr('board.list.noTasks')}</div>}
 
       {groups.map(({ stage, items }) => {
         const isCollapsed = collapsed.includes(stage) && !query;
@@ -153,16 +154,16 @@ export function WorkTaskList({ projectId, tasks, loading, error, errors, selecte
                   aria-current={task.key === selectedKey ? 'true' : undefined}
                 >
                   <div className="trow-top">
-                    <span className={`chip tiny src-${task.source}`}>{task.board ? 'доска' : SOURCE_LABEL[task.source]}</span>
+                    <span className={`chip tiny src-${task.source}`}>{task.board ? tr('board.source.board') : SOURCE_LABEL[task.source]}</span>
                     {task.board && task.pr && <span className="chip tiny">PR #{task.pr.number}</span>}
                     {task.board?.agtxId && <span className="chip tiny muted">agtx {task.board.agtxId}</span>}
-                    {task.board?.frozen && <span className="chip tiny frozen">{task.board.curator ? 'делает куратор' : 'заморожена'}</span>}
+                    {task.board?.frozen && <span className="chip tiny frozen">{task.board.curator ? tr('board.card.byCurator') : tr('board.card.frozen')}</span>}
                     <span className="trow-id">{workTaskRefLabel(task)}</span>
                     <span className="trow-tracker ellipsis">{task.statusLabel}</span>
-                    {(task.board?.phase ?? task.agtx?.phaseStatus) === 'blocked' && <span className="prio attn">ждёт тебя</span>}
+                    {(task.board?.phase ?? task.agtx?.phaseStatus) === 'blocked' && <span className="prio attn">{tr('board.phase.blocked')}</span>}
                     <span
                       className="trow-pct"
-                      title={task.board ? `Прогресс доски${task.board.approximate ? ' (примерно, по этапу)' : task.board.progressSource === 'git' ? ' (по вехам)' : ' (по шагам)'}` : undefined}
+                      title={task.board ? `${tr('board.work.boardProgress')}${task.board.approximate ? ` ${tr('board.work.byStage')}` : task.board.progressSource === 'git' ? ` ${tr('board.work.byMilestones')}` : ` ${tr('board.work.bySteps')}`}` : undefined}
                     >
                       {task.board?.approximate ? '≈' : ''}
                       {task.readiness.percent}%
@@ -180,7 +181,7 @@ export function WorkTaskList({ projectId, tasks, loading, error, errors, selecte
                       {task.branches.some((b) => b.dirty > 0) && (
                         <span
                           className="meta-icon warn"
-                          title="Есть незакоммиченные изменения"
+                          title={tr('board.list.dirty')}
                         >
                           <Icon
                             name="alert"
@@ -191,7 +192,7 @@ export function WorkTaskList({ projectId, tasks, loading, error, errors, selecte
                       {task.note && (
                         <span
                           className="meta-icon"
-                          title="Есть заметка в Obsidian"
+                          title={tr('board.list.hasNote')}
                         >
                           <Icon
                             name="note"
@@ -202,7 +203,7 @@ export function WorkTaskList({ projectId, tasks, loading, error, errors, selecte
                       {task.sessions > 0 && (
                         <span
                           className="meta-icon claude"
-                          title={`Сессий Claude: ${task.sessions}`}
+                          title={tr('board.list.sessions', { n: task.sessions })}
                         >
                           <Icon
                             name="claude"

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ModelEntry, ProjectSettings, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
+import { dateFormat, t } from '../i18n/index.ts';
 import { Field, Toggle } from './SettingsView.tsx';
 
 /**
@@ -10,10 +11,10 @@ import { Field, Toggle } from './SettingsView.tsx';
  */
 
 type Phase = 'planning' | 'running' | 'review';
-const PHASES: [Phase, string, string][] = [
-  ['planning', 'Planning', 'план задачи — лучше сильная модель'],
-  ['running', 'Running', 'работа по плану — можно дешевле'],
-  ['review', 'Review', 'самопроверка — лучше сильная модель'],
+const phases = (): [Phase, string, string][] => [
+  ['planning', 'Planning', t('integrations.tokens.phasePlanning')],
+  ['running', 'Running', t('integrations.tokens.phaseRunning')],
+  ['review', 'Review', t('integrations.tokens.phaseReview')],
 ];
 
 interface Lesson {
@@ -89,13 +90,12 @@ function PhaseModelsCard({ project, models, onSaved }: { project: ProjectSetting
   };
   return (
     <section className="card">
-      <div className="card-title">Модели по фазам и пробуждение куратора</div>
+      <div className="card-title">{t('integrations.tokens.phaseTitle')}</div>
       <p className="muted small">
-        «auto» — как раньше: модель задачи на всех фазах. «router» — маршрутизатор выбирает по фазе и итогам моделей в проекте. Своя модель задачи
-        (выбор владельца) главнее.
+        {t('integrations.tokens.phaseIntro')}
       </p>
       <div className="settings-grid">
-        {PHASES.map(([k, label, hint]) => (
+        {phases().map(([k, label, hint]) => (
           <Field
             key={k}
             label={label}
@@ -113,8 +113,8 @@ function PhaseModelsCard({ project, models, onSaved }: { project: ProjectSetting
           </Field>
         ))}
         <datalist id={`phase-models-${project.id}`}>
-          <option value="auto">как раньше</option>
-          <option value="router">маршрутизатор</option>
+          <option value="auto">{t('integrations.tokens.asBefore')}</option>
+          <option value="router">{t('integrations.tokens.router')}</option>
           {models.map((m) => (
             <option
               key={m.id}
@@ -125,8 +125,8 @@ function PhaseModelsCard({ project, models, onSaved }: { project: ProjectSetting
           ))}
         </datalist>
         <Field
-          label="Сбор событий доски, с"
-          hint="события за это время — куратору одним сообщением"
+          label={t('integrations.tokens.debounce')}
+          hint={t('integrations.tokens.debounceHint')}
         >
           <input
             type="number"
@@ -139,8 +139,8 @@ function PhaseModelsCard({ project, models, onSaved }: { project: ProjectSetting
           />
         </Field>
         <Field
-          label="Запасная проверка, мин"
-          hint="тишина столько — проверить, не встал ли куратор (0 — нет)"
+          label={t('integrations.tokens.fallback')}
+          hint={t('integrations.tokens.fallbackHint')}
         >
           <input
             type="number"
@@ -161,9 +161,9 @@ function PhaseModelsCard({ project, models, onSaved }: { project: ProjectSetting
           disabled={state.busy || !dirty}
           onClick={() => void save()}
         >
-          {state.busy ? 'Сохраняю…' : 'Сохранить'}
+          {state.busy ? t('common.saving') : t('common.save')}
         </button>
-        {state.saved && !dirty && <span className="small muted">Сохранено · действует сразу</span>}
+        {state.saved && !dirty && <span className="small muted">{t('integrations.tokens.savedNow')}</span>}
         {state.error && <span className="small error-text">{state.error}</span>}
       </div>
     </section>
@@ -192,7 +192,7 @@ function KnowledgeCard({ project, onSaved }: { project: ProjectSettings; onSaved
     try {
       onSaved(await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'PUT', json: { knowledge: { enabled: en, summary: sum } } }));
       setState({});
-      setTick((t) => t + 1);
+      setTick((n) => n + 1);
     } catch (e) {
       setState({ error: errorText(e) });
     }
@@ -202,7 +202,7 @@ function KnowledgeCard({ project, onSaved }: { project: ProjectSettings; onSaved
     try {
       await api<BriefInfo>(url, { method: 'POST', json });
       setState({ saved: Boolean(json) });
-      setTick((t) => t + 1);
+      setTick((n) => n + 1);
     } catch (e) {
       setState({ error: errorText(e) });
     }
@@ -212,26 +212,25 @@ function KnowledgeCard({ project, onSaved }: { project: ProjectSettings; onSaved
 
   return (
     <section className="card">
-      <div className="card-title">Знания проекта</div>
+      <div className="card-title">{t('integrations.tokens.knowledgeTitle')}</div>
       <p className="muted small">
-        Справка о репозитории в начале каждой сессии агента и куратора: структура, сборка и проверки, правила, уроки прошлых задач — чтобы агенты не
-        исследовали проект заново. Только чтение, ничего не запускает.
+        {t('integrations.tokens.knowledgeIntro')}
       </p>
       <Toggle
         checked={enabled}
         onChange={(v) => void setFlags(v, summary)}
-        label="Знания проекта в промптах"
-        hint="по умолчанию включено"
+        label={t('integrations.tokens.inPrompts')}
+        hint={t('integrations.tokens.inPromptsHint')}
       />
       {enabled && (
         <Toggle
           checked={summary}
           onChange={(v) => void setFlags(enabled, v)}
-          label="Короткая выжимка дешёвой моделью"
-          hint="маршрутизатор, до 600 токенов, после смены структуры"
+          label={t('integrations.tokens.summaryLabel')}
+          hint={t('integrations.tokens.summaryHint')}
         />
       )}
-      {info.error && <div className="small muted">не подключено: {info.error}</div>}
+      {info.error && <div className="small muted">{t('integrations.tokens.notConnected', { error: info.error })}</div>}
       {b && enabled && (
         <>
           <div className="settings-inline">
@@ -240,7 +239,7 @@ function KnowledgeCard({ project, onSaved }: { project: ProjectSettings; onSaved
               className="btn small ghost"
               onClick={() => setShowMap((x) => !x)}
             >
-              {showMap ? 'Скрыть карту' : 'Показать карту'}
+              {showMap ? t('integrations.tokens.hideMap') : t('integrations.tokens.showMap')}
             </button>
             <button
               type="button"
@@ -248,16 +247,19 @@ function KnowledgeCard({ project, onSaved }: { project: ProjectSettings; onSaved
               disabled={state.busy}
               onClick={() => void run(`${base}/refresh`)}
             >
-              Пересобрать
+              {t('integrations.codeGraph.rebuild')}
             </button>
             <span className="small muted">
-              ~{Math.ceil(b.chars / 3)} токенов{b.generatedAt ? ` · собрана ${new Date(b.generatedAt).toLocaleString('ru-RU')}` : ' · соберётся с первой сессией'}
+              {t('integrations.tokens.tokens', { n: Math.ceil(b.chars / 3) })}
+              {b.generatedAt
+                ? t('integrations.tokens.generated', { when: dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(b.generatedAt)) })
+                : t('integrations.tokens.generatedLater')}
             </span>
           </div>
-          {showMap && <pre className="settings-brief-map">{b.summary ? `${b.summary}\n\n${b.map}` : b.map || 'Карта ещё не собрана.'}</pre>}
+          {showMap && <pre className="settings-brief-map">{b.summary ? `${b.summary}\n\n${b.map}` : b.map || t('integrations.tokens.noMap')}</pre>}
           <Field
-            label="Заметки владельца"
-            hint="что агенту важно знать о проекте сверх карты"
+            label={t('integrations.tokens.notes')}
+            hint={t('integrations.tokens.notesHint')}
             wide
           >
             <textarea
@@ -270,8 +272,8 @@ function KnowledgeCard({ project, onSaved }: { project: ProjectSettings; onSaved
             />
           </Field>
           <Field
-            label={`Уроки прошлых задач (${b.lessons.length}/${b.lessonsCap})`}
-            hint="по одному в строке; агенты добавляют свои в отчёте, после возврата задачи урок пишется сам; повтор поднимает вес, уходят сначала лёгкие и старые"
+            label={t('integrations.tokens.lessons', { n: b.lessons.length, cap: b.lessonsCap })}
+            hint={t('integrations.tokens.lessonsHint')}
             wide
           >
             <textarea
@@ -310,9 +312,9 @@ function KnowledgeCard({ project, onSaved }: { project: ProjectSettings; onSaved
                 })
               }
             >
-              Сохранить знания
+              {t('integrations.tokens.saveKnowledge')}
             </button>
-            {state.saved && !dirty && <span className="small muted">Сохранено · с новых сессий</span>}
+            {state.saved && !dirty && <span className="small muted">{t('integrations.tokens.savedSessions')}</span>}
           </div>
         </>
       )}

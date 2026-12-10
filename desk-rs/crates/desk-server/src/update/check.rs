@@ -43,7 +43,7 @@ pub(super) async fn local_state(repo: &Path, r: &mut CheckResult) {
 
 /// Проверка клона: `fetch`, затем сравнение с установленным коммитом. Без `origin` — только локальные
 /// коммиты клона после установленной сборки. Ошибки — в `error`, не паника.
-pub async fn check_repo(repo: &Path, branch: &str, current: &str) -> CheckResult {
+pub async fn check_repo(repo: &Path, branch: &str, current: &str, lang: Lang) -> CheckResult {
     let mut r = CheckResult {
         current: current.to_string(),
         branch: branch.to_string(),
@@ -52,7 +52,10 @@ pub async fn check_repo(repo: &Path, branch: &str, current: &str) -> CheckResult
         ..Default::default()
     };
     if !repo.join(".git").exists() {
-        r.error = Some(format!("Нет клона исходников: {}", repo.display()));
+        r.error = Some(match lang {
+            Lang::Ru => format!("Нет клона исходников: {}", repo.display()),
+            Lang::En => format!("The source clone is missing: {}", repo.display()),
+        });
         return r;
     }
     match git(repo, &["remote", "get-url", "origin"], SHORT).await {
@@ -79,7 +82,10 @@ pub async fn check_repo(repo: &Path, branch: &str, current: &str) -> CheckResult
     let latest = match git(repo, &["rev-parse", "--verify", "-q", &format!("{remote_ref}^{{commit}}")], SHORT).await {
         Ok(s) if !s.is_empty() => s,
         _ => {
-            r.error.get_or_insert_with(|| format!("Нет ветки origin/{branch}"));
+            r.error.get_or_insert_with(|| match lang {
+                Lang::Ru => format!("Нет ветки origin/{branch}"),
+                Lang::En => format!("No branch origin/{branch}"),
+            });
             return r;
         }
     };

@@ -6,6 +6,7 @@ use anyhow::anyhow;
 
 use crate::claude_api::SessionSetup;
 use crate::config::{DeskConfig, GitPolicy, WorkProject};
+use crate::i18n::Lang;
 use crate::types::{ProjectFeatures, ProjectInfo, ProjectKind};
 
 /// id главного проекта, описанного ключами верхнего уровня конфига (см. `DeskConfig::main_project`):
@@ -40,7 +41,10 @@ pub fn work_project<'a>(config: &'a DeskConfig, id: &str) -> Option<&'a WorkProj
 pub const INTAKE: &str = "«Взять в работу» for a Redmine task — by the button or in words («возьми в работу», «разбери и составь план») — is one process (task-intake-workflow): analyse the task against the code, find the affected repositories, create branches from a fresh origin/develop, create the note with mcp__slvs__create_task_note (without it — in Obsidian in the task-note format) and a line in «План работ». Do not change code yet; commit and push nothing.";
 
 pub fn require_work_project<'a>(config: &'a DeskConfig, id: &str) -> anyhow::Result<&'a WorkProject> {
-    work_project(config, id).ok_or_else(|| anyhow!("Нет проекта «{id}»"))
+    work_project(config, id).ok_or_else(|| match config.lang {
+        crate::i18n::Lang::Ru => anyhow!("Нет проекта «{id}»"),
+        crate::i18n::Lang::En => anyhow!("No project \"{id}\""),
+    })
 }
 
 pub fn list_projects(config: &DeskConfig, counts: &HashMap<String, usize>) -> Vec<ProjectInfo> {
@@ -88,15 +92,23 @@ const GIT_FORBIDDEN: [&str; 5] = [
     "Bash(git reset --hard*)",
 ];
 
-const COMMON: [&str; 3] = [
-    "You were launched from S.L.V.S., the user's local project panel. Replies are shown in a browser as Markdown.",
-    LANGUAGE_RULE,
-    "A message may start with a <desk-context> block: a snapshot of the task state from the panel at send time. Re-check it against git and files before acting.",
-];
+fn common(lang: Lang) -> Vec<String> {
+    vec![
+        "You were launched from S.L.V.S., the user's local project panel. Replies are shown in a browser as Markdown.".into(),
+        language_rule(lang).into(),
+        "A message may start with a <desk-context> block: a snapshot of the task state from the panel at send time. Re-check it against git and files before acting.".into(),
+    ]
+}
 
-/// Язык ответов: всё, что видит владелец, — по-русски; то, что читают только модели и что
-/// перечитывается каждый ход (записки, отчёты куратору, уроки), — по-английски: так дешевле в токенах.
-pub const LANGUAGE_RULE: &str = "Reply to the owner in Russian; write plans, questions to the owner, task descriptions and Redmine/Obsidian texts in Russian unless the repository rules say otherwise. Write in English what only models read: report, ask_curator, messages to other agents, update_state notes (owner section stays in Russian), lessons.";
+/// Язык ответов: всё, что видит владелец, — на языке интерфейса (`ui.lang`); то, что читают только
+/// модели и что перечитывается каждый ход (записки, отчёты куратору, уроки), — по-английски: так дешевле
+/// в токенах. Правила репозитория важнее («unless the repository rules say otherwise»).
+pub fn language_rule(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Ru => "Reply to the owner in Russian; write plans, questions to the owner, task descriptions and Redmine/Obsidian texts in Russian unless the repository rules say otherwise. Write in English what only models read: report, ask_curator, messages to other agents, update_state notes (owner section stays in Russian), lessons.",
+        Lang::En => "Reply to the owner in English; write plans, questions to the owner, task descriptions and Redmine/Obsidian texts in English unless the repository rules say otherwise. Write in English what only models read too: report, ask_curator, messages to other agents, update_state notes, lessons.",
+    }
+}
 
 /// Подсказка в системный промпт для уровня `autonomy: "all"`.
 pub(crate) const AUTONOMY_ALL: &str = "Work without asking: everything except obviously dangerous actions is pre-approved, including edits outside the project folders and installing packages. Ask only about dangerous ones (sudo, disk partitioning, rewriting git history, deleting outside the project, piping downloads into a shell, git config, keys and system settings). When the user explicitly asks for such an action themselves (for example, to delete a specific file or folder), the request is their answer: call the tool — the panel shows them one confirmation card; do not refuse or re-ask in text.";
@@ -154,7 +166,7 @@ pub fn claude_setup(config: &DeskConfig, project_id: &str) -> anyhow::Result<Ses
     }
     let mut own = vec![p.claude.cwd.clone()];
     own.extend(p.claude.additional_directories.iter().cloned());
-    let mut lines: Vec<String> = COMMON.iter().map(|s| s.to_string()).collect();
+    let mut lines: Vec<String> = common(config.lang);
     lines.push(format!("Project {}, working folder {}.", p.name, p.claude.cwd));
     lines.push(if sources.is_empty() { String::new() } else { format!("Task sources: {}.", sources.join("; ")) });
     lines.push(if bugs_file.is_some() { "When you fix a bug from the registry, update its row: status and commit.".into() } else { String::new() });
@@ -188,7 +200,7 @@ fn redmine_setup(config: &DeskConfig, p: &WorkProject) -> SessionSetup {
     let cwd = p.claude.cwd.clone();
     let mut own = vec![cwd.clone()];
     own.extend(p.claude.additional_directories.iter().cloned());
-    let mut lines: Vec<String> = COMMON.iter().map(|s| s.to_string()).collect();
+    let mut lines: Vec<String> = common(config.lang);
     lines.push(format!(
         "Project {}. Repositories are in {}, Obsidian vault — {}, Redmine — {}.",
         p.name,
@@ -244,6 +256,23 @@ mod tests {
         let cfg = crate::config::build_config(&crate::config::merge_layers(&[config]), &env, &tmp).unwrap();
         let paths = crate::config::Paths { desk_root: tmp.clone(), data_dir: tmp.join("data"), web_dist: tmp.join("dist") };
         crate::Desk::new(paths, cfg, Arc::new(env))
+    }
+
+    /// Язык ответов владельцу в системном промпте — по `ui.lang`: при английском интерфейсе куратор и
+    /// агенты пишут по-английски (и в проекте с Redmine, и в обычном); правила репозитория важнее.
+    #[test]
+    fn owner_language_follows_ui_lang() {
+        let tmp = tempfile::tempdir().unwrap();
+        let projects = json!([{ "id": "main", "name": "R", "redmine": true }, { "id": "w", "name": "W", "redmine": false, "claude": { "cwd": "/tmp" } }]);
+        for (lang, want, not) in [("en", "Reply to the owner in English", "in Russian"), ("ru", "Reply to the owner in Russian", "in English;")] {
+            let desk = desk_with(json!({ "ui": { "lang": lang }, "projects": projects }), crate::config::tests::fake_env(tmp.path()));
+            for pid in ["main", "w"] {
+                let append = claude_setup(&desk.config(), pid).unwrap().append;
+                assert!(append.contains(want), "{lang}/{pid}: {append}");
+                assert!(append.contains("unless the repository rules say otherwise"));
+                assert!(!append.contains(not), "{lang}/{pid}");
+            }
+        }
     }
 
     /// Проект с Redmine — обычный проект вида `redmine`, а не особый «bothub»: id ничего не значит.

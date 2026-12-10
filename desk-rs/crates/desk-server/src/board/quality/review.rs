@@ -47,18 +47,19 @@ async fn review_diff(wt: &Path, base: &str) -> String {
     s
 }
 
-pub(in crate::board) fn review_prompt(t: &Task, base: &str, diff: &str, checks: &[CheckResult]) -> String {
+pub(in crate::board) fn review_prompt(t: &Task, base: &str, diff: &str, checks: &[CheckResult], lang: crate::i18n::Lang) -> String {
     let checks = if checks.is_empty() { "the project has no checks".to_string() } else { checks.iter().map(check_line).collect::<Vec<_>>().join("\n") };
     let acceptance = if t.acceptance.trim().is_empty() { "not set — judge by the title and description".to_string() } else { t.acceptance.trim().to_string() };
     format!(
         "Independent review of the task before merging into {base}. You did not write this code. Working folder: the task worktree (branch {branch}).\n\n\
 ## Task\n{title}\n\n## Description\n{desc}\n\n## Acceptance criteria\n{acceptance}\n\n## Panel checks\n{checks}\n\n## Changes\n{diff}\n\n\
 Check: are the acceptance criteria met; are there obvious bugs, regressions, security holes, unfinished or superfluous parts. Style nits are no reason to reject.\n\
-Reply with ONLY JSON on one line, no text around it (problems in Russian):\n{{\"ok\": true|false, \"problems\": [\"specifically: file, what is wrong, what to do\"], \"severity\": \"none|minor|major|critical\"}}\n\
+Reply with ONLY JSON on one line, no text around it (problems in {owner_lang}):\n{{\"ok\": true|false, \"problems\": [\"specifically: file, what is wrong, what to do\"], \"severity\": \"none|minor|major|critical\"}}\n\
 ok=false only if something must be fixed before merge (severity major or critical).",
         branch = t.branch.as_deref().unwrap_or("?"),
         title = t.title,
         desc = store::clip(t.description.trim(), 4000),
+        owner_lang = lang.tr("Russian", "English"),
     )
 }
 
@@ -80,7 +81,7 @@ async fn review_model(desk: &Arc<Desk>, pid: &str, t: &Task, q: &QualityConfig) 
 pub(super) async fn independent_review(desk: &Arc<Desk>, ctx: &ProjectCtx, t: &Task, wt: &Path, base: &str, q: &QualityConfig, checks: &[CheckResult], visual: &super::super::visual::Outcome) -> ReviewResult {
     let model = review_model(desk, &ctx.id, t, q).await;
     let diff = review_diff(wt, base).await;
-    let mut prompt = review_prompt(t, base, &diff, checks);
+    let mut prompt = review_prompt(t, base, &diff, checks, desk.config().lang);
     if !visual.summary.is_empty() {
         prompt = format!("{prompt}\n\n## UI screenshots\n{}", visual.summary);
     }
@@ -94,7 +95,7 @@ pub(super) async fn independent_review(desk: &Arc<Desk>, ctx: &ProjectCtx, t: &T
     let setup = SessionSetup {
         cwd: wt.to_string_lossy().into_owned(),
         additional_directories: vec![],
-        append: format!("You are an independent reviewer of an S.L.V.S. board task: you only read (Read, Grep, Glob, git diff/log/show) and change nothing. The answer is a strict JSON verdict, as the message asks. {}", crate::projects::LANGUAGE_RULE),
+        append: format!("You are an independent reviewer of an S.L.V.S. board task: you only read (Read, Grep, Glob, git diff/log/show) and change nothing. The answer is a strict JSON verdict, as the message asks. {}", crate::projects::language_rule(desk.config().lang)),
         allowed_tools: REVIEW_TOOLS.iter().map(|s| s.to_string()).collect(),
         disallowed_tools: REVIEW_DENY.iter().map(|s| s.to_string()).collect(),
         trusted_roots: vec![],

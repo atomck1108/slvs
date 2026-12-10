@@ -1,11 +1,12 @@
 // Колонки и порядок карточек своей доски — чистые функции (тест: boardColumns.test.ts).
 import type { AgtxStatus, AgtxTask, BoardColumnSettings, TaskPriority } from '../../shared/types.ts';
+import { t } from './i18n/index.ts';
 
 export const PRIORITIES: { value: TaskPriority; label: string }[] = [
-  { value: 'urgent', label: 'срочно' },
-  { value: 'high', label: 'высокий' },
-  { value: 'normal', label: 'обычный' },
-  { value: 'low', label: 'низкий' },
+  { value: 'urgent', get label() { return t('board.priority.urgent'); } },
+  { value: 'high', get label() { return t('board.priority.high'); } },
+  { value: 'normal', get label() { return t('board.priority.normal'); } },
+  { value: 'low', get label() { return t('board.priority.low'); } },
 ];
 
 export const DEFAULT_COLUMN_SETTINGS: BoardColumnSettings = { hiddenColumns: [], autoHideEmpty: true, mergePhases: false, compact: true };
@@ -26,7 +27,7 @@ export const PHASE_COLUMNS: BoardColumn[] = [
 
 export const MERGED_COLUMNS: BoardColumn[] = [
   PHASE_COLUMNS[0],
-  { key: 'active', label: 'В работе', statuses: ['planning', 'running', 'review'] },
+  { key: 'active', get label() { return t('board.column.active'); }, statuses: ['planning', 'running', 'review'] },
   PHASE_COLUMNS[4],
 ];
 

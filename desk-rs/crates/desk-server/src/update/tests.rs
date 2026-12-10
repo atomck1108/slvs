@@ -462,7 +462,7 @@ async fn fetch_failure_is_reported() {
     assert!(c.error.as_deref().unwrap().contains("git fetch"), "{c:?}");
     assert!(!c.available);
     // Клона нет вовсе — тоже ошибка, не паника.
-    let c = check_repo(Path::new("/nonexistent/clone"), "main", "abc").await;
+    let c = check_repo(Path::new("/nonexistent/clone"), "main", "abc", Lang::Ru).await;
     assert!(c.error.is_some() && !c.available);
 }
 
@@ -559,14 +559,14 @@ fn log_parsing_and_progress() {
     assert_eq!(p.stages.len(), 3);
     assert_eq!(p.compiled, 2);
     assert!(p.exit.is_none());
-    let (prog, stage, eta) = estimate(&p, false, 90, 140, &History::default(), 10);
+    let (prog, stage, eta) = estimate(&p, false, 90, 140, &History::default(), 10, Lang::Ru);
     assert_eq!(stage.label, "Сборка Rust: 2/10");
     assert_eq!((stage.index, stage.total), (4, 6));
     assert!(prog > 0.15 && prog < 0.5, "{prog}");
     assert!(eta.is_some());
     // Больше собранного — дальше по полосе.
     let more = parse_log(&format!("{log}   Compiling c\n   Compiling d\n"));
-    assert!(estimate(&more, false, 90, 140, &History::default(), 10).0 > prog);
+    assert!(estimate(&more, false, 90, 140, &History::default(), 10, Lang::Ru).0 > prog);
     let done = parse_log(&format!("{log}    Finished `release`\n    Bundling S.AppImage\n##SLVS-STAGE 6/6 restart 300\n##SLVS-EXIT 0 305\n"));
     assert!(done.bundling && done.finished && done.exit == Some((0, 305)));
     let d = stage_durations(&done, 90, Some(100));
@@ -580,10 +580,10 @@ fn log_parsing_and_progress() {
         total: 360.0,
         updated: None,
     };
-    let (_, _, eta) = estimate(&p, false, 90, 130, &hist, 4);
+    let (_, _, eta) = estimate(&p, false, 90, 130, &hist, 4, Lang::Ru);
     // cargo: половина крейтов (×0,95) → осталось 31,5 с этапа + install + restart (120 с).
     assert_eq!(eta, Some(152));
-    let (_, st, _) = estimate(&p, true, 90, 95, &hist, 4);
+    let (_, st, _) = estimate(&p, true, 90, 95, &hist, 4, Lang::Ru);
     assert_eq!(st.key, "pull");
 }
 

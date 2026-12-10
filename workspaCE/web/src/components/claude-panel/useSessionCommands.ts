@@ -4,6 +4,7 @@ import type { DeskContextValue } from '../../desk.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatAttachment, ChatItem, ChatRemoval, PermissionAnswer, PermissionModeName, RouterDecision, SessionState } from '../../../../shared/types.ts';
 import { api, errorText } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import { openTaskChat } from '../../taskChat.ts';
 import { messageFiles, prepareAttachment } from '../Attachments.tsx';
 import { sendClaudeMessage } from '../ClaudeStop.tsx';
@@ -61,10 +62,10 @@ export function useSessionCommands(o: {
             const d = await api<RouterDecision>('/api/router/choose', { json: { project: projectId, text: firstText } });
             if (d.model && !d.fallback) {
               chosen = d.model;
-              notify(`Grok выбрал ${d.model}: ${d.reason}`, 'info');
-            } else notify(`Grok не выбрал модель — по умолчанию. ${d.reason}`, 'info');
+              notify(t('chat.cmd.routerChose', { model: d.model, reason: d.reason }), 'info');
+            } else notify(t('chat.cmd.routerNone', { reason: d.reason }), 'info');
           } catch (e) {
-            notify(`Маршрутизатор недоступен — модель по умолчанию: ${errorText(e)}`, 'error');
+            notify(t('chat.cmd.routerDown', { error: errorText(e) }), 'error');
           }
         }
         const state = await api<SessionState>('/api/claude/sessions', {
@@ -92,7 +93,7 @@ export function useSessionCommands(o: {
   // перезапускает сессию с `--resume` — чат переходит на новую. `expect` — текст сообщения в ленте.
   const rewindTo = useCallback(
     async (expect: string): Promise<string> => {
-      if (!selected) throw new Error('Чат не открыт');
+      if (!selected) throw new Error(t('chat.cmd.notOpen'));
       const r = await api<{ id: string; removed: ChatItem }>(`/api/claude/sessions/${selected}/rewind`, { json: { text: expect } });
       setSelected(r.id);
       void reloadSessions();
@@ -106,7 +107,7 @@ export function useSessionCommands(o: {
       flight(1);
       try {
         await rewindTo(expect);
-        notify('Сообщение удалено: модель его больше не увидит', 'ok');
+        notify(t('chat.cmd.deleted'), 'ok');
         return true;
       } catch (e) {
         notify(errorText(e), 'error');
@@ -157,12 +158,12 @@ export function useSessionCommands(o: {
         const notes = attachments.filter((a) => a.note).map((a) => `${a.name}: ${a.note}`);
         if (notes.length) notify(notes.join('\n'), 'info');
         // Claude остановлен на пороге лимита: сообщение в очереди, уйдёт само после сброса.
-        if (sent.queued) notify(sent.text ?? 'Claude остановлен — сообщение в очереди', 'info');
+        if (sent.queued) notify(sent.text ?? t('chat.cmd.queuedStopped'), 'info');
         return true;
       } catch (e) {
         if (replaced) {
           // Чат уже на новой сессии (поле ввода — новое): текст и вложения возвращаем туда.
-          notify(`Прежнее сообщение убрано, а исправленное не ушло: ${errorText(e)}`, 'error');
+          notify(t('chat.cmd.editNotSent', { error: errorText(e) }), 'error');
           onDraft.current?.(text, keep);
           return true;
         }
@@ -208,13 +209,13 @@ export function useSessionCommands(o: {
   const changeModel = async (next: string) => {
     o.setModel(next);
     if (next === 'auto') {
-      if (selected && !ended) notify('«Авто» действует для новых чатов: модель выберет Grok по первому сообщению', 'info');
+      if (selected && !ended) notify(t('chat.cmd.autoNewOnly'), 'info');
       return;
     }
     if (selected && !ended) {
       const r = await api<{ id?: string; restarted?: boolean }>(`/api/claude/sessions/${selected}/model`, { json: { model: next || null } }).catch(
         (e: unknown) => {
-          notify(`Модель сменится в новой сессии: ${errorText(e)}`, 'error');
+          notify(t('chat.cmd.modelNextSession', { error: errorText(e) }), 'error');
           return null;
         },
       );
@@ -227,7 +228,7 @@ export function useSessionCommands(o: {
   const interrupt = useCallback(() => {
     if (selected) void api(`/api/claude/sessions/${selected}/interrupt`, { json: {} }).catch((e: unknown) => notify(errorText(e), 'error'));
   }, [selected, notify]);
-  const notifyError = useCallback((t: string) => notify(t, 'error'), [notify]);
+  const notifyError = useCallback((text: string) => notify(text, 'error'), [notify]);
 
   const queueAction = useCallback<QueueAction>(
     (itemId, action) => {
@@ -280,7 +281,7 @@ export function useHistoryCommands(o: {
       const r = await api<{ session: SessionState }>(`/api/p/${projectId}/board/curator/${how}`, { json: {} });
       setSelected(r.session.id);
       void reloadSessions();
-      notify(how === 'restart' ? 'Куратор перезапущен с тем же разговором: инструменты доски на месте' : 'История куратора очищена: прежний разговор — в «Чатах проекта»', 'ok');
+      notify(how === 'restart' ? t('chat.cmd.curatorRestarted') : t('chat.cmd.curatorCleared'), 'ok');
     } catch (e) {
       notify(errorText(e), 'error');
     }
@@ -293,20 +294,20 @@ export function useHistoryCommands(o: {
         });
         setSelected(r.session.id);
         if (r.old && 'undoToken' in r.old) chatDelete.show(r.old);
-        notify('История куратора очищена: прежний разговор — в «Чатах проекта»', 'ok');
+        notify(t('chat.cmd.curatorCleared'), 'ok');
       } else if (o.clearKind === 'task' && o.boardTaskId) {
         const r = await api<{ old: ChatRemoval | null }>(`/api/p/${projectId}/board/tasks/${encodeURIComponent(o.boardTaskId)}/reset`, {
           json: { delete: dropOld },
         });
         if (r.old && 'undoToken' in r.old) chatDelete.show(r.old);
-        notify('История чата задачи очищена: текущая фаза начнётся заново', 'ok');
+        notify(t('chat.cmd.taskCleared'), 'ok');
         await o.openTask(o.boardTaskId);
       } else {
         const old = o.currentSdk;
         if (selected && !o.ended) await api(`/api/claude/sessions/${selected}`, { method: 'DELETE' }).catch(() => {});
         if (old && dropOld) askDelete({ kind: 'one', id: old, title: o.title });
         await o.start();
-        notify('Начат новый разговор: прежний — в «Чатах проекта»', 'ok');
+        notify(t('chat.cmd.newChat'), 'ok');
       }
       void reloadSessions();
     } catch (e) {

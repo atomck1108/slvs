@@ -3,6 +3,7 @@ import type { ProjectMcpList, SkillList } from '../../../../shared/types.ts';
 import { useApi } from '../../api.ts';
 import { ProjectMcpDialog } from './ProjectMcpDialog.tsx';
 import { buttonTone } from './mcpLogic.ts';
+import { t } from '../../i18n/index.ts';
 import { useMcpTick } from './useMcpTick.ts';
 
 /**
@@ -21,7 +22,7 @@ export function ProjectMcpButton({ projectId }: { projectId: string }) {
       <button
         type="button"
         className={`source source-btn ${buttonTone(pending, mcp.data?.servers.map((s) => s.status))}`}
-        title={pending ? `MCP и скиллы проекта: ждут решения — ${pending}` : `MCP проекта: ${mcp.data?.servers.length ?? 0}`}
+        title={pending ? t('integrations.mcpButton.pending', { n: pending }) : t('integrations.mcpButton.servers', { n: mcp.data?.servers.length ?? 0 })}
         onClick={() => setOpen(true)}
       >
         <span className="source-dot" />

@@ -46,9 +46,9 @@ fn install_kind_from_paths() {
     assert_eq!(k(&probe("macos", "aarch64", app)), InstallKind::Dmg);
     assert_eq!(k(&Probe { brew: true, ..probe("macos", "aarch64", app) }), InstallKind::Brew);
     assert_eq!(app_bundle(Path::new(app)), Some(PathBuf::from("/Applications/S.L.V.S..app")));
-    assert_eq!(dmg_blocked(Path::new(app)), None);
-    assert!(dmg_blocked(Path::new("/Volumes/S.L.V.S./S.L.V.S..app/Contents/MacOS/slvs")).is_some());
-    assert!(dmg_blocked(Path::new("/private/var/folders/x/AppTranslocation/1/d/S.L.V.S..app/Contents/MacOS/slvs")).is_some());
+    assert_eq!(dmg_blocked(Path::new(app), Lang::Ru), None);
+    assert!(dmg_blocked(Path::new("/Volumes/S.L.V.S./S.L.V.S..app/Contents/MacOS/slvs"), Lang::Ru).is_some());
+    assert!(dmg_blocked(Path::new("/private/var/folders/x/AppTranslocation/1/d/S.L.V.S..app/Contents/MacOS/slvs"), Lang::Ru).is_some());
     assert_eq!(k(&probe("linux", "x86_64", "/usr/bin/slvs")), InstallKind::Arch);
     // AppImage без install.json и прочее — обновления из программы нет.
     assert_eq!(k(&probe("linux", "x86_64", "/home/u/Applications/SLVS.AppImage")), InstallKind::Unknown);
@@ -93,15 +93,15 @@ fn asset_per_platform_and_commands() {
     assert_eq!(checksum_asset(&r, dmg).map(|a| a.name.as_str()), Some("slvs-0.1.12-arm64.dmg.sha256"));
     let exe = pick_asset(&r, InstallKind::Nsis, "x86_64").unwrap();
     assert_eq!(checksum_asset(&r, exe), None);
-    assert_eq!(manual_command(InstallKind::Scoop, None).as_deref(), Some("scoop update slvs"));
-    assert_eq!(manual_command(InstallKind::Brew, None).as_deref(), Some("brew upgrade --cask slvs"));
+    assert_eq!(manual_command(InstallKind::Scoop, None, Lang::Ru).as_deref(), Some("scoop update slvs"));
+    assert_eq!(manual_command(InstallKind::Brew, None, Lang::Ru).as_deref(), Some("brew upgrade --cask slvs"));
     let pkg = pick_asset(&r, InstallKind::Arch, "x86_64");
     assert_eq!(
-        manual_command(InstallKind::Arch, pkg).as_deref(),
+        manual_command(InstallKind::Arch, pkg, Lang::Ru).as_deref(),
         Some("curl -fLO https://example.invalid/slvs-0.1.12-x86_64.pkg.tar.zst && sudo pacman -U ./slvs-0.1.12-x86_64.pkg.tar.zst")
     );
-    assert_eq!(manual_command(InstallKind::Nsis, None), None);
-    assert_eq!(manual_command(InstallKind::Dmg, None), None);
+    assert_eq!(manual_command(InstallKind::Nsis, None, Lang::Ru), None);
+    assert_eq!(manual_command(InstallKind::Dmg, None, Lang::Ru), None);
     assert_eq!(r.notes(), "Что нового");
 }
 
@@ -117,11 +117,11 @@ fn checksum_parsing_and_file_check() {
     assert_eq!(parse_sha256("abc  slvs.exe"), None);
     assert_eq!(digest_sha256(&Asset { digest: Some(format!("sha256:{sha}")), ..Default::default() }).as_deref(), Some(sha));
     assert_eq!(digest_sha256(&Asset { digest: Some("md5:abc".into()), ..Default::default() }), None);
-    assert!(verify_file(&f, 5, Some(sha)).is_ok());
-    assert!(verify_file(&f, 5, None).is_ok(), "без опубликованного sha256 — только размер");
-    let e = verify_file(&f, 6, Some(sha)).unwrap_err();
+    assert!(verify_file(&f, 5, Some(sha), Lang::Ru).is_ok());
+    assert!(verify_file(&f, 5, None, Lang::Ru).is_ok(), "без опубликованного sha256 — только размер");
+    let e = verify_file(&f, 6, Some(sha), Lang::Ru).unwrap_err();
     assert!(e.contains("Размер"), "{e}");
-    let e = verify_file(&f, 5, Some(&"0".repeat(64))).unwrap_err();
+    let e = verify_file(&f, 5, Some(&"0".repeat(64)), Lang::Ru).unwrap_err();
     assert!(e.contains("sha256"), "{e}");
 }
 
@@ -189,26 +189,26 @@ async fn github_latest_uses_etag_and_respects_rate_limit() {
     let m = mock_github("o/r", "0.1.12", None).await;
     let http = http_client();
     let mut cache = ReleaseCache::default();
-    fetch_latest(&http, &m.base, "o/r", &mut cache, 1000).await.unwrap();
+    fetch_latest(&http, &m.base, "o/r", &mut cache, 1000, Lang::Ru).await.unwrap();
     assert_eq!(cache.release.as_ref().map(|r| r.version()), Some("0.1.12"));
     assert_eq!(cache.etag.as_deref(), Some("\"0.1.12\""));
     assert_eq!(cache.checked, 1000);
     // Второй запрос с If-None-Match: 304, релиз из кэша.
-    fetch_latest(&http, &m.base, "o/r", &mut cache, 2000).await.unwrap();
+    fetch_latest(&http, &m.base, "o/r", &mut cache, 2000, Lang::Ru).await.unwrap();
     assert_eq!(cache.release.as_ref().map(|r| r.version()), Some("0.1.12"));
     assert_eq!(m.hits.load(Ordering::SeqCst), 2);
     // Лимит: ошибка, пауза до reset, следующий вызов GitHub не трогает; релиз из кэша не теряется.
     m.limited.store(true, Ordering::SeqCst);
     let now = now_secs();
-    let e = fetch_latest(&http, &m.base, "o/r", &mut cache, now).await.unwrap_err();
+    let e = fetch_latest(&http, &m.base, "o/r", &mut cache, now, Lang::Ru).await.unwrap_err();
     assert!(e.contains("ограничивает"), "{e}");
     assert!(cache.retry_after.is_some_and(|u| u > now + 500));
-    assert!(fetch_latest(&http, &m.base, "o/r", &mut cache, now + 10).await.is_err());
+    assert!(fetch_latest(&http, &m.base, "o/r", &mut cache, now + 10, Lang::Ru).await.is_err());
     assert_eq!(m.hits.load(Ordering::SeqCst), 3);
     assert!(cache.release.is_some());
     // Другое зеркало — кэш с нуля.
     m.limited.store(false, Ordering::SeqCst);
-    let _ = fetch_latest(&http, &m.base, "other/repo", &mut cache, now + 20).await;
+    let _ = fetch_latest(&http, &m.base, "other/repo", &mut cache, now + 20, Lang::Ru).await;
     assert_eq!(cache.repo, "other/repo");
     assert!(cache.release.is_none());
 }
@@ -222,26 +222,26 @@ async fn download_checks_published_sha256() {
     let m = mock_github("o/r", "0.1.12", Some(good)).await;
     let http = http_client();
     let mut cache = ReleaseCache::default();
-    fetch_latest(&http, &m.base, "o/r", &mut cache, 1).await.unwrap();
+    fetch_latest(&http, &m.base, "o/r", &mut cache, 1, Lang::Ru).await.unwrap();
     let rel = cache.release.unwrap();
     let a = pick_asset(&rel, InstallKind::Nsis, "x86_64").unwrap();
-    let sha = expected_sha256(&http, &rel, a).await.unwrap();
+    let sha = expected_sha256(&http, &rel, a, Lang::Ru).await.unwrap();
     assert!(sha.is_some());
     let tmp = tempfile::tempdir().unwrap();
     let dest = tmp.path().join(&a.name);
     let seen = AtomicUsize::new(0);
-    download(&http, &a.browser_download_url, &dest, a.size, |n| seen.store(n as usize, Ordering::SeqCst)).await.unwrap();
+    download(&http, &a.browser_download_url, &dest, a.size, Lang::Ru, |n| seen.store(n as usize, Ordering::SeqCst)).await.unwrap();
     assert_eq!(seen.load(Ordering::SeqCst), ASSET_BODY.len());
-    verify_file(&dest, a.size, sha.as_deref()).unwrap();
+    verify_file(&dest, a.size, sha.as_deref(), Lang::Ru).unwrap();
     // Файл короче, чем обещает релиз, — сверка не проходит.
-    assert!(verify_file(&dest, a.size + 1, sha.as_deref()).is_err());
+    assert!(verify_file(&dest, a.size + 1, sha.as_deref(), Lang::Ru).is_err());
     // Больше обещанного — скачивание обрывается, `.part` не остаётся.
-    let e = download(&http, &a.browser_download_url, &dest, 3, |_| {}).await.unwrap_err();
+    let e = download(&http, &a.browser_download_url, &dest, 3, Lang::Ru, |_| {}).await.unwrap_err();
     assert!(e.contains("больше"), "{e}");
     assert!(!tmp.path().join(format!("{}.part", a.name)).exists());
     // digest у DMG: «sha256:00» — не sha256, сверяется только размер.
     let dmg = pick_asset(&rel, InstallKind::Dmg, "aarch64").unwrap();
-    assert_eq!(expected_sha256(&http, &rel, dmg).await.unwrap(), None);
+    assert_eq!(expected_sha256(&http, &rel, dmg, Lang::Ru).await.unwrap(), None);
 }
 
 fn updater_for(tmp: &Path, version: &str, base: &str, p: Probe) -> Arc<Updater> {

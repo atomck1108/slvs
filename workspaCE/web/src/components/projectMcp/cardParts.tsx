@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { t } from '../../i18n/index.ts';
 
 /** Поля «<имя> → keys.env» для переменных, которых не хватает серверу. */
 export function EnvFields({ names, values, onChange }: { names: string[]; values: Record<string, string>; onChange: (name: string, value: string) => void }) {
@@ -59,7 +60,7 @@ export function DecisionFooter({
     <>
       {block && (
         <label className="mcp-field">
-          Причина одобрения вопреки проверке:{' '}
+          {t('integrations.mcpParts.overrideReason')}{' '}
           <input
             value={reason}
             onChange={(e) => onReason(e.target.value)}
@@ -73,7 +74,7 @@ export function DecisionFooter({
           disabled={busy}
           onClick={onReject}
         >
-          Отклонить
+          {t('integrations.mcpParts.reject')}
         </button>
         <button
           type="button"
@@ -81,7 +82,7 @@ export function DecisionFooter({
           disabled={busy || scanning || (block && !reason.trim())}
           onClick={onApprove}
         >
-          {scanning ? 'Идёт проверка…' : 'Одобрить'}
+          {scanning ? t('integrations.mcpParts.scanning') : t('integrations.mcpParts.approve')}
         </button>
       </div>
     </>

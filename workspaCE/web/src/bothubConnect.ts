@@ -1,4 +1,5 @@
 /** Итог «Подключить» в карточке BotHub (Настройки → CLIProxy): одна строка, которую можно прислать. */
+import { t } from './i18n/index.ts';
 
 export interface ConnectResult {
   ok: boolean;
@@ -21,7 +22,7 @@ export function connectSummary(r: ConnectResult): { text: string; error: boolean
   if (r.summary) return { text: r.summary, error: Boolean(r.warning) };
   const n = r.report.total ?? 0;
   return {
-    text: `${r.providerAdded ? 'Провайдер BotHub добавлен в CLIProxy' : 'Ключ BotHub обновлён'}, моделей в провайдере: ${n}.`,
+    text: t(r.providerAdded ? 'integrations.bothub.addedSummary' : 'integrations.bothub.updatedSummary', { n }),
     error: n === 0,
   };
 }
@@ -29,5 +30,5 @@ export function connectSummary(r: ConnectResult): { text: string; error: boolean
 /** Ошибка одной строкой с кодом шага (`bothub_sync::ConnectError`: `no-management-key`,
  * `bothub-rejected`, `cliproxy-stopped` …). */
 export function connectError(message: string, code?: string): string {
-  return code ? `${message} (код: ${code})` : message;
+  return code ? t('integrations.bothub.errorCode', { message, code }) : message;
 }

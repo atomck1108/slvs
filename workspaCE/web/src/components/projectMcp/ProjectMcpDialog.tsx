@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectMcpList, ScannerStatus, SkillList } from '../../../../shared/types.ts';
 import { api, errorText, useApi } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import { ScannerLine } from './verdict.tsx';
 import { McpCard } from './McpCard.tsx';
 import { SkillCard } from './SkillCard.tsx';
 import { ServerRow } from './ServerRow.tsx';
 import { AddServer, AddSkill } from './AddForms.tsx';
 
-const ADDED = 'Проверка безопасности идёт — карточка появится выше.';
+const added = () => t('integrations.mcpDialog.added');
 
 export function ProjectMcpDialog({
   projectId,
@@ -60,11 +61,9 @@ export function ProjectMcpDialog({
       className="dialog mcp-dialog"
       onClose={onClose}
     >
-      <h2>MCP и скиллы проекта</h2>
+      <h2>{t('integrations.mcpDialog.title')}</h2>
       <p className="muted small">
-        Серверы получают только сессии этого проекта (чаты, куратор, агенты задач). Секреты — в {mcp?.keysFile ?? 'keys.env'} и{' '}
-        {mcp?.configFile ?? 'файле проекта'} (0600), здесь не показываются. Каждое добавление проверяет SkillSpector;
-        инструменты нового сервера спрашивают разрешение, пока вы не отметите их «только чтение».
+        {t('integrations.mcpDialog.intro', { keys: mcp?.keysFile ?? 'keys.env', file: mcp?.configFile ?? t('integrations.mcpDialog.projectFile') })}
       </p>
       <ScannerLine
         status={scanner.data}
@@ -72,8 +71,8 @@ export function ProjectMcpDialog({
         onInstall={() =>
           run(async () => {
             await api('/api/security/scanner/install', { method: 'POST' });
-            setScannerTick((t) => t + 1);
-            return 'SkillSpector поставлен.';
+            setScannerTick((n) => n + 1);
+            return t('integrations.mcpDialog.scannerInstalled');
           })
         }
       />
@@ -81,14 +80,14 @@ export function ProjectMcpDialog({
       {mcp && mcp.pending.length > 0 && (
         <div className="mcp-kind">
           <div className="mcp-kind-head">
-            <b>Ждут решения: MCP</b>
+            <b>{t('integrations.mcpDialog.pendingMcp')}</b>
           </div>
           {mcp.pending.map((c) => (
             <McpCard
               key={c.id}
               change={c}
               busy={busy}
-              onDecide={(body) => call(`/mcp/pending/${c.id}`, { json: body }, `«${c.name}»: ${body.allow ? 'одобрено' : 'отклонено'}.`)}
+              onDecide={(body) => call(`/mcp/pending/${c.id}`, { json: body }, t(body.allow ? 'integrations.mcpDialog.approved' : 'integrations.mcpDialog.rejected', { name: c.name }))}
             />
           ))}
         </div>
@@ -97,8 +96,8 @@ export function ProjectMcpDialog({
       {skills && skills.pending.length > 0 && (
         <div className="mcp-kind">
           <div className="mcp-kind-head">
-            <b>Ждут решения: скиллы</b>
-            <span className="muted small">{skills.git === 'merge' ? 'после одобрения — коммит панели' : 'после одобрения — только diff'}</span>
+            <b>{t('integrations.mcpDialog.pendingSkills')}</b>
+            <span className="muted small">{skills.git === 'merge' ? t('integrations.mcpDialog.gitMerge') : t('integrations.mcpDialog.gitDiff')}</span>
           </div>
           {skills.pending.map((c) => (
             <SkillCard
@@ -108,7 +107,7 @@ export function ProjectMcpDialog({
               onDecide={(body) =>
                 run(async () => {
                   const r = await api<{ result: { note?: string; patch?: string; branch?: string } }>(`${base}/skills/pending/${c.id}`, { json: body });
-                  return r.result.note ?? (r.result.patch ? `Diff: ${r.result.patch}` : `«${c.name}»: готово.`);
+                  return r.result.note ?? (r.result.patch ? t('integrations.mcpDialog.diff', { patch: r.result.patch }) : t('integrations.mcpDialog.done', { name: c.name }));
                 })
               }
             />
@@ -118,7 +117,7 @@ export function ProjectMcpDialog({
 
       <div className="mcp-kind">
         <div className="mcp-kind-head">
-          <b>Серверы</b>
+          <b>{t('integrations.mcpDialog.servers')}</b>
           <span>
             <button
               type="button"
@@ -126,11 +125,11 @@ export function ProjectMcpDialog({
               disabled={busy}
               onClick={() => call('/mcp/probe', { json: {} })}
             >
-              Проверить все
+              {t('integrations.mcpDialog.checkAll')}
             </button>
           </span>
         </div>
-        {mcp && mcp.servers.length === 0 && <div className="small muted">Пока нет. Добавьте ниже или попросите куратора (add_mcp).</div>}
+        {mcp && mcp.servers.length === 0 && <div className="small muted">{t('integrations.mcpDialog.noServers')}</div>}
         {mcp?.servers.map((s) => (
           <ServerRow
             key={s.name}
@@ -139,46 +138,46 @@ export function ProjectMcpDialog({
             onProbe={() => call('/mcp/probe', { json: { name: s.name } })}
             onRemove={() => call(`/mcp/servers/${encodeURIComponent(s.name)}`, { method: 'DELETE' })}
             onReadonly={(tools) => call('/mcp/readonly', { json: { name: s.name, tools } })}
-            onEnv={(values) => call('/mcp/env', { json: { values } }, 'Записано в keys.env.')}
+            onEnv={(values) => call('/mcp/env', { json: { values } }, t('integrations.mcpDialog.envSaved'))}
           />
         ))}
       </div>
 
       <AddServer
         busy={busy}
-        onAdd={(body) => call('/mcp/servers', { json: body }, ADDED)}
+        onAdd={(body) => call('/mcp/servers', { json: body }, added())}
         onImport={(source) =>
           run(async () => {
             const r = await api<{ imported: { name: string; error?: string }[] }>(`${base}/mcp/import`, { json: { source } });
-            return `Карточек: ${r.imported.length}. ${r.imported.filter((i) => i.error).map((i) => `${i.name}: ${i.error}`).join('; ')}`;
+            return t('integrations.mcpDialog.imported', { n: r.imported.length, errors: r.imported.filter((i) => i.error).map((i) => `${i.name}: ${i.error}`).join('; ') });
           })
         }
       />
 
       <div className="mcp-kind">
         <div className="mcp-kind-head">
-          <b>Скиллы</b>
+          <b>{t('integrations.mcpDialog.skills')}</b>
         </div>
-        {skills?.skills.length === 0 && <div className="small muted">В .claude/skills репозиториев проекта скиллов нет.</div>}
+        {skills?.skills.length === 0 && <div className="small muted">{t('integrations.mcpDialog.noSkills')}</div>}
         {skills?.skills.map((s) => (
           <div
             key={`${s.repo}/${s.name}`}
             className="mcp-server small"
           >
-            <code>{s.name}</code> — {s.description || <span className="muted">без описания</span>}{' '}
+            <code>{s.name}</code> — {s.description || <span className="muted">{t('integrations.mcpDialog.noDescription')}</span>}{' '}
             <button
               type="button"
               className="btn ghost small"
               disabled={busy}
               onClick={() => call(`/skills/${encodeURIComponent(s.name)}`, { method: 'DELETE' })}
             >
-              Убрать
+              {t('integrations.mcpCard.remove')}
             </button>
           </div>
         ))}
         <AddSkill
           busy={busy}
-          onAdd={(body) => call('/skills', { json: body }, ADDED)}
+          onAdd={(body) => call('/skills', { json: body }, added())}
         />
       </div>
 
@@ -190,7 +189,7 @@ export function ProjectMcpDialog({
           className="btn primary"
           onClick={() => dialog.current?.close()}
         >
-          Готово
+          {t('common.done')}
         </button>
       </div>
     </dialog>

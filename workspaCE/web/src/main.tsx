@@ -8,6 +8,8 @@ import { installDropGuard } from './components/Attachments.tsx';
 import { installAnimationGate } from './anim.ts';
 import { installLinkHandler } from './links.ts';
 import { installMotionMode } from './motion.ts';
+import { loadLang, setLang } from './i18n/index.ts';
+import { subscribeDesk } from './api.ts';
 
 installExpandSelection();
 installDropGuard();
@@ -20,7 +22,13 @@ installLinkHandler();
 // Отдельное окно сборки (своя страница вместо панели).
 const Alt = ext.pageRoot?.() ?? null;
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{Alt ? <Alt /> : <App />}</StrictMode>);
+// Язык панели — с сервера до первого кадра (не дольше секунды); дальше — по событию `lang-changed`.
+subscribeDesk((e) => {
+  if (e.type === 'lang-changed') setLang(e.lang);
+});
+void Promise.race([loadLang(), new Promise((r) => setTimeout(r, 1000))]).then(() => {
+  createRoot(document.getElementById('root')!).render(<StrictMode>{Alt ? <Alt /> : <App />}</StrictMode>);
+});
 
 // Service worker нужен для установки на главный экран и push; работает только по HTTPS или на localhost.
 if (!Alt && 'serviceWorker' in navigator && window.isSecureContext) {

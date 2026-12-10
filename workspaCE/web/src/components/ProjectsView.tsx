@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import type { RepoInfo, TaskSummary } from '../../../shared/types.ts';
 import { copyText, useDesk } from '../desk.ts';
-import { plural, relativeTime, vscodeUrl } from '../format.ts';
+import { relativeTime, vscodeUrl } from '../format.ts';
+import { t } from '../i18n/index.ts';
 import { GitFetchButton } from './GitFetchButton.tsx';
 import { Icon } from './Icon.tsx';
 
@@ -27,7 +28,7 @@ export function ProjectsView({
     if (focus) document.getElementById(`repo-${focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [focus, repos]);
 
-  if (!repos) return <div className="page-loading">{loading ? 'Сканирую репозитории…' : 'Нет данных'}</div>;
+  if (!repos) return <div className="page-loading">{loading ? t('setup.repos.scanning') : t('setup.repos.noData')}</div>;
   const dirty = repos.filter((r) => r.dirty > 0);
   const onTaskBranch = repos.filter((r) => taskIdOfBranch(r.currentBranch));
 
@@ -35,10 +36,9 @@ export function ProjectsView({
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Репозитории проекта</h1>
+          <h1>{t('setup.repos.title')}</h1>
           <p className="muted">
-            {plural(repos.length, 'репозиторий', 'репозитория', 'репозиториев')} · на ветках задач:{' '}
-            {onTaskBranch.length} · с незакоммиченными правками: {dirty.length}
+            {t('setup.repos.stats', { repos: t('setup.repos.count', { n: repos.length }), branches: onTaskBranch.length, dirty: dirty.length })}
           </p>
         </div>
         <GitFetchButton
@@ -87,7 +87,7 @@ function RepoCard({ repo, tasks, focused }: { repo: RepoInfo; tasks: TaskSummary
           <a
             className="icon-btn"
             href={vscodeUrl(repo.path)}
-            title="Открыть в VS Code"
+            title={t('setup.repos.vscode')}
           >
             <Icon name="code" />
           </a>
@@ -95,7 +95,7 @@ function RepoCard({ repo, tasks, focused }: { repo: RepoInfo; tasks: TaskSummary
             <a
               className="icon-btn"
               href={repo.meta.obsidianUrl}
-              title="Заметка проекта в Obsidian"
+              title={t('setup.repos.obsidian')}
             >
               <Icon name="note" />
             </a>
@@ -116,7 +116,7 @@ function RepoCard({ repo, tasks, focused }: { repo: RepoInfo; tasks: TaskSummary
           <code
             className="bname clickable"
             onClick={() => repo.currentBranch && void copyText(repo.currentBranch, notify)}
-            title="Скопировать"
+            title={t('common.copy')}
           >
             {repo.currentBranch ?? '(detached HEAD)'}
           </code>
@@ -129,9 +129,9 @@ function RepoCard({ repo, tasks, focused }: { repo: RepoInfo; tasks: TaskSummary
               #{branchTask}
             </a>
           )}
-          {repo.dirty > 0 && <span className="chip tiny warn">{plural(repo.dirty, 'файл', 'файла', 'файлов')} не закоммичено</span>}
-          {!repo.hasUpstream && repo.currentBranch && <span className="chip tiny">без upstream</span>}
-          {repo.ahead > 0 && <span className="chip tiny warn">↑{repo.ahead} не запушено</span>}
+          {repo.dirty > 0 && <span className="chip tiny warn">{t('setup.repos.dirtyFiles', { n: repo.dirty })}</span>}
+          {!repo.hasUpstream && repo.currentBranch && <span className="chip tiny">{t('setup.repos.noUpstream')}</span>}
+          {repo.ahead > 0 && <span className="chip tiny warn">{t('setup.repos.unpushed', { n: repo.ahead })}</span>}
           {repo.behind > 0 && <span className="chip tiny">↓{repo.behind}</span>}
         </div>
       )}
@@ -139,7 +139,7 @@ function RepoCard({ repo, tasks, focused }: { repo: RepoInfo; tasks: TaskSummary
       <dl className="repo-facts">
         {repo.meta?.dependsOn.length ? (
           <>
-            <dt>Зависит от</dt>
+            <dt>{t('setup.repos.dependsOn')}</dt>
             <dd>
               {repo.meta.dependsOn.map((d) => (
                 <a
@@ -153,7 +153,7 @@ function RepoCard({ repo, tasks, focused }: { repo: RepoInfo; tasks: TaskSummary
             </dd>
           </>
         ) : null}
-        <dt>Задачи</dt>
+        <dt>{t('setup.repos.tasks')}</dt>
         <dd>
           {repo.taskIds.length ? (
             repo.taskIds.map((id) => (
@@ -167,17 +167,17 @@ function RepoCard({ repo, tasks, focused }: { repo: RepoInfo; tasks: TaskSummary
               </a>
             ))
           ) : (
-            <span className="muted">нет активных</span>
+            <span className="muted">{t('setup.repos.noActive')}</span>
           )}
         </dd>
-        <dt>База</dt>
+        <dt>{t('setup.repos.base')}</dt>
         <dd className="muted">
           {repo.base ?? '—'}
-          {repo.lastFetch ? ` · fetch ${relativeTime(repo.lastFetch)}` : ' · fetch не делали'}
+          {repo.lastFetch ? t('setup.repos.fetchAgo', { when: relativeTime(repo.lastFetch) }) : t('setup.repos.noFetch')}
         </dd>
         {repo.lastCommit && (
           <>
-            <dt>Коммит</dt>
+            <dt>{t('setup.repos.commit')}</dt>
             <dd
               className="ellipsis"
               title={repo.lastCommit.subject}

@@ -1,3 +1,4 @@
+import { tMap } from '../../i18n/index.ts';
 import type { ProjectRepoSetting, ProjectSettings } from '../../../../shared/types.ts';
 
 export type RepoRow = { name: string; path: string; host: '' | 'github' | 'gitlab'; url: string };
@@ -61,11 +62,11 @@ export function toDraft(p: ProjectSettings): Draft {
   };
 }
 
-export const AUTONOMY_HINT: Record<Draft['autonomy'], string> = {
-  ask: 'каждое действие вне правил «Разрешать всегда» — карточкой',
-  project: 'правки, сборка, тесты и git в папках проекта без карточек; сомнительное и опасное спрашивает',
-  all: 'без карточек всё, кроме опасного (sudo, диск, переписывание истории git, удаление вне проекта, curl | sh, ключи); вопросы и план — карточкой',
-};
+export const AUTONOMY_HINT = tMap<Draft['autonomy']>({
+  ask: 'settings.autonomy.ask',
+  project: 'settings.autonomy.project',
+  all: 'settings.autonomy.all',
+});
 
 export const orNull = (s: string) => (s.trim() ? s.trim() : null);
 const lines = (s: string) =>

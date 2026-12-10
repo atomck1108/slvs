@@ -1,4 +1,5 @@
 import { useApi } from '../api.ts';
+import { t, tMap } from '../i18n/index.ts';
 
 /**
  * Точность независимого ревью (`board/qa.rs`): отказы по делу (агент поправил то, что назвал ревьюер),
@@ -41,18 +42,18 @@ export interface PrecisionInfo {
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
 
-const OUTCOME: Record<string, string> = { valid: 'по делу', falseAlarm: 'ложная тревога', pending: 'ждёт исхода', pass: 'прошло' };
-const MISS: Record<string, string> = { check: 'потом упала проверка', revert: 'слияние откатили' };
+const OUTCOME: Record<string, string> = tMap({ valid: 'stats.review.outcome.valid', falseAlarm: 'stats.review.outcome.falseAlarm', pending: 'stats.review.outcome.pending', pass: 'stats.review.outcome.pass' });
+const MISS: Record<string, string> = tMap({ check: 'stats.review.miss.check', revert: 'stats.review.miss.revert' });
 
 /** Строка у режима ревью в «Проверка перед слиянием». */
 export function ReviewPrecisionHint({ projectId }: { projectId: string }) {
   const { data } = useApi<PrecisionInfo>(`/api/p/${encodeURIComponent(projectId)}/board/qa/precision?days=90`);
-  if (!data || data.project.reviews === 0) return <p className="small muted qa-hint">Точность ревью: данных пока нет — копится с ревью.</p>;
+  if (!data || data.project.reviews === 0) return <p className="small muted qa-hint">{t('stats.review.noData')}</p>;
   const p = data.project;
   return (
     <p className="small qa-hint">
-      Точность ревью за {data.days} д: ревью {p.reviews}, отказов {p.rejections} — по делу {pct(p.validRate)}, ложных тревог {pct(p.falseRate)}
-      {p.misses > 0 ? `, пропусков ${p.misses}` : ''}.{data.hint ? <b> {data.hint[0].toUpperCase() + data.hint.slice(1)}.</b> : !data.enough && <span className="muted"> Совет — с 10 ревью.</span>}
+      {t('stats.review.summary', { days: data.days, reviews: p.reviews, rejections: p.rejections, valid: pct(p.validRate), falseRate: pct(p.falseRate) })}
+      {p.misses > 0 ? t('stats.review.misses', { n: p.misses }) : ''}.{data.hint ? <b> {data.hint[0].toUpperCase() + data.hint.slice(1)}.</b> : !data.enough && <span className="muted"> {t('stats.review.adviceFrom')}</span>}
     </p>
   );
 }
@@ -64,27 +65,27 @@ export function ReviewPrecisionSection({ projectId, days }: { projectId: string;
   const rows = [data.project, ...data.models];
   return (
     <>
-      <h3 className="mx-h">Точность независимого ревью</h3>
+      <h3 className="mx-h">{t('stats.review.title')}</h3>
       <div className="mx-scroll">
         <table className="mx-table small">
           <thead>
             <tr>
-              <th>Ревьюер</th>
-              <th>Ревью</th>
-              <th>Отказов</th>
-              <th title="Агент поправил то, что назвал ревьюер">По делу</th>
-              <th title="Правок нет или мимо замечаний, влили поверх">Ложные</th>
-              <th title="Ревью прошло, а потом упала проверка или слияние откатили">Пропуски</th>
+              <th>{t('stats.review.col.reviewer')}</th>
+              <th>{t('stats.review.col.reviews')}</th>
+              <th>{t('stats.review.col.rejections')}</th>
+              <th title={t('stats.review.col.validTip')}>{t('stats.review.col.valid')}</th>
+              <th title={t('stats.review.col.falseTip')}>{t('stats.review.col.false')}</th>
+              <th title={t('stats.review.col.missTip')}>{t('stats.review.col.miss')}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((m, i) => (
               <tr key={`${i}:${m.key}`}>
-                <td className="mx-model">{i === 0 ? <b>весь проект</b> : m.key}</td>
+                <td className="mx-model">{i === 0 ? <b>{t('stats.review.wholeProject')}</b> : m.key}</td>
                 <td>{m.reviews}</td>
                 <td>
                   {m.rejections}
-                  {m.pending > 0 ? <span className="muted"> ({m.pending} ждут)</span> : null}
+                  {m.pending > 0 ? <span className="muted"> ({t('stats.review.waiting', { n: m.pending })})</span> : null}
                 </td>
                 <td>{pct(m.validRate)}</td>
                 <td>{pct(m.falseRate)}</td>
@@ -93,16 +94,16 @@ export function ReviewPrecisionSection({ projectId, days }: { projectId: string;
             ))}
           </tbody>
         </table>
-        <p className="muted small">За {data.days} д. Доли — от отказов, исход которых уже ясен (следующее ревью или слияние).</p>
+        <p className="muted small">{t('stats.review.note', { days: data.days })}</p>
       </div>
       {data.recent.length > 0 && (
         <details>
-          <summary className="small muted">Последние отказы и пропуски ({data.recent.length})</summary>
+          <summary className="small muted">{t('stats.review.recent', { n: data.recent.length })}</summary>
           <ul className="small qa-recent">
             {data.recent.map((r, i) => (
               <li key={i}>
                 {r.number ? `#${r.number} ` : ''}
-                <b>{r.miss ? `пропуск: ${MISS[r.miss] ?? r.miss}` : (OUTCOME[r.outcome] ?? r.outcome)}</b> · {r.model}
+                <b>{r.miss ? t('stats.review.missLabel', { what: MISS[r.miss] ?? r.miss }) : (OUTCOME[r.outcome] ?? r.outcome)}</b> · {r.model}
                 {r.problems[0] ? ` — ${r.problems[0]}` : ''}
                 {r.note ? <span className="muted"> ({r.note})</span> : null}
               </li>

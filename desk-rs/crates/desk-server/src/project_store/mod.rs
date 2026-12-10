@@ -20,6 +20,7 @@ mod startup;
 mod view;
 
 use app_keys::*;
+pub(crate) use app_keys::hidden_placeholder;
 pub use files::*;
 pub use migrate::*;
 pub use routes::*;
@@ -39,6 +40,7 @@ use serde_json::{json, Map, Value};
 
 use crate::app::{ApiError, AppState};
 use crate::config::{self, DeskConfig, Env, GitPolicy, Paths, StoreInput};
+use crate::i18n::Lang;
 
 #[cfg(test)]
 mod tests;

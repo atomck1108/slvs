@@ -165,7 +165,11 @@ impl Desk {
             claude: RwLock::new(Arc::new(StubBackend)),
             remote_listening: AtomicBool::new(false),
             allow_paid: AtomicBool::new(config.router.allow_paid),
-            updater: crate::update::Updater::new(paths.data_dir.clone(), bus.clone(), crate::update::baked_commit()),
+            updater: {
+                let u = crate::update::Updater::new(paths.data_dir.clone(), bus.clone(), crate::update::baked_commit());
+                u.set_lang(config.lang);
+                u
+            },
             claude_stop: crate::claude_stop::ClaudeStop::load(config.claude_stop.clone(), &paths.data_dir),
             failover: crate::failover::Failover::load(config.failover.clone(), &paths.data_dir),
             board: {

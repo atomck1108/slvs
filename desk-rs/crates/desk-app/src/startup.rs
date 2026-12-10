@@ -25,31 +25,34 @@ pub(super) async fn ensure_server(state: &AppState) -> anyhow::Result<url::Url> 
 
 pub(super) fn fatal(message: &str) -> ! {
     eprintln!("S.L.V.S. не запустился: {message}");
+    // Ошибка бывает и до чтения настроек: тогда `lang()` — язык системы.
+    let title = lang().tr("S.L.V.S. не запустился", "S.L.V.S. failed to start");
     #[cfg(target_os = "linux")]
     {
-        let _ = std::process::Command::new("notify-send").args(["S.L.V.S. не запустился", message]).status();
+        let _ = std::process::Command::new("notify-send").args([title, message]).status();
     }
     #[cfg(target_os = "macos")]
     {
         let text = message.replace('\\', "\\\\").replace('"', "\\\"");
-        let script = format!("display alert \"S.L.V.S. не запустился\" message \"{text}\" as critical");
+        let script = format!("display alert \"{title}\" message \"{text}\" as critical");
         let _ = std::process::Command::new("osascript").args(["-e", &script]).status();
     }
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
         let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-        let (title, text) = (wide("S.L.V.S. не запустился"), wide(message));
+        let (title, text) = (wide(title), wide(message));
         // SAFETY: обе строки с нулём на конце живут до конца вызова; окна-владельца нет.
         unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR) };
     }
     std::process::exit(1);
 }
 
-/// Режим отрисовки WebKitGTK (`ui.renderMode`, `desk_server::render_mode`): переменные окружения — до
-/// первой нити процесса и до создания WebKit.
-pub(super) fn apply_render_mode() -> &'static desk_server::render_mode::Decision {
+/// Настройки до первой нити процесса: режим отрисовки WebKitGTK (`ui.renderMode`,
+/// `desk_server::render_mode`; переменные окружения — до создания WebKit) и язык подписей окна (`ui.lang`).
+pub(super) fn apply_startup_settings() -> &'static desk_server::render_mode::Decision {
     use desk_server::config::{load_merged, Paths, ProcessEnv};
     let merged = load_merged(&Paths::detect(&ProcessEnv)).unwrap_or_default();
+    set_lang(desk_server::i18n::resolve(merged["ui"]["lang"].as_str(), &ProcessEnv));
     desk_server::render_mode::apply(desk_server::render_mode::RenderMode::from_config(&merged["ui"]))
 }

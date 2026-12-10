@@ -21,10 +21,14 @@ import {
   type StepStatus,
 } from '../agentPlan.ts';
 import { ext } from '../ext.ts';
+import { fmtDate, t, useLang } from '../i18n/index.ts';
 import { afterTyping } from '../typing.ts';
 import { useVisibleInterval } from '../useVisibleInterval.ts';
 
 const STATUSES: StepStatus[] = ['doing', 'todo', 'waiting', 'paused', 'done', 'dropped'];
+
+/** Строка плана с сервера начинается с «План: » (для английского языка — «Plan: »): префикс убираем. */
+const stripPlanPrefix = (line: string): string => line.replace(/^(План|Plan): /, ''); // i18n-ok: prefix of the server line
 
 /**
  * «План куратора» (агента задачи или обычного чата — `chatKey`) под шапкой чата: строка
@@ -32,6 +36,7 @@ const STATUSES: StepStatus[] = ['doing', 'todo', 'waiting', 'paused', 'done', 'd
  * порядок), открытые вопросы владельцу и записи (`curator-state.md`).
  */
 export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }: { projectId: string; taskId?: string | null; chatKey?: string | null }) {
+  useLang();
   const [tick, setTick] = useState(0);
   // Обновления по событиям и таймеру ждут конца ввода в чат: запрос, рендер плана и кадр — не во время набора.
   const deferKey = useRef({});
@@ -79,10 +84,10 @@ export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }:
           aria-expanded={open}
           title={
             curator
-              ? 'План куратора: его направления работы, вопросы и записи'
+              ? t('board.agentPlan.curatorTitle')
               : chat
-                ? 'План ассистента этого чата: правь его здесь или текстом в чате («убери пункт 3»)'
-                : 'План агента задачи и его записи'
+                ? t('board.agentPlan.chatTitle')
+                : t('board.agentPlan.taskTitle')
           }
         >
           {open ? '▾' : '▸'} <span className="ellipsis">{planSummary(v)}</span>
@@ -90,15 +95,15 @@ export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }:
         {auto && curator && (
           <span
             className={`agent-plan-chip auto-${auto.kind}`}
-            title={`Активный режим куратора: ${auto.text}${auto.dayTurns ? `\nСамостоятельных ходов сегодня: ${auto.dayTurns}` : ''}`}
+            title={`${t('board.agentPlan.autoMode', { text: auto.text })}${auto.dayTurns ? `\n${t('board.agentPlan.dayTurns', { n: auto.dayTurns })}` : ''}`}
           >
-            {auto.kind === 'active' ? auto.text : auto.kind === 'paused' ? 'на паузе' : auto.text}
+            {auto.kind === 'active' ? auto.text : auto.kind === 'paused' ? t('board.agentPlan.paused') : auto.text}
           </span>
         )}
         {ctx && (
           <span
             className="agent-plan-chip ctx-chip"
-            title={`${ctx}\nКонтекст разговора: ${v?.context?.tokens ?? '?'} из ${v?.context?.window} токенов. Сжатий: ${v?.context?.compactions ?? 0}`}
+            title={`${ctx}\n${t('board.agentPlan.contextTitle', { tokens: v?.context?.tokens ?? '?', window: v?.context?.window ?? '?', n: v?.context?.compactions ?? 0 })}`}
           >
             {v?.context?.percent} %
           </span>
@@ -108,10 +113,10 @@ export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }:
             <button
               className="btn small ghost"
               onClick={() => void post(`tasks/${encodeURIComponent(taskId)}/compact`)}
-              title="Сжать разговор агента сейчас (/compact): план и задача сохраняются; только между фазами"
-              aria-label="Сжать сейчас"
+              title={t('board.agentPlan.compactAgentTitle')}
+              aria-label={t('board.agentPlan.compactNow')}
             >
-              Сжать
+              {t('board.agentPlan.compact')}
             </button>
           </>
         )}
@@ -120,19 +125,19 @@ export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }:
             <button
               className="btn small ghost"
               onClick={() => void post('curator/pause', { paused: !auto?.paused })}
-              title={auto?.paused ? 'Снять паузу: куратор сам продолжит по плану' : 'Пауза: куратор не продолжает сам, только отвечает'}
-              aria-label={auto?.paused ? 'Продолжить' : 'Пауза'}
+              title={auto?.paused ? t('board.agentPlan.resumeTitle') : t('board.agentPlan.pauseTitle')}
+              aria-label={auto?.paused ? t('board.agentPlan.resume') : t('board.agentPlan.pause')}
             >
               {auto?.paused ? '▶' : '⏸'}
-              <span className="wide-label">{auto?.paused ? ' продолжить' : ' пауза'}</span>
+              <span className="wide-label">{auto?.paused ? ` ${t('board.agentPlan.resumeLower')}` : ` ${t('board.agentPlan.pauseLower')}`}</span>
             </button>
             <button
               className="btn small ghost"
               onClick={() => void post('curator/compact')}
-              title="Сжать разговор сейчас (/compact): план, решения и вопросы сохраняются, вывод команд — по строке"
-              aria-label="Сжать сейчас"
+              title={t('board.agentPlan.compactTitle')}
+              aria-label={t('board.agentPlan.compactNow')}
             >
-              Сжать
+              {t('board.agentPlan.compact')}
             </button>
           </>
         )}
@@ -155,7 +160,7 @@ export const AgentPlan = memo(function AgentPlan({ projectId, taskId, chatKey }:
 function when(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '' : fmtDate(d, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function PlanEditor({
@@ -207,14 +212,14 @@ function PlanEditor({
   return (
     <div className="agent-plan-body">
       <label className="small muted">
-        Цель
+        {t('board.agentPlan.goal')}
         <input
           value={goal}
           onChange={(e) => {
             setGoal(e.target.value);
             setDirty(true);
           }}
-          placeholder="Зачем этот план"
+          placeholder={t('board.agentPlan.goalPlaceholder')}
         />
       </label>
       <ol className="agent-plan-steps">
@@ -237,7 +242,7 @@ function PlanEditor({
             <select
               value={s.status}
               onChange={(e) => edit(setStatus(steps, s.id, e.target.value as StepStatus))}
-              aria-label="Статус пункта"
+              aria-label={t('board.agentPlan.stepStatus')}
             >
               {STATUSES.map((st) => (
                 <option
@@ -252,7 +257,7 @@ function PlanEditor({
               className="icon-btn"
               onClick={() => edit(moveStep(steps, i, i - 1))}
               disabled={i === 0}
-              aria-label="Выше"
+              aria-label={t('board.agentPlan.up')}
             >
               ↑
             </button>
@@ -260,21 +265,21 @@ function PlanEditor({
               className="icon-btn"
               onClick={() => edit(moveStep(steps, i, i + 1))}
               disabled={i === steps.length - 1}
-              aria-label="Ниже"
+              aria-label={t('board.agentPlan.down')}
             >
               ↓
             </button>
             <button
               className="icon-btn"
               onClick={() => edit(steps.filter((_, j) => j !== i))}
-              aria-label="Убрать пункт"
+              aria-label={t('board.agentPlan.removeStep')}
             >
               ×
             </button>
             {(s.note || s.question || s.answer) && (
               <div className="step-note muted small">
-                {s.question && <>вопрос: «{s.question}» </>}
-                {s.answer && <>· ответ: «{s.answer}» </>}
+                {s.question && <>{t('board.agentPlan.question', { text: s.question })} </>}
+                {s.answer && <>· {t('board.agentPlan.answer', { text: s.answer })} </>}
                 {s.note && !s.answer && s.note}
               </div>
             )}
@@ -285,7 +290,7 @@ function PlanEditor({
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Новое направление работы (не команда)"
+          placeholder={t('board.agentPlan.newStepPlaceholder')}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               edit(addStep(steps, draft));
@@ -300,23 +305,23 @@ function PlanEditor({
             setDraft('');
           }}
         >
-          Добавить
+          {t('common.add')}
         </button>
         <span className="muted small">
-          активных {active} из {view.cap}
+          {t('board.agentPlan.activeOf', { n: active, cap: view.cap })}
         </span>
         {dirty && (
           <button
             className="btn small primary"
             onClick={() => void save({ plan: { ...view.plan, goal, steps } }).then((ok) => ok && setDirty(false))}
           >
-            Сохранить план
+            {t('board.agentPlan.savePlan')}
           </button>
         )}
       </div>
       {(view.plan.archive?.length ?? 0) > 0 && (
         <details className="agent-plan-archive small">
-          <summary className="muted">Сделано: {view.plan.archive!.length}</summary>
+          <summary className="muted">{t('board.agentPlan.doneCount', { n: view.plan.archive!.length })}</summary>
           <ol>
             {[...view.plan.archive!].reverse().map((s) => (
               <li
@@ -331,25 +336,25 @@ function PlanEditor({
             className="btn small"
             onClick={() => void save({ plan: { ...view.plan, goal, steps, archive: [] } }).then((ok) => ok && setDirty(false))}
           >
-            Очистить сделанное
+            {t('board.agentPlan.clearDone')}
           </button>
         </details>
       )}
       {view.questions.length > 0 && (
         <div className="agent-plan-questions">
-          <strong className="small">Вопросы владельцу</strong>
+          <strong className="small">{t('board.agentPlan.ownerQuestions')}</strong>
           {view.questions.map((q) => (
             <div
               key={q.item}
               className="agent-plan-question"
             >
               <span className="small">
-                [{q.item}] {q.text}: <em>{q.question ?? 'ждёт тебя'}</em>
+                [{q.item}] {q.text}: <em>{q.question ?? t('board.agentPlan.waitingForYou')}</em>
               </span>
               <input
                 value={answers[q.item] ?? ''}
                 onChange={(e) => setAnswers({ ...answers, [q.item]: e.target.value })}
-                placeholder="Ответ — уйдёт в этот пункт"
+                placeholder={t('board.agentPlan.answerPlaceholder')}
               />
               <button
                 className="btn small"
@@ -363,7 +368,7 @@ function PlanEditor({
                     .catch((e: unknown) => onError(errorText(e)))
                 }
               >
-                Ответить
+                {t('board.agentPlan.reply')}
               </button>
             </div>
           ))}
@@ -371,8 +376,9 @@ function PlanEditor({
       )}
       <details className="agent-plan-state">
         <summary className="small">
-          Записи{view.stateUpdatedAt ? ` · обновлены ${when(view.stateUpdatedAt)}${view.stateUpdatedBy ? ` (${view.stateUpdatedBy})` : ''}` : ''}
-          {view.checkpointError ? ` · снимок не удался: ${view.checkpointError}` : ''}
+          {t('board.agentPlan.records')}
+          {view.stateUpdatedAt ? ` · ${t('board.agentPlan.recordsUpdated', { when: when(view.stateUpdatedAt) })}${view.stateUpdatedBy ? ` (${view.stateUpdatedBy})` : ''}` : ''}
+          {view.checkpointError ? ` · ${t('board.agentPlan.checkpointFailed', { error: view.checkpointError })}` : ''}
         </summary>
         <textarea
           value={state}
@@ -387,11 +393,11 @@ function PlanEditor({
             className="btn small primary"
             onClick={() => void save({ state }).then((ok) => ok && setStateDirty(false))}
           >
-            Сохранить записи
+            {t('board.agentPlan.saveRecords')}
           </button>
         )}
       </details>
-      {view.pendingHandoff.length > 0 && <div className="muted small">Следующий ход начнётся с передачи дел: {view.pendingHandoff.join('; ')}</div>}
+      {view.pendingHandoff.length > 0 && <div className="muted small">{t('board.agentPlan.handoff', { items: view.pendingHandoff.join('; ') })}</div>}
     </div>
   );
 }
@@ -411,6 +417,7 @@ export function TaskPlanCard({
   tick: number;
   mark?: BoardMark | null;
 }) {
+  useLang();
   const [own, setOwn] = useState(0);
   const view = useApi<AgentMemoryView>(`/api/p/${projectId}/board/memory${memoryQuery(taskId, chatKey)}`, tick + own);
   useDeskEvents((e) => {
@@ -423,18 +430,18 @@ export function TaskPlanCard({
   return (
     <section className="card task-plan-card">
       <h2 className="card-title">
-        {taskId ? 'План агента' : 'План ассистента'}
-        {v.line ? <span className="muted small task-plan-line"> {v.line.replace(/^План: /, '')}</span> : null}
+        {taskId ? t('board.agentPlan.cardAgent') : t('board.agentPlan.cardAssistant')}
+        {v.line ? <span className="muted small task-plan-line"> {stripPlanPrefix(v.line)}</span> : null}
       </h2>
-      {v.plan.goal.trim() && <p className="small">Цель: {v.plan.goal}</p>}
+      {v.plan.goal.trim() && <p className="small">{t('board.agentPlan.goalLine', { goal: v.plan.goal })}</p>}
       {taskId && ext.TaskPlanExtra && <ext.TaskPlanExtra projectId={projectId} taskId={taskId} view={v} mark={mark} onSaved={() => setOwn((t) => t + 1)} />}
       {done.length === 0 && active.length === 0 ? (
-        <p className="muted small">Плана пока нет: агент запишет его в фазе Planning.</p>
+        <p className="muted small">{t('board.agentPlan.empty')}</p>
       ) : (
         <>
           {done.length > 0 && (
             <details className="agent-plan-archive small">
-              <summary className="muted">Сделано: {done.length}</summary>
+              <summary className="muted">{t('board.agentPlan.doneCount', { n: done.length })}</summary>
               <ol className="agent-plan-steps">
                 {done.map((s) => (
                   <li
@@ -463,13 +470,13 @@ export function TaskPlanCard({
                   {s.text}
                   {ext.planStepExtra?.(s, 'active')}
                   {s.note && <span className="step-note muted small"> — {s.note}</span>}
-                  {s.status === 'waiting' && s.question && <span className="step-note small"> Вопрос: {s.question}</span>}
+                  {s.status === 'waiting' && s.question && <span className="step-note small"> {t('board.agentPlan.questionLine', { text: s.question })}</span>}
                 </span>
               </li>
             ))}
           </ol>
-          {!taskId && <p className="muted small">Править — в чате задачи: панель «План» под шапкой или текстом.</p>}
-          {v.plan.updatedBy === 'board' && <p className="muted small">Составлен панелью из ответа агента в фазе Planning.</p>}
+          {!taskId && <p className="muted small">{t('board.agentPlan.editInChat')}</p>}
+          {v.plan.updatedBy === 'board' && <p className="muted small">{t('board.agentPlan.composedByBoard')}</p>}
         </>
       )}
     </section>

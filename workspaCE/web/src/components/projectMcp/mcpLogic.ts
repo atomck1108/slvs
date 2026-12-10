@@ -1,3 +1,4 @@
+import { t } from '../../i18n/index.ts';
 import type { ProjectMcpServer, SecurityVerdict, SkillChange } from '../../../../shared/types.ts';
 
 /** Блокирует одобрение без причины (как на сервере: HIGH, без проверки, ошибка сканера). */
@@ -9,7 +10,7 @@ export function blocking(v: SecurityVerdict | null): boolean {
 export function parseTools(text: string): string[] {
   return text
     .split(',')
-    .map((t) => t.trim())
+    .map((x) => x.trim())
     .filter(Boolean);
 }
 
@@ -26,7 +27,7 @@ export function buttonTone(pending: number, statuses: ProjectMcpServer['status']
 /** Откуда скилл: git (адрес, путь, короткий коммит), папка на диске или «свой». */
 export function skillSourceText(src: SkillChange['source']): string {
   if (src.kind === 'git') return `${src.url ?? ''} ${src.path ?? ''} ${src.commit?.slice(0, 7) ?? ''}`;
-  return src.kind === 'local' ? (src.path ?? '') : 'свой';
+  return src.kind === 'local' ? (src.path ?? '') : t('integrations.mcpLogic.own');
 }
 
 /** Тело запроса «добавить скилл»: путь с «/» — папка на диске, иначе git-адрес; пустые поля не шлём. */

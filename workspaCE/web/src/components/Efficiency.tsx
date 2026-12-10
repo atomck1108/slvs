@@ -3,6 +3,7 @@ import type { ProjectSettings, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
 import { useBothub } from '../desk.ts';
 import { formatTokens } from '../format.ts';
+import { t, tMap } from '../i18n/index.ts';
 import { Field, Toggle } from './SettingsView.tsx';
 import './BoardMetrics.css';
 import './Efficiency.css';
@@ -61,8 +62,20 @@ interface TaskEff {
   nudges: { at: string; text: string }[];
 }
 
-const KIND: Record<string, string> = { repeat: 'повтор', bashChain: 'цепочка shell', serial: 'по одному' };
-const PROVIDER: Record<string, string> = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', cursor: 'Cursor', bothub: 'Bothub', qwen: 'Qwen', grok: 'Grok', kimi: 'Kimi', other: 'другие' };
+const KIND: Record<string, string> = tMap({ repeat: 'stats.eff.kind.repeat', bashChain: 'stats.eff.kind.bashChain', serial: 'stats.eff.kind.serial' });
+const PROVIDER: Record<string, string> = {
+  claude: 'Claude',
+  openai: 'OpenAI',
+  gemini: 'Gemini',
+  cursor: 'Cursor',
+  bothub: 'Bothub',
+  qwen: 'Qwen',
+  grok: 'Grok',
+  kimi: 'Kimi',
+  get other() {
+    return t('stats.eff.provider.other');
+  },
+};
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const money = (s: EffStats) => (s.unpriced === s.responses ? '—' : `$${s.wastedCost.toFixed(2)}`);
@@ -70,7 +83,7 @@ const money = (s: EffStats) => (s.unpriced === s.responses ? '—' : `$${s.waste
 function Breakdown({ s }: { s: EffStats }) {
   return (
     <span className="muted">
-      повторов {s.repeats}, цепочек shell {s.bashChain}, по одному {s.serial}
+      {t('stats.eff.breakdown', { repeats: s.repeats, chain: s.bashChain, serial: s.serial })}
     </span>
   );
 }
@@ -85,9 +98,9 @@ function Row({ name, s, title }: { name: string; s: EffStats; title?: string }) 
         {s.noParallel ? `${name} ∦` : name}
       </td>
       <td>{s.calls}</td>
-      <td title="вызовов на ответ с вызовами">{s.callsPerResponse.toFixed(2)}</td>
-      <td title="ответов ровно с одним вызовом">{pct(s.singleShare)}</td>
-      <td title={`повторов ${s.repeats}, цепочек shell ${s.bashChain}, по одному ${s.serial}`}>
+      <td title={t('stats.eff.perResponseTip')}>{s.callsPerResponse.toFixed(2)}</td>
+      <td title={t('stats.eff.singleTip')}>{pct(s.singleShare)}</td>
+      <td title={t('stats.eff.breakdown', { repeats: s.repeats, chain: s.bashChain, serial: s.serial })}>
         {s.wasted} <span className="muted">({pct(s.wastedShare)})</span>
       </td>
       <td>{formatTokens(s.wastedTokens)}</td>
@@ -103,13 +116,13 @@ function Table({ rows }: { rows: { key: string; name: string; s: EffStats; title
       <table className="mx-table small">
         <thead>
           <tr>
-            <th>Кто</th>
-            <th>Вызовов</th>
-            <th title="вызовов на ответ модели">На ответ</th>
-            <th title="доля ответов с одним вызовом">Одиночных</th>
-            <th title="лишних вызовов — оценка сверху">Лишних</th>
-            <th title="≈ токенов ходов, ушедших на лишние вызовы">Токенов</th>
-            <th title={bothub ? 'по «Ценам моделей», у BotHub — с поправкой на настоящую стоимость' : 'по «Ценам моделей»'}>Цена</th>
+            <th>{t('stats.eff.col.who')}</th>
+            <th>{t('stats.eff.col.calls')}</th>
+            <th title={t('stats.eff.col.perResponseTip')}>{t('stats.eff.col.perResponse')}</th>
+            <th title={t('stats.eff.col.singleTip')}>{t('stats.eff.col.single')}</th>
+            <th title={t('stats.eff.col.wastedTip')}>{t('stats.eff.col.wasted')}</th>
+            <th title={t('stats.eff.col.tokensTip')}>{t('stats.eff.col.tokens')}</th>
+            <th title={bothub ? t('stats.eff.col.priceTipBothub') : t('stats.eff.col.priceTip')}>{t('stats.eff.col.price')}</th>
           </tr>
         </thead>
         <tbody>
@@ -125,12 +138,12 @@ function Table({ rows }: { rows: { key: string; name: string; s: EffStats; title
       </table>
       {rows.some((r) => r.s.noParallel) && (
         <p className="small muted eff-note">
-          ∦ не поддерживает параллельные вызовы:{' '}
-          {rows
-            .filter((r) => r.s.noParallel)
-            .map((r) => r.name)
-            .join(', ')}{' '}
-          — «по одному» не засчитывается.
+          {t('stats.eff.noParallel', {
+            names: rows
+              .filter((r) => r.s.noParallel)
+              .map((r) => r.name)
+              .join(', '),
+          })}
         </p>
       )}
     </div>
@@ -155,21 +168,21 @@ export function EfficiencySection({ projectId, days }: { projectId: string; days
   const { data, error } = useApi<ProjectEff>(`/api/p/${encodeURIComponent(projectId)}/board/efficiency?days=${days}`);
   return (
     <>
-      <h3 className="mx-h">Экономия вызовов</h3>
+      <h3 className="mx-h">{t('stats.eff.title')}</h3>
       {error && <p className="small muted">{error}</p>}
-      {data && data.total.calls === 0 && <p className="small muted">Вызовов инструментов за срок нет.</p>}
+      {data && data.total.calls === 0 && <p className="small muted">{t('stats.eff.none')}</p>}
       {data && data.total.calls > 0 && (
         <>
           <p className="small">
-            Вызовов <b>{data.total.calls}</b>, {data.total.callsPerResponse.toFixed(2)} на ответ · лишних ≈ <b>{data.total.wasted}</b> ({pct(data.total.wastedShare)}) ·{' '}
-            {formatTokens(data.total.wastedTokens)} токенов{data.total.unpriced < data.total.responses ? `, ${money(data.total)}` : ''}
+            {t('stats.eff.calls')} <b>{data.total.calls}</b>, {t('stats.eff.perResponse', { n: data.total.callsPerResponse.toFixed(2) })} · {t('stats.eff.wastedApprox')} <b>{data.total.wasted}</b> ({pct(data.total.wastedShare)}) ·{' '}
+            {t('stats.eff.tokensN', { n: formatTokens(data.total.wastedTokens) })}{data.total.unpriced < data.total.responses ? `, ${money(data.total)}` : ''}
             <br />
             <Breakdown s={data.total} />
-            {data.total.wholeReads > 0 && <span className="muted"> · больших файлов целиком {data.total.wholeReads}</span>}
+            {data.total.wholeReads > 0 && <span className="muted"> · {t('stats.eff.wholeReads', { n: data.total.wholeReads })}</span>}
             {data.total.bigOutputs > 0 && (
               <span className="muted">
                 {' '}
-                · больших выводов {data.total.bigOutputs} (≈ {formatTokens(data.total.bigOutputTokens)} токенов)
+                · {t('stats.eff.bigOutputsTokens', { n: data.total.bigOutputs, tokens: formatTokens(data.total.bigOutputTokens) })}
               </span>
             )}
           </p>
@@ -180,15 +193,14 @@ export function EfficiencySection({ projectId, days }: { projectId: string; days
           {(data.tasks.length > 0 || data.curator) && (
             <Table
               rows={[
-                ...data.tasks.filter((t) => t.wasted > 0).slice(0, 10).map((t) => ({ key: t.task, name: `#${t.number} ${t.title}`, s: t, title: t.title })),
-                ...(data.curator ? [{ key: 'curator', name: 'куратор', s: data.curator }] : []),
+                ...data.tasks.filter((x) => x.wasted > 0).slice(0, 10).map((x) => ({ key: x.task, name: `#${x.number} ${x.title}`, s: x, title: x.title })),
+                ...(data.curator ? [{ key: 'curator', name: t('stats.eff.curator'), s: data.curator }] : []),
               ]}
             />
           )}
           <Examples list={data.examples} />
           <p className="muted small">
-            Оценка сверху: часть чтений по одному зависит от прошлого результата. Модели, которые не отправляют вызовы вместе, за «по одному» не
-            считаются. Подсказки агентам {data.nudges ? 'включены' : 'выключены'} (настройки проекта).
+            {t('stats.eff.note', { nudges: data.nudges ? t('stats.eff.nudgesOn') : t('stats.eff.nudgesOff') })}
           </p>
         </>
       )}
@@ -200,24 +212,25 @@ export function EfficiencySection({ projectId, days }: { projectId: string; days
 export function TaskEfficiencyCard({ projectId, taskId, tick }: { projectId: string; taskId: string; tick: number }) {
   const { data } = useApi<TaskEff>(`/api/p/${encodeURIComponent(projectId)}/board/tasks/${encodeURIComponent(taskId)}/efficiency`, tick);
   if (!data || data.total.calls === 0) return null;
-  const t = data.total;
+  const tot = data.total;
+  const lastNudge = (data.nudges[data.nudges.length - 1]?.text ?? '').replace('[панель] Экономия вызовов: ', ''); // i18n-ok: prefix of the server text
   return (
     <section className="card">
-      <div className="card-title">Экономия вызовов</div>
+      <div className="card-title">{t('stats.eff.title')}</div>
       <p className="small">
-        Вызовов {t.calls}, {t.callsPerResponse.toFixed(2)} на ответ, одиночных ответов {pct(t.singleShare)} · лишних ≈ <b>{t.wasted}</b> ({pct(t.wastedShare)}),{' '}
-        {formatTokens(t.wastedTokens)} токенов{t.unpriced < t.responses ? `, ${money(t)}` : ''}
+        {t('stats.eff.calls')} {tot.calls}, {t('stats.eff.perResponse', { n: tot.callsPerResponse.toFixed(2) })}, {t('stats.eff.singles', { pct: pct(tot.singleShare) })} · {t('stats.eff.wastedApprox')} <b>{tot.wasted}</b> ({pct(tot.wastedShare)}),{' '}
+        {t('stats.eff.tokensN', { n: formatTokens(tot.wastedTokens) })}{tot.unpriced < tot.responses ? `, ${money(tot)}` : ''}
       </p>
       <p className="small">
-        <Breakdown s={t} />
-        {t.bigOutputs > 0 && <span className="muted"> · больших выводов {t.bigOutputs}</span>}
+        <Breakdown s={tot} />
+        {tot.bigOutputs > 0 && <span className="muted"> · {t('stats.eff.bigOutputs', { n: tot.bigOutputs })}</span>}
       </p>
       {data.models.length > 1 && <Table rows={data.models.map((m) => ({ key: m.model, name: m.model, s: m }))} />}
-      {data.models.length === 1 && data.models[0].noParallel && <p className="small muted">{data.models[0].model}: не поддерживает параллельные вызовы — «по одному» не засчитывается.</p>}
+      {data.models.length === 1 && data.models[0].noParallel && <p className="small muted">{t('stats.eff.noParallel', { names: data.models[0].model })}</p>}
       <Examples list={data.examples} />
       {data.nudges.length > 0 && (
         <p className="small muted">
-          Подсказок агенту: {data.nudges.length}, последняя — {data.nudges[data.nudges.length - 1].text.replace('[панель] Экономия вызовов: ', '')}
+          {t('stats.eff.nudgesLast', { n: data.nudges.length, text: lastNudge })}
         </p>
       )}
     </section>
@@ -259,27 +272,24 @@ export function EfficiencySettingsCard({ project, onSaved }: { project: ProjectS
   };
   return (
     <section className="card">
-      <div className="card-title">Экономия вызовов</div>
-      <p className="muted small">
-        Агентам и куратору в системном промпте — короткие правила: независимые вызовы вместе, команды shell одной строкой, без перечитывания. Статистика —
-        в «Статистике доски» и на странице задачи.
-      </p>
+      <div className="card-title">{t('stats.eff.title')}</div>
+      <p className="muted small">{t('stats.eff.settingsIntro')}</p>
       <Toggle
         checked={d.nudges}
         onChange={(v) => {
           setState({});
           setD((x) => ({ ...x, nudges: v }));
         }}
-        label="Подсказки на лету"
-        hint="агент повторяет вызовы или читает по одному — одна строка в следующее сообщение панели, не чаще раза в 5 ходов"
+        label={t('stats.eff.nudgesLabel')}
+        hint={t('stats.eff.nudgesHint')}
       />
       <Field
-        label="Усиленная подсказка для моделей"
-        hint="строка — «шаблон модели: текст» (шаблон как в «Ценах моделей»); с нового запуска сессии"
+        label={t('stats.eff.overrideLabel')}
+        hint={t('stats.eff.overrideHint')}
       >
         <textarea
           rows={3}
-          placeholder={'*gpt*: Все независимые чтения — одним ответом.'}
+          placeholder={t('stats.eff.overridePlaceholder')}
           value={d.overrides}
           onChange={(e) => {
             setState({});
@@ -293,9 +303,9 @@ export function EfficiencySettingsCard({ project, onSaved }: { project: ProjectS
           disabled={!dirty || state.busy}
           onClick={save}
         >
-          Сохранить
+          {t('common.save')}
         </button>
-        {state.saved && <span className="small muted">Сохранено</span>}
+        {state.saved && <span className="small muted">{t('common.saved')}</span>}
         {state.error && <span className="small error-text">{state.error}</span>}
       </div>
     </section>

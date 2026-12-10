@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AgtxTask } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
 import { useDesk } from '../desk.ts';
+import { t } from '../i18n/index.ts';
 import { accuracy, costChipText, costRows, costTooltip, costTotals, rowLabel, rub, usd, type CostData, type CostRow } from '../taskCost.ts';
 import './Budget.css';
 
@@ -21,27 +22,27 @@ function level(spent: number, budget: number, warn = 80, pause = 100): 'ok' | 'w
 }
 
 /** Карточка доски: «$1.20 / $3» и тонкая полоса; без бюджета — блёклое «≈ $0.40», если уже тратила. */
-export function BudgetChip({ t }: { t: AgtxTask }) {
-  if (t.budget == null) {
-    if (!t.spent || t.spent <= 0) return null;
+export function BudgetChip({ t: task }: { t: AgtxTask }) {
+  if (task.budget == null) {
+    if (!task.spent || task.spent <= 0) return null;
     return (
       <span
         className="bud-chip bud-spent"
-        title={`Потрачено агентами на задачу: ≈ ${usd(t.spent)} (оценка по ценам моделей)`}
+        title={t('stats.budget.chipSpent', { sum: usd(task.spent) })}
       >
-        ≈ {usd(t.spent)}
+        ≈ {usd(task.spent)}
       </span>
     );
   }
-  const spent = t.spent ?? 0;
-  const lv = t.budgetPaused ? 'over' : level(spent, t.budget);
-  const pct = Math.min(100, t.budget > 0 ? (spent / t.budget) * 100 : 0);
+  const spent = task.spent ?? 0;
+  const lv = task.budgetPaused ? 'over' : level(spent, task.budget);
+  const pct = Math.min(100, task.budget > 0 ? (spent / task.budget) * 100 : 0);
   return (
     <span
       className={`bud-chip bud-${lv}`}
-      title={`Бюджет задачи: потрачено ${usd(spent)} из ${usd(t.budget)} (${Math.round(pct)}%)${t.budgetPaused ? ' — пауза, ждёт решения' : ''}`}
+      title={t('stats.budget.chipTitle', { spent: usd(spent), budget: usd(task.budget), pct: Math.round(pct) }) + (task.budgetPaused ? t('stats.budget.chipPaused') : '')}
     >
-      {usd(spent)} / {usd(t.budget)}
+      {usd(spent)} / {usd(task.budget)}
       <span
         className="bud-mini"
         aria-hidden
@@ -96,16 +97,16 @@ export function scrollToCostCard() {
 /** Чип трат в шапке страницы задачи (рядом с прогрессом). */
 export function TaskCostChip({ data, noDataHint, onOpen }: { data: CostData | null; noDataHint?: boolean; onOpen: () => void }) {
   if (!data) return null;
-  const t = costTotals(data);
+  const totals = costTotals(data);
   return (
     <button
       type="button"
-      className={`cost-chip${t.turns === 0 ? ' empty' : ''}`}
-      title={costTooltip(t)}
+      className={`cost-chip${totals.turns === 0 ? ' empty' : ''}`}
+      title={costTooltip(totals)}
       onClick={onOpen}
     >
-      <span className="cost-chip-label">Траты</span>
-      <b>{costChipText(t, { noDataHint })}</b>
+      <span className="cost-chip-label">{t('stats.budget.spend')}</span>
+      <b>{costChipText(totals, { noDataHint })}</b>
     </button>
   );
 }
@@ -120,9 +121,9 @@ export function CostBreakdown({ rows }: { rows: CostRow[] }) {
       <table className="cost-table">
         <thead>
           <tr>
-            <th>Этап</th>
-            <th>Модель</th>
-            <th className="num">Ходов</th>
+            <th>{t('stats.budget.col.phase')}</th>
+            <th>{t('stats.budget.col.model')}</th>
+            <th className="num">{t('stats.budget.col.turns')}</th>
             <th className="num">$</th>
           </tr>
         </thead>
@@ -134,7 +135,7 @@ export function CostBreakdown({ rows }: { rows: CostRow[] }) {
               <td className="num">{r.turns}</td>
               <td
                 className="num"
-                title={r.unpriced > 0 ? `без цены: ${r.unpriced}` : accuracy(r.cost, r.exact) || undefined}
+                title={r.unpriced > 0 ? t('stats.budget.unpricedTitle', { n: r.unpriced }) : accuracy(r.cost, r.exact) || undefined}
               >
                 {r.unpriced > 0 && r.cost <= 0 ? '—' : usd(r.cost)}
               </td>
@@ -147,7 +148,7 @@ export function CostBreakdown({ rows }: { rows: CostRow[] }) {
           className="btn ghost small"
           onClick={() => setOpen(!open)}
         >
-          {open ? 'Свернуть' : `Ещё ${hidden}`}
+          {open ? t('stats.budget.collapse') : t('stats.budget.more', { n: hidden })}
         </button>
       )}
     </div>
@@ -157,39 +158,39 @@ export function CostBreakdown({ rows }: { rows: CostRow[] }) {
 /** Задача вне доски (Redmine, issue, баг): траты чатов «Сделать с Claude», их субагентов и задач доски. */
 export function TaskCostCard({ data }: { data: TaskCostView | null }) {
   if (!data) return null;
-  const t = costTotals(data);
-  const acc = accuracy(t.spent, t.exact);
+  const totals = costTotals(data);
+  const acc = accuracy(totals.spent, totals.exact);
   return (
     <section
       className="card bud-card"
       id={COST_CARD_ID}
     >
       <div className="bud-head">
-        <h3>Траты и бюджет</h3>
+        <h3>{t('stats.budget.title')}</h3>
       </div>
-      {t.turns === 0 ? (
+      {totals.turns === 0 ? (
         <>
           <p className="bud-sum">
             <b>$0</b>
-            <span className="muted">· нет данных о тратах</span>
+            <span className="muted">· {t('stats.budget.noSpendData')}</span>
           </p>
           <p className="muted small">
             {data.sessions > 0
-              ? `Чатов с задачей: ${data.sessions}, но в их транскриптах Claude Code нет ни одного ответа модели с токенами (транскрипт удалён или чат не начинался).`
-              : 'С задачей не связан ни один чат («Сделать с Claude», «Взять в работу») и ни одна задача доски — считать нечего.'}
+              ? t('stats.budget.noTranscripts', { n: data.sessions })
+              : t('stats.budget.noChats')}
           </p>
         </>
       ) : (
         <>
           <p className="bud-sum">
-            <b>{usd(t.spent)}</b>
-            {t.rate ? <span className="muted">{rub(t.spent, t.rate)}</span> : null}
-            {acc && <span className={`chip tiny ${acc === 'точно' ? 'ok' : 'muted'}`}>{acc}</span>}
-            <span className="muted small">· источников: {data.sessions}</span>
+            <b>{usd(totals.spent)}</b>
+            {totals.rate ? <span className="muted">{rub(totals.spent, totals.rate)}</span> : null}
+            {acc && <span className={`chip tiny ${acc === t('stats.cost.exact') ? 'ok' : 'muted'}`}>{acc}</span>}
+            <span className="muted small">· {t('stats.budget.sources', { n: data.sessions })}</span>
           </p>
           <CostBreakdown rows={data.breakdown ?? []} />
-          {t.unpriced > 0 && <p className="muted small">Ходов без цены: {t.unpriced} (модели нет в «Ценах моделей») — в сумму не вошли.</p>}
-          <p className="muted small">Чаты — оценка: токены из транскриптов × «Цены моделей»; задачи доски — из журнала метрик. Бюджет задаётся у задачи доски.</p>
+          {totals.unpriced > 0 && <p className="muted small">{t('stats.budget.unpricedNotIn', { n: totals.unpriced })}</p>}
+          <p className="muted small">{t('stats.budget.chatsNote')}</p>
         </>
       )}
     </section>
@@ -229,7 +230,7 @@ export function TaskBudgetCard({ view }: { view: ReturnType<typeof useTaskBudget
     setBusy(true);
     try {
       await api(`${url}/decide`, { json: { continue: go } });
-      notify(go ? 'Задача продолжает с новым бюджетом' : 'Задача остановлена', 'ok');
+      notify(go ? t('stats.budget.continued') : t('stats.budget.stopped'), 'ok');
       void reload(true);
     } catch (e) {
       notify(errorText(e), 'error');
@@ -247,29 +248,29 @@ export function TaskBudgetCard({ view }: { view: ReturnType<typeof useTaskBudget
       id={COST_CARD_ID}
     >
       <div className="bud-head">
-        <h3>Траты и бюджет</h3>
+        <h3>{t('stats.budget.title')}</h3>
         {!edit && (
           <button
             className="btn ghost small"
             onClick={() => setEdit(true)}
           >
-            Изменить
+            {t('common.edit')}
           </button>
         )}
       </div>
       <p className="bud-sum">
         <b>{usd(data.spent)}</b>
-        {data.budget != null ? <> из {usd(data.budget)}</> : <span className="muted"> · без бюджета</span>}
+        {data.budget != null ? <> {t('stats.budget.of', { sum: usd(data.budget) })}</> : <span className="muted"> · {t('stats.budget.noBudget')}</span>}
         {data.usdRub ? <span className="muted">{rub(data.spent, data.usdRub)}</span> : null}
-        {acc && <span className={`chip tiny ${acc === 'точно' ? 'ok' : 'muted'}`}>{acc}</span>}
-        {data.size && <span className="chip tiny">размер {data.size}</span>}
+        {acc && <span className={`chip tiny ${acc === t('stats.cost.exact') ? 'ok' : 'muted'}`}>{acc}</span>}
+        {data.size && <span className="chip tiny">{t('stats.budget.size', { size: data.size })}</span>}
       </p>
       {(data.chatTurns ?? 0) > 0 && (
         <p className="muted small">
-          Агенты {usd(data.spent)} (идёт в бюджет) + чаты о задаче ≈ {usd(chats)} = {usd(data.spent + chats)}
+          {t('stats.budget.agentsPlusChats', { agents: usd(data.spent), chats: usd(chats), total: usd(data.spent + chats) })}
         </p>
       )}
-      {data.turns === 0 && !data.chatTurns && <p className="muted small">Агенты по задаче ещё не работали.</p>}
+      {data.turns === 0 && !data.chatTurns && <p className="muted small">{t('stats.budget.noAgents')}</p>}
       {data.budget != null && (
         <div
           className={`bud-bar bud-${lv}`}
@@ -277,36 +278,36 @@ export function TaskBudgetCard({ view }: { view: ReturnType<typeof useTaskBudget
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(pct)}
-          aria-label="Потрачено из бюджета"
+          aria-label={t('stats.budget.spentOfBudget')}
         >
           <span style={{ width: `${pct}%` }} />
           <i style={{ left: `${Math.min(100, data.warnPct)}%` }} />
         </div>
       )}
       <CostBreakdown rows={data.breakdown ?? []} />
-      {data.unpriced > 0 && <p className="muted small">Ходов без цены: {data.unpriced} (модели нет в «Ценах моделей»).</p>}
+      {data.unpriced > 0 && <p className="muted small">{t('stats.budget.unpriced', { n: data.unpriced })}</p>}
       {data.estimate != null && (
         <p className="muted small">
-          Оценка по истории: ~{usd(data.estimate)} ({data.estimateWhy})
+          {t('stats.budget.historyEstimate', { sum: usd(data.estimate), why: data.estimateWhy ?? '' })}
         </p>
       )}
       {data.paused && (
         <div className="banner warn bud-paused">
-          <span>Задача потратила бюджет и стоит. Продолжить с прибавкой или остановить?</span>
+          <span>{t('stats.budget.pausedAsk')}</span>
           <span className="bud-actions">
             <button
               className="btn primary small"
               disabled={busy}
               onClick={() => void decide(true)}
             >
-              Продолжить (+{usd(data.raise ?? 0)})
+              {t('stats.budget.continue', { sum: usd(data.raise ?? 0) })}
             </button>
             <button
               className="btn ghost small"
               disabled={busy}
               onClick={() => void decide(false)}
             >
-              Остановить
+              {t('stats.budget.stop')}
             </button>
           </span>
         </div>
@@ -314,19 +315,19 @@ export function TaskBudgetCard({ view }: { view: ReturnType<typeof useTaskBudget
       {edit && (
         <div className="bud-edit">
           <label>
-            <span className="small muted">Бюджет, $</span>
+            <span className="small muted">{t('stats.budget.budgetUsd')}</span>
             <input
               type="number"
               min="0"
               step="0.5"
               inputMode="decimal"
-              placeholder="без бюджета"
+              placeholder={t('stats.budget.noBudget')}
               value={budget}
               onChange={(e) => setBudget(e.target.value)}
             />
           </label>
           <label>
-            <span className="small muted">Размер</span>
+            <span className="small muted">{t('stats.budget.sizeLabel')}</span>
             <select
               value={size}
               onChange={(e) => setSize(e.target.value)}
@@ -343,13 +344,13 @@ export function TaskBudgetCard({ view }: { view: ReturnType<typeof useTaskBudget
               disabled={busy}
               onClick={() => void save()}
             >
-              Сохранить
+              {t('common.save')}
             </button>
             <button
               className="btn ghost small"
               onClick={() => setEdit(false)}
             >
-              Отмена
+              {t('common.cancel')}
             </button>
           </span>
         </div>
@@ -363,19 +364,19 @@ export function NewTaskBudget({ projectId, value, onChange }: { projectId: strin
   const { data } = useApi<{ estimate: number | null; why: string | null; defaultBudget: number | null; usdRub: number | null }>(`/api/p/${projectId}/board/budget/estimate`);
   return (
     <label className="field">
-      <span>Бюджет, $</span>
+      <span>{t('stats.budget.budgetUsd')}</span>
       <input
         type="number"
         min="0"
         step="0.5"
         inputMode="decimal"
-        placeholder={data?.defaultBudget != null ? `по умолчанию ${usd(data.defaultBudget)}` : 'без бюджета'}
+        placeholder={data?.defaultBudget != null ? t('stats.budget.defaultIs', { sum: usd(data.defaultBudget) }) : t('stats.budget.noBudget')}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
       {data?.estimate != null && (
         <small className="muted">
-          обычно ~{usd(data.estimate)} ({data.why})
+          {t('stats.budget.usually', { sum: usd(data.estimate), why: data.why ?? '' })}
         </small>
       )}
     </label>

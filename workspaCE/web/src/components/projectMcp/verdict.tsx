@@ -1,13 +1,14 @@
 import type { ScannerStatus, SecurityVerdict } from '../../../../shared/types.ts';
+import { t, tMap } from '../../i18n/index.ts';
 
-const VERDICT: Record<SecurityVerdict['status'], string> = {
-  running: 'проверка идёт…',
-  safe: 'SAFE',
-  caution: 'CAUTION',
-  high: 'HIGH — блокирует',
-  unchecked: 'не проверено',
-  error: 'сканер не запустился',
-};
+const VERDICT: Record<SecurityVerdict['status'], string> = tMap({
+  running: 'integrations.verdict.running',
+  safe: 'integrations.verdict.safe',
+  caution: 'integrations.verdict.caution',
+  high: 'integrations.verdict.high',
+  unchecked: 'integrations.verdict.unchecked',
+  error: 'integrations.verdict.error',
+});
 
 export function ScannerLine({ status, busy, onInstall }: { status: ScannerStatus | null; busy: boolean; onInstall: () => void }) {
   if (!status) return null;
@@ -19,12 +20,12 @@ export function ScannerLine({ status, busy, onInstall }: { status: ScannerStatus
       {status.installed ? (
         <>
           SkillSpector {status.version ?? '?'}
-          {status.version && status.version !== status.pinned && <span className="muted"> (панель ставит {status.pinned})</span>} ·{' '}
-          LLM-этап: {status.llmModel ?? 'нет'} через CLIProxy
+          {status.version && status.version !== status.pinned && <span className="muted"> {t('integrations.verdict.pinned', { version: status.pinned })}</span>} ·{' '}
+          {t('integrations.verdict.llmStage', { model: status.llmModel ?? t('common.none').toLowerCase() })}
         </>
       ) : (
         <>
-          SkillSpector не установлен — без него добавить можно только с причиной.{' '}
+          {t('integrations.verdict.notInstalled')}{' '}
           <button
             type="button"
             className="btn ghost small"
@@ -32,7 +33,7 @@ export function ScannerLine({ status, busy, onInstall }: { status: ScannerStatus
             title={status.install}
             onClick={onInstall}
           >
-            {status.uv ? `Установить ${status.pinned}` : 'Нужен uv'}
+            {status.uv ? t('integrations.verdict.install', { version: status.pinned }) : t('integrations.verdict.needUv')}
           </button>
           <div className="muted">
             <code>{status.install}</code>
@@ -51,8 +52,8 @@ export function VerdictView({ v }: { v: SecurityVerdict | null }) {
       <span className={`source ${tone}`}>
         <span className="source-dot" />
       </span>{' '}
-      Проверка: <b>{VERDICT[v.status]}</b>
-      {v.scanner && <span className="muted"> · {v.scanner}{v.llm ? ' (статика и LLM)' : ''}</span>}
+      {t('integrations.verdict.check')} <b>{VERDICT[v.status]}</b>
+      {v.scanner && <span className="muted"> · {v.scanner}{v.llm ? t('integrations.verdict.staticAndLlm') : ''}</span>}
       {v.note && <div className="muted">{v.note}</div>}
       {v.findings.length > 0 && (
         <ul className="mcp-findings">
@@ -62,12 +63,12 @@ export function VerdictView({ v }: { v: SecurityVerdict | null }) {
               className={f.disagreed ? 'muted' : ''}
             >
               {f.severity} {f.rule} {f.title} {f.file && `${f.file}${f.line ? `:${f.line}` : ''}`}
-              {f.disagreed && ' — LLM-этап отклонил'}
+              {f.disagreed && t('integrations.verdict.llmRejected')}
             </li>
           ))}
         </ul>
       )}
-      {v.report && <div className="muted">Отчёт: {v.report}</div>}
+      {v.report && <div className="muted">{t('integrations.verdict.report', { report: v.report })}</div>}
     </div>
   );
 }

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { PROXY_FORMAT_ERROR, proxyChip, proxyFormatError, proxyTestText } from './cliproxyProxy.ts';
+import { proxyFormatErrorText, proxyChip, proxyFormatError, proxyTestText } from './cliproxyProxy.ts';
 
 // Формат — как у CLIProxy: пусто, direct, http(s)/socks5(h) с хостом.
 for (const ok of ['', '  ', 'direct', 'DIRECT', 'none', 'http://h:3128', 'https://u:p@h', 'socks5://1.2.3.4:1080', 'socks5h://user:pa%40ss@proxy.example:1080', 'socks5://u:***@h:1080'])
   assert.equal(proxyFormatError(ok), null, ok);
 for (const bad of ['ftp://h', 'h:3128', 'socks4://h', 'http://', 'http://u:p@', 'http://h :1', 'мусор', 'http://:3128'])
-  assert.equal(proxyFormatError(bad), PROXY_FORMAT_ERROR, bad);
+  assert.equal(proxyFormatError(bad), proxyFormatErrorText(), bad);
 
 // Чип: только хост, без логина и пароля; direct — «без прокси»; общий — нет чипа.
 assert.equal(proxyChip({ proxyUrl: 'socks5://u:***@h:1080', proxyHost: 'h:1080' }), 'прокси h:1080');

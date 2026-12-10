@@ -185,7 +185,7 @@ pub async fn check(desk: &Arc<Desk>, pid: &str, why: &str) {
     let mut todo: Vec<&Change> = Vec::new();
     for c in &all {
         if c.files.is_empty() {
-            mark_reviewed(desk, pid, c, "панель (файлов правил нет)");
+            mark_reviewed(desk, pid, c, desk.config().lang.tr("панель (файлов правил нет)", "panel (no rule files)"));
         } else if pending_sig(&entry, &c.repo).as_deref() != Some(c.sig.as_str()) {
             todo.push(c);
         }
@@ -348,6 +348,9 @@ fn review_prompt(c: &Change) -> String {
     s
 }
 
+/// Системный промпт дешёвого разбора правил (без строки о языке заметок — она по `ui.lang`).
+const RULES_SYSTEM: &str = "You read a git repository's rules for coding agents. Reply with ONLY JSON: {\"rules\": {commitPattern?, commitExample?, commitStyle? (conventional|issue|issue-bracket|jira), language? (ru|en), subjectMax?, trailers?, branchTemplate?, prTitleTemplate?, notes? []}, \"skills\": [{\"name\", \"essential\", \"phases\": [planning|running|review], \"keywords\": [], \"bugOnly\", \"when\"}]}. Template placeholders: {task.title} {redmine} {type} {slug}. Only what the files say explicitly.";
+
 async fn cheap_review(desk: &Desk, pid: &str, c: &Change, model: &str) -> anyhow::Result<()> {
     let target = crate::cliproxy::cliproxy_target(&*desk.env)?;
     let body = json!({
@@ -355,7 +358,7 @@ async fn cheap_review(desk: &Desk, pid: &str, c: &Change, model: &str) -> anyhow
         "max_tokens": 1500,
         "temperature": 0,
         "messages": [
-            { "role": "system", "content": "You read a git repository's rules for coding agents. Reply with ONLY JSON: {\"rules\": {commitPattern?, commitExample?, commitStyle? (conventional|issue|issue-bracket|jira), language? (ru|en), subjectMax?, trailers?, branchTemplate?, prTitleTemplate?, notes? []}, \"skills\": [{\"name\", \"essential\", \"phases\": [planning|running|review], \"keywords\": [], \"bugOnly\", \"when\"}]}. Template placeholders: {task.title} {redmine} {type} {slug}. Only what the files say explicitly. Write notes and when in Russian." },
+            { "role": "system", "content": format!("{} Write notes and when in {}.", RULES_SYSTEM, desk.config().lang.tr("Russian", "English")) },
             { "role": "user", "content": review_prompt(c) },
         ],
     });

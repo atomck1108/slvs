@@ -369,7 +369,7 @@ fn digest_from_synthetic_metrics() {
     assert_eq!(p.wakes.get("owner"), Some(&1));
     assert_eq!(p.cache.len(), 1);
     assert_eq!(p.pending.len(), 1);
-    let short = digest::short(std::slice::from_ref(&p), p.spent, Some(100.0));
+    let short = digest::short(std::slice::from_ref(&p), p.spent, Some(100.0), crate::i18n::Lang::Ru);
     assert!(short.contains("$8.00 (≈800 ₽)") && short.contains("готово 1") && short.contains("не вышло 1") && short.contains("ждут вас 1") && short.contains("сверх бюджета 1"), "{short}");
 }
 

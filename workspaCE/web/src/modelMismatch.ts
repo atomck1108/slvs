@@ -1,4 +1,5 @@
 /** Модель, на которую CLI на самом деле шлёт запросы, не совпала с выбранной в чате. */
+import { t } from './i18n/index.ts';
 
 /** Маршрут модели: `cursor/…`, `bothub/…`, подписка Claude (`opus`, `claude-…`) или другое. */
 export function modelRouteOf(id: string | null | undefined): string {
@@ -18,10 +19,10 @@ export function modelMismatch(s: { model: string | null; launchModel?: string; r
   if (!s?.model) return null;
   const route = modelRouteOf(s.model);
   if (s.launchModel && modelRouteOf(s.launchModel) !== route) {
-    return `Процесс CLI запущен на ${s.launchModel}: фоновые вызовы идут туда же — смена модели перезапустит сессию`;
+    return t('chat.mismatch.launch', { model: s.launchModel });
   }
   if (s.reportedModel && /^(cursor|bothub)\//i.test(s.reportedModel) && modelRouteOf(s.reportedModel) !== route) {
-    return `Запросы уходят на ${s.reportedModel}, а выбрана ${s.model}`;
+    return t('chat.mismatch.reported', { reported: s.reportedModel, model: s.model });
   }
   return null;
 }

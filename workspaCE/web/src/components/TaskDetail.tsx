@@ -13,6 +13,7 @@ import {
   trackerTone,
   vscodeUrl,
 } from '../format.ts';
+import { t, tMap } from '../i18n/index.ts';
 import { taskActions } from '../prompts.ts';
 import { TaskPlanCard } from './AgentPlan.tsx';
 import { ToRedmineBoard } from './RedmineBoard.tsx';
@@ -26,11 +27,11 @@ import { ext } from '../ext.ts';
 
 type Tab = 'redmine' | 'note' | 'git';
 
-const SOURCE_LABEL: Record<TaskProject['source'], string> = {
-  note: 'из заметки',
-  branch: 'есть ветка',
-  guess: 'предположение',
-};
+const SOURCE_LABEL: Record<TaskProject['source'], string> = tMap({
+  note: 'board.detail.source.note',
+  branch: 'board.detail.source.branch',
+  guess: 'board.detail.source.guess',
+});
 
 export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: number; tick: number; onBack: () => void; project?: string }) {
   const { data: task, error, loading, reload } = useApi<TaskDetail>(`/api/tasks/${taskId}`, tick);
@@ -43,7 +44,7 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
   if (!task) {
     return (
       <div className="detail">
-        {error ? <div className="banner error">{error}</div> : <div className="detail-loading">{loading ? 'Загружаю задачу…' : ''}</div>}
+        {error ? <div className="banner error">{error}</div> : <div className="detail-loading">{loading ? t('board.detail.loading') : ''}</div>}
       </div>
     );
   }
@@ -58,7 +59,7 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
         className="back-btn"
         onClick={onBack}
       >
-        <Icon name="back" /> Задачи
+        <Icon name="back" /> {t('board.detail.back')}
       </button>
 
       <header className="detail-head">
@@ -80,12 +81,12 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
           {loading && <span className="spinner small" />}
         </div>
         <h1>{task.title}</h1>
-        {r && r.subject !== task.title && <p className="detail-subject">Redmine: {r.subject}</p>}
+        {r && r.subject !== task.title && <p className="detail-subject">{t('board.detail.redmineSubject', { subject: r.subject })}</p>}
         <div className="detail-meta">
-          {r ? <span className={`pill stage-${task.stage}`}>{r.status.name}</span> : <span className="pill">Нет в Redmine</span>}
+          {r ? <span className={`pill stage-${task.stage}`}>{r.status.name}</span> : <span className="pill">{t('board.detail.notInRedmine')}</span>}
           {r && <span>{r.project}</span>}
-          {r && <span>автор {r.author}</span>}
-          {r && <span title={dateTime(r.updatedOn)}>обновлена {relativeTime(r.updatedOn)}</span>}
+          {r && <span>{t('board.detail.author', { name: r.author })}</span>}
+          {r && <span title={dateTime(r.updatedOn)}>{t('board.detail.updatedAgo', { when: relativeTime(r.updatedOn) })}</span>}
           {r && ext.redmineIssueMeta?.(r)}
           {r?.vectors.map((v) => (
             <span
@@ -103,7 +104,7 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
               onClick={() => askClaude(task.id, intake.text)}
               title={intake.hint}
             >
-              <Icon name="claude" /> Взять в работу с Claude
+              <Icon name="claude" /> {t('board.detail.startWithClaude')}
             </button>
           )}
           {project && <TaskChatButton target={{ project, redmine: task.id, label: `#${task.id} · ${task.title}` }} />}
@@ -112,7 +113,7 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
               className="btn"
               href={task.note.obsidianUrl}
             >
-              <Icon name="note" /> Открыть в Obsidian
+              <Icon name="note" /> {t('board.detail.openObsidian')}
             </a>
           ) : (
             r && (
@@ -120,7 +121,7 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
                 className="btn"
                 onClick={() => setNoteDialog(true)}
               >
-                <Icon name="plus" /> Создать заметку
+                <Icon name="plus" /> {t('board.detail.createNote')}
               </button>
             )
           )}
@@ -148,7 +149,7 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
           <button
             className="btn ghost"
             onClick={() => void reload(true)}
-            title="Перечитать Redmine и git без кэша"
+            title={t('board.detail.reloadTitle')}
           >
             <Icon name="refresh" />
           </button>
@@ -162,8 +163,8 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
             <span className="pct-sign">%</span>
           </div>
           <div className="readiness-next">
-            <span className="label">Следующий шаг</span>
-            <strong>{task.readiness.next ?? 'Всё сделано'}</strong>
+            <span className="label">{t('board.detail.nextStep')}</span>
+            <strong>{task.readiness.next ?? t('board.detail.allDone')}</strong>
           </div>
           <TaskCostChip
             data={cost}
@@ -175,7 +176,7 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
               className="btn"
               onClick={() => askClaude(task.id, nextAction.text)}
             >
-              <Icon name="claude" /> Сделать с Claude
+              <Icon name="claude" /> {t('board.detail.doWithClaude')}
             </button>
           )}
         </div>
@@ -213,8 +214,8 @@ export function TaskDetailView({ taskId, tick, onBack, project }: { taskId: numb
         {(
           [
             ['redmine', 'Redmine', task.redmineDetail?.journals.length || null],
-            ['note', 'Заметка', null],
-            ['git', 'Коммиты', Object.values(task.commits).reduce((n, list) => n + list.length, 0) || null],
+            ['note', t('board.detail.tab.note'), null],
+            ['git', t('board.detail.tab.commits'), Object.values(task.commits).reduce((n, list) => n + list.length, 0) || null],
           ] as const
         ).map(([key, label, count]) => (
           <button
@@ -259,10 +260,9 @@ function ProjectsCard({ task }: { task: TaskDetail }) {
   if (task.projects.length === 0) {
     return (
       <section className="card">
-        <h2 className="card-title">Проекты</h2>
+        <h2 className="card-title">{t('board.detail.projects')}</h2>
         <p className="muted">
-          Не удалось определить: нет заметки, веток и подсказок по вектору. Разберите задачу с Claude — он найдёт
-          затронутые репозитории.
+          {t('board.detail.projectsUnknown')}
         </p>
       </section>
     );
@@ -270,7 +270,7 @@ function ProjectsCard({ task }: { task: TaskDetail }) {
   return (
     <section className="card">
       <h2 className="card-title">
-        Проекты <span className="muted">· что нужно для задачи</span>
+        {t('board.detail.projects')} <span className="muted">· {t('board.detail.projectsHint')}</span>
       </h2>
       <div className="projects-table">
         {task.projects.map((p) => {
@@ -284,13 +284,13 @@ function ProjectsCard({ task }: { task: TaskDetail }) {
               <div className="prow-name">
                 <a href={`#/projects/${encodeURIComponent(p.name)}`}>{p.name}</a>
                 <span className={`src-tag ${p.source}`}>{SOURCE_LABEL[p.source]}</span>
-                {!p.known && <span className="src-tag guess">нет локально</span>}
+                {!p.known && <span className="src-tag guess">{t('board.detail.notLocal')}</span>}
                 {repo?.meta?.stack.length ? <span className="prow-stack">{repo.meta.stack.slice(0, 3).join(' · ')}</span> : null}
               </div>
               <div className="prow-branches">
                 {branches.length === 0 && (
                   <span className="muted">
-                    {p.source === 'guess' ? 'Ветки нет, проект угадан по вектору задачи' : 'Ветки ещё нет'}
+                    {p.source === 'guess' ? t('board.detail.noBranchGuess') : t('board.detail.noBranch')}
                   </span>
                 )}
                 {branches.map((b) => (
@@ -307,7 +307,7 @@ function ProjectsCard({ task }: { task: TaskDetail }) {
                   <a
                     className="icon-btn"
                     href={vscodeUrl(repo.path)}
-                    title={`Открыть ${repo.path} в VS Code`}
+                    title={t('board.detail.openVscode', { path: repo.path })}
                   >
                     <Icon name="code" />
                   </a>
@@ -316,7 +316,7 @@ function ProjectsCard({ task }: { task: TaskDetail }) {
                   <a
                     className="icon-btn"
                     href={repo.meta.obsidianUrl}
-                    title="Заметка проекта в Obsidian"
+                    title={t('board.detail.projectNote')}
                   >
                     <Icon name="note" />
                   </a>
@@ -344,7 +344,7 @@ export function BranchLine({ b, webUrl, hasMr, local = false }: { b: BranchState
       <button
         className="icon-btn tiny"
         onClick={() => void copyText(b.branch, notify)}
-        title="Скопировать имя ветки"
+        title={t('board.detail.copyBranch')}
       >
         <Icon
           name="copy"
@@ -368,7 +368,7 @@ export function BranchLine({ b, webUrl, hasMr, local = false }: { b: BranchState
           target="_blank"
           rel="noreferrer"
         >
-          на origin <Icon name="external" size={12} />
+          {t('board.detail.onOrigin')} <Icon name="external" size={12} />
         </a>
       )}
       {canOpenMr && (
@@ -378,7 +378,7 @@ export function BranchLine({ b, webUrl, hasMr, local = false }: { b: BranchState
           target="_blank"
           rel="noreferrer"
         >
-          создать MR <Icon name="external" size={12} />
+          {t('board.detail.createMr')} <Icon name="external" size={12} />
         </a>
       )}
     </div>
@@ -387,19 +387,19 @@ export function BranchLine({ b, webUrl, hasMr, local = false }: { b: BranchState
 
 function RedmineTab({ task }: { task: TaskDetail }) {
   const d = task.redmineDetail;
-  if (!task.redmine) return <div className="empty-small">Задачи нет в Redmine (или он недоступен).</div>;
-  if (!d) return <div className="empty-small">Не удалось загрузить подробности из Redmine.</div>;
+  if (!task.redmine) return <div className="empty-small">{t('board.detail.noRedmineTask')}</div>;
+  if (!d) return <div className="empty-small">{t('board.detail.redmineLoadFailed')}</div>;
   return (
     <div className="tab-body">
       <section className="card">
-        <h2 className="card-title">Описание</h2>
+        <h2 className="card-title">{t('board.detail.description')}</h2>
         {d.description.trim() ? (
           <Markdown
             text={d.description}
             attachments={d.attachments}
           />
         ) : (
-          <p className="muted">Описания нет.</p>
+          <p className="muted">{t('board.detail.noDescription')}</p>
         )}
         {d.attachments.length > 0 && (
           <div className="attachments">
@@ -421,7 +421,7 @@ function RedmineTab({ task }: { task: TaskDetail }) {
       </section>
       {d.journals.length > 0 && (
         <section className="card">
-          <h2 className="card-title">История</h2>
+          <h2 className="card-title">{t('board.detail.history')}</h2>
           <ol className="journal">
             {d.journals.map((j) => (
               <li key={j.id}>
@@ -471,14 +471,14 @@ function NoteTab({ task, onCreate }: { task: TaskDetail; onCreate: () => void })
           name="note"
           size={28}
         />
-        <p>Заметки по задаче в Obsidian пока нет.</p>
+        <p>{t('board.detail.noNote')}</p>
         <div className="row-gap">
           {intake && (
             <button
               className="btn primary"
               onClick={() => askClaude(task.id, intake.text)}
             >
-              <Icon name="claude" /> Разобрать с Claude
+              <Icon name="claude" /> {t('board.detail.analyzeWithClaude')}
             </button>
           )}
           {task.redmine && (
@@ -486,7 +486,7 @@ function NoteTab({ task, onCreate }: { task: TaskDetail; onCreate: () => void })
               className="btn"
               onClick={onCreate}
             >
-              <Icon name="plus" /> Пустая заметка по шаблону
+              <Icon name="plus" /> {t('board.detail.emptyNote')}
             </button>
           )}
         </div>
@@ -503,14 +503,14 @@ function NoteTab({ task, onCreate }: { task: TaskDetail; onCreate: () => void })
             <div className="note-meta">
               {n.status && <span className="chip tiny accent">{n.status}</span>}
               {n.kind && <span className="chip tiny">{n.kind}</span>}
-              {n.updated && <span className="muted small">обновлена {n.updated}</span>}
+              {n.updated && <span className="muted small">{t('board.detail.updatedOn', { when: n.updated })}</span>}
             </div>
           </div>
           <a
             className="btn"
             href={n.obsidianUrl}
           >
-            <Icon name="note" /> Открыть в Obsidian
+            <Icon name="note" /> {t('board.detail.openObsidian')}
           </a>
         </div>
         <Markdown
@@ -523,7 +523,7 @@ function NoteTab({ task, onCreate }: { task: TaskDetail; onCreate: () => void })
 }
 
 export function GitTab({ task }: { task: Pick<TaskDetail, 'branches' | 'commits' | 'dirtyFiles'> }) {
-  if (task.branches.length === 0) return <div className="empty-small">Веток по задаче нет.</div>;
+  if (task.branches.length === 0) return <div className="empty-small">{t('board.detail.noBranches')}</div>;
   return (
     <div className="tab-body">
       {task.branches.map((b) => {
@@ -539,7 +539,7 @@ export function GitTab({ task }: { task: Pick<TaskDetail, 'branches' | 'commits'
               <span className="muted"> → {b.base}</span>
             </h2>
             {commits.length === 0 ? (
-              <p className="muted">{b.merged ? 'Все коммиты уже в базовой ветке.' : 'Коммитов относительно базовой ветки нет.'}</p>
+              <p className="muted">{b.merged ? t('board.detail.allMerged') : t('board.detail.noCommits')}</p>
             ) : (
               <ul className="commits">
                 {commits.map((c) => (
@@ -558,7 +558,7 @@ export function GitTab({ task }: { task: Pick<TaskDetail, 'branches' | 'commits'
             )}
             {dirty.length > 0 && (
               <>
-                <h3 className="sub-title warn-text">Не закоммичено ({b.dirty})</h3>
+                <h3 className="sub-title warn-text">{t('board.detail.uncommitted', { n: b.dirty })}</h3>
                 <ul className="files">
                   {dirty.map((f) => (
                     <li key={f}>

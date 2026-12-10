@@ -35,9 +35,10 @@ mod tray;
 mod window_state;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
+use desk_server::i18n::Lang;
 use serde::{Deserialize, Serialize};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -53,11 +54,30 @@ use keys::install_keys;
 use links::EXTERNAL;
 #[cfg(target_os = "macos")]
 use macos_menu::{mac_menu, on_mac_menu};
-use startup::{apply_render_mode, ensure_server, fatal};
+use startup::{apply_startup_settings, ensure_server, fatal};
 #[cfg(target_os = "macos")]
 use tray::check_update;
-use tray::{create_tray, refresh_tray};
+use tray::{create_tray, refresh_tray, watch_lang};
 use window_state::{load_window_state, on_screen, save_window_state};
+
+/// Язык подписей окна (трей, меню macOS, уведомления, ошибки): 0 — ещё не задан, 1 — ru, 2 — en.
+static LANG: AtomicU8 = AtomicU8::new(0);
+
+/// Язык подписей окна: `ui.lang` при запуске ([`apply_startup_settings`]), потом — по
+/// `LangChanged` своего сервера ([`watch_lang`]); до чтения настроек — язык системы.
+fn lang() -> Lang {
+    match LANG.load(Ordering::Relaxed) {
+        1 => Lang::Ru,
+        2 => Lang::En,
+        // Тексты в тестах русские, а локаль машины, где они идут, бывает любой.
+        _ if cfg!(test) => Lang::Ru,
+        _ => desk_server::i18n::system_lang(&desk_server::config::ProcessEnv),
+    }
+}
+
+fn set_lang(lang: Lang) {
+    LANG.store(if lang.is_en() { 2 } else { 1 }, Ordering::Relaxed);
+}
 
 struct AppState {
     data_dir: PathBuf,
@@ -81,7 +101,7 @@ fn main() {
     if let Some(code) = desk_server::tools_setup::cli(&std::env::args().collect::<Vec<_>>()) {
         std::process::exit(code);
     }
-    let render = apply_render_mode();
+    let render = apply_startup_settings();
     desk_server::mem::tune_allocator();
     // Свой рантайм для Tauri и сервера: 2–4 нити вместо нити на каждое ядро.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -147,6 +167,7 @@ fn main() {
             create_main_window(&handle, url.clone(), hidden)?;
             ext::restore(&handle);
             refresh_tray(&handle);
+            watch_lang(&handle, &st);
             approvals_notify::start(&handle, &url);
             watch_terminate(&handle);
             Ok(())

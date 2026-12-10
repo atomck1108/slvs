@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import type { KeyState, Status } from './types.ts';
 import { Chip, Row, useAction, Msg } from './ui.tsx';
 
@@ -10,17 +11,17 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
   const service = async (action: string, unit?: string) => (await api<{ message: string }>('/api/cliproxy/admin/service', { json: { action, unit } })).message;
   const install = async () => {
     const r = await api<{ version: string; path: string; checksum: string; restarted: boolean; createdConfig: string | null; notes: string[] }>('/api/cliproxy/admin/install', { method: 'POST' });
-    return [`Установлен ${r.version} в ${r.path}`, r.checksum, r.restarted ? 'перезапущен' : '', r.createdConfig ? `создан конфиг ${r.createdConfig}` : '', ...r.notes].filter(Boolean).join(' · ');
+    return [t('integrations.status.installed', { version: r.version, path: r.path }), r.checksum, r.restarted ? t('integrations.status.restarted') : '', r.createdConfig ? t('integrations.status.configCreated', { path: r.createdConfig }) : '', ...r.notes].filter(Boolean).join(' · ');
   };
-  const ver = s.version ?? (s.installed ? 'не определена' : '—');
+  const ver = s.version ?? (s.installed ? t('integrations.status.versionUnknown') : '—');
   return (
     <section className="card">
       <div className="card-title cpx-title">
         <span>CLIProxy</span>
-        {!s.installed ? <Chip tone="off">не установлен</Chip> : s.reachable ? <Chip tone="ok">работает</Chip> : <Chip tone="warn">не запущен</Chip>}
+        {!s.installed ? <Chip tone="off">{t('integrations.status.notInstalled')}</Chip> : s.reachable ? <Chip tone="ok">{t('integrations.status.running')}</Chip> : <Chip tone="warn">{t('integrations.status.notRunning')}</Chip>}
       </div>
       <p className="muted small">
-        Локальный прокси, через который ходят сессии Claude Code и агенты доски. Релизы —{' '}
+        {t('integrations.status.intro')}{' '}
         <a
           href={s.upstream}
           target="_blank"
@@ -31,54 +32,54 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
         (MIT).
       </p>
       <div className="cpx-rows">
-        <Row label="Программа">{s.binary ?? <span className="muted">не найдена · ставится в {s.installDir}</span>}</Row>
-        <Row label="Версия">
+        <Row label={t('integrations.status.program')}>{s.binary ?? <span className="muted">{t('integrations.status.notFound', { dir: s.installDir })}</span>}</Row>
+        <Row label={t('integrations.status.version')}>
           {ver}
           {s.latest && (
             <span className="muted">
               {' '}
-              · последняя {s.latest.version}
-              {s.updateAvailable && <Chip tone="warn">есть обновление</Chip>}
+              {t('integrations.status.latest', { version: s.latest.version })}
+              {s.updateAvailable && <Chip tone="warn">{t('integrations.status.updateAvailable')}</Chip>}
             </span>
           )}
           {s.latestError && <span className="muted"> · {s.latestError}</span>}
         </Row>
-        <Row label="Конфиг">
+        <Row label={t('integrations.status.config')}>
           {s.config ? (
             <>
               {s.config}
-              {!s.configExists && <span className="muted"> (нет файла)</span>}
-              {s.configLayout && <span className="muted"> · {s.configLayout === 'v8' ? 'раскладка v8' : 'старая раскладка'}</span>}
+              {!s.configExists && <span className="muted"> {t('integrations.status.noFile')}</span>}
+              {s.configLayout && <span className="muted"> · {s.configLayout === 'v8' ? t('integrations.config.layoutV8') : t('integrations.config.layoutOld')}</span>}
             </>
           ) : (
-            <span className="muted">не найден</span>
+            <span className="muted">{t('integrations.status.configNotFound')}</span>
           )}
           {s.configError && <div className="cpx-err">{s.configError}</div>}
         </Row>
-        <Row label="Папка учёток">{s.authDir ?? <span className="muted">—</span>}</Row>
-        <Row label="Адрес">
-          {s.baseUrl} {s.reachable ? <Chip tone="ok">порт открыт</Chip> : <Chip tone={s.installed ? 'warn' : 'off'}>не отвечает</Chip>}
+        <Row label={t('integrations.status.authDir')}>{s.authDir ?? <span className="muted">—</span>}</Row>
+        <Row label={t('integrations.status.address')}>
+          {s.baseUrl} {s.reachable ? <Chip tone="ok">{t('integrations.status.portOpen')}</Chip> : <Chip tone={s.installed ? 'warn' : 'off'}>{t('integrations.status.noReply')}</Chip>}
         </Row>
-        <Row label="Процесс">{s.process ? `pid ${s.process.pid}${s.process.supervised ? ' · запущен панелью' : ''}` : <span className="muted">нет</span>}</Row>
-        <Row label="Служба">
+        <Row label={t('integrations.status.process')}>{s.process ? `pid ${s.process.pid}${s.process.supervised ? t('integrations.status.startedByPanel') : ''}` : <span className="muted">{t('common.none')}</span>}</Row>
+        <Row label={t('integrations.status.service')}>
           {managed ? (
             <>
-              {managed.name} · {managed.active ?? '?'} · автозапуск {managed.enabled === 'enabled' ? 'вкл' : 'выкл'}
-              {!managed.ours && <span className="muted"> · ваш юнит</span>}
+              {managed.name} · {managed.active ?? '?'} · {t('integrations.status.autostart', { state: managed.enabled === 'enabled' ? t('integrations.status.on') : t('integrations.status.off') })}
+              {!managed.ours && <span className="muted">{t('integrations.status.yourUnit')}</span>}
             </>
           ) : s.launchd ? (
-            <span className="muted">LaunchAgent создастся при запуске: прокси переживёт закрытие приложения</span>
+            <span className="muted">{t('integrations.status.launchd')}</span>
           ) : !s.systemd ? (
-            <span className="muted">systemd пользователя нет — панель запускает процесс сама</span>
+            <span className="muted">{t('integrations.status.noSystemd')}</span>
           ) : (
-            <span className="muted">не настроена</span>
+            <span className="muted">{t('integrations.status.notConfigured')}</span>
           )}
           {foreign.map((u) => (
             <div
               key={u.name}
               className="cpx-sub"
             >
-              Найден юнит <b>{u.name}</b>
+              {t('integrations.status.foundUnit')} <b>{u.name}</b>
               {u.active && ` (${u.active}, ${u.enabled ?? '?'})`}
               {u.path ? ` — ${u.path}` : ''}
               {s.systemd && (
@@ -88,7 +89,7 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
                   disabled={busy !== null}
                   onClick={() => void run('adopt', () => service('adopt', u.name))}
                 >
-                  Использовать его
+                  {t('integrations.status.adopt')}
                 </button>
               )}
             </div>
@@ -103,7 +104,7 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
             disabled={busy !== null || !s.latest}
             onClick={() => void run('install', install)}
           >
-            {busy === 'install' ? 'Скачиваю…' : s.installed ? `Обновить до ${s.latest?.version}` : 'Установить'}
+            {busy === 'install' ? t('integrations.status.downloading') : s.installed ? t('integrations.status.updateTo', { version: s.latest?.version ?? '' }) : t('integrations.status.install')}
           </button>
         )}
         {s.installed && !s.reachable && (
@@ -113,7 +114,7 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
             disabled={busy !== null}
             onClick={() => void run('start', () => service('start'))}
           >
-            Запустить
+            {t('integrations.status.start')}
           </button>
         )}
         {s.installed && s.running && (
@@ -124,17 +125,17 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
               disabled={busy !== null}
               onClick={() => void run('restart', () => service('restart'))}
             >
-              Перезапустить
+              {t('integrations.status.restart')}
             </button>
             <button
               type="button"
               className="btn"
               disabled={busy !== null}
               onClick={() => {
-                if (confirm('Остановить CLIProxy? Сессии Claude и агенты доски встанут, пока он не запущен.')) void run('stop', () => service('stop'));
+                if (confirm(t('integrations.status.confirmStop'))) void run('stop', () => service('stop'));
               }}
             >
-              Остановить
+              {t('integrations.status.stop')}
             </button>
           </>
         )}
@@ -145,7 +146,7 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
             disabled={busy !== null}
             onClick={() => void run('enable', () => service('enable'))}
           >
-            Включить автозапуск
+            {t('integrations.status.enableAutostart')}
           </button>
         )}
         {managed?.enabled === 'enabled' && (
@@ -155,7 +156,7 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
             disabled={busy !== null}
             onClick={() => void run('disable', () => service('disable'))}
           >
-            Выключить автозапуск
+            {t('integrations.status.disableAutostart')}
           </button>
         )}
         <button
@@ -164,7 +165,7 @@ export function StatusCard({ s, onChanged }: { s: Status; onChanged: () => void 
           disabled={busy !== null}
           onClick={() => void run('check', async () => void (await api('/api/cliproxy/status?fresh=1')))}
         >
-          Проверить обновления
+          {t('integrations.status.checkUpdates')}
         </button>
       </div>
       <Msg msg={msg} />
@@ -184,14 +185,14 @@ export function KeysCard({ s, onChanged }: { s: Status; onChanged: () => void })
       return r.message;
     });
   const rows: [string, string, KeyState, string][] = [
-    ['client', 'Клиентский ключ', s.clientKey, 'CLIPROXY_CLIENT_KEY — им ходят сессии и агенты доски'],
-    ['management', 'Ключ управления', s.managementKey, 'CLIPROXY_MANAGEMENT_KEY — лимиты, учётки, журнал'],
+    ['client', t('integrations.keys.client'), s.clientKey, t('integrations.keys.clientHint')],
+    ['management', t('integrations.keys.management'), s.managementKey, t('integrations.keys.managementHint')],
   ];
   return (
     <section className="card">
-      <div className="card-title">Ключи</div>
+      <div className="card-title">{t('integrations.keys.title')}</div>
       <p className="muted small">
-        Хранятся в {s.keysFile} (права 0600) и в конфиге прокси. Здесь не показываются.
+        {t('integrations.keys.stored', { file: s.keysFile })}
       </p>
       {rows.map(([which, label, k, hint]) => {
         const set = k.inFile || k.inEnv;
@@ -202,15 +203,15 @@ export function KeysCard({ s, onChanged }: { s: Status; onChanged: () => void })
             className="cpx-key"
           >
             <div className="cpx-key-head">
-              <b>{label}</b> {set ? <Chip tone={missing ? 'fail' : 'ok'}>{missing ? 'задан, но нет в конфиге' : 'задан'}</Chip> : <Chip tone="off">не задан</Chip>}
-              {k.inEnv && <span className="muted small"> · из окружения панели</span>}
+              <b>{label}</b> {set ? <Chip tone={missing ? 'fail' : 'ok'}>{missing ? t('integrations.keys.setNotInConfig') : t('integrations.keys.set')}</Chip> : <Chip tone="off">{t('integrations.keys.notSet')}</Chip>}
+              {k.inEnv && <span className="muted small">{t('integrations.keys.fromEnv')}</span>}
               <div className="muted small">{hint}</div>
             </div>
             <div className="cpx-key-edit">
               <input
                 type="password"
                 autoComplete="new-password"
-                placeholder="новый ключ"
+                placeholder={t('integrations.keys.newKey')}
                 value={values[which] ?? ''}
                 onChange={(e) => setValues({ ...values, [which]: e.target.value })}
               />
@@ -220,17 +221,17 @@ export function KeysCard({ s, onChanged }: { s: Status; onChanged: () => void })
                 disabled={busy !== null || !(values[which] ?? '').trim()}
                 onClick={() => void setKey(which, false)}
               >
-                Задать
+                {t('integrations.keys.setBtn')}
               </button>
               <button
                 type="button"
                 className="btn"
                 disabled={busy !== null}
                 onClick={() => {
-                  if (!set || confirm(`Заменить ${label.toLowerCase()} новым? Старый перестанет работать после перезапуска прокси.`)) void setKey(which, true);
+                  if (!set || confirm(t('integrations.keys.confirmReplace', { label: label.toLowerCase() }))) void setKey(which, true);
                 }}
               >
-                Сгенерировать
+                {t('integrations.keys.generate')}
               </button>
             </div>
           </div>

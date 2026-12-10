@@ -27,6 +27,7 @@ use serde::Serialize;
 use crate::app::AppState;
 use crate::cliproxy_admin::core::Ctx;
 use crate::cliproxy_admin::{detect, install, service};
+use crate::i18n::Lang;
 use desk_claude::command::{tokio_command, which};
 
 /// Аргумент установщика: поставить недостающее и выйти.
@@ -36,7 +37,12 @@ const NODE_DIST: &str = "https://nodejs.org/dist/latest-v24.x";
 const CLAUDE_INSTALL_PS1: &str = "https://claude.ai/install.ps1";
 const CLAUDE_INSTALL_SH: &str = "https://claude.ai/install.sh";
 /// Подсказка о входе после установки Claude Code.
-const LOGIN_HINT: &str = "войдите: откройте терминал и выполните claude, либо подключите CLIProxy (Настройки → CLIProxy)";
+fn login_hint(lang: Lang) -> &'static str {
+    lang.tr(
+        "войдите: откройте терминал и выполните claude, либо подключите CLIProxy (Настройки → CLIProxy)",
+        "sign in: open a terminal and run claude, or connect CLIProxy (Settings → CLIProxy)",
+    )
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +80,10 @@ pub struct Status {
     pub missing: Vec<&'static str>,
     /// Claude Code есть, но без входа: ни CLIProxy, ни учётных данных — подсказка, не помеха.
     pub login: Option<String>,
+    /// Claude Code вошёл сам (подписка, учётные данные или ключ API в окружении).
+    pub claude_login: bool,
+    /// CLIProxy отвечает: модели идут через него, свой вход Claude Code не нужен.
+    pub proxy_running: bool,
     pub run: RunState,
 }
 
@@ -161,7 +171,7 @@ fn claude_has_login() -> bool {
     env_key || account || dir.join(".credentials.json").is_file()
 }
 
-pub async fn status(ctx: &Ctx) -> Status {
+pub async fn status(ctx: &Ctx, lang: Lang) -> Status {
     let windows = cfg!(windows);
     let (git, git_v) = probe("git").await;
     // macOS без Command Line Tools: `/usr/bin/git` — заглушка, `--version` падает. Git есть, только если ответил.
@@ -177,32 +187,64 @@ pub async fn status(ctx: &Ctx) -> Status {
     let d = detect::detect(ctx).await;
     let mut proxy = tool("cliproxy", "CLIProxyAPI", d.binary.clone(), d.version.clone(), "");
     proxy.hint = match (&d.binary, d.reachable, d.run_key) {
-        (None, _, _) => "Прокси к подпискам (Claude, Codex, Gemini): ставится с GitHub, автозапуск — при входе в систему".into(),
-        (Some(_), false, _) => "Установлен, но не запущен — запустите в Настройки → CLIProxy".into(),
-        (Some(_), true, Some(false)) => "Работает; автозапуск выключен (Настройки → CLIProxy)".into(),
-        _ => "Работает".into(),
+        (None, _, _) => lang
+            .tr(
+                "Прокси к подпискам (Claude, Codex, Gemini): ставится с GitHub, автозапуск — при входе в систему",
+                "Proxy to subscriptions (Claude, Codex, Gemini): installed from GitHub, starts at login",
+            )
+            .into(),
+        (Some(_), false, _) => lang.tr("Установлен, но не запущен — запустите в Настройки → CLIProxy", "Installed but not running — start it in Settings → CLIProxy").into(),
+        (Some(_), true, Some(false)) => lang.tr("Работает; автозапуск выключен (Настройки → CLIProxy)", "Running; autostart is off (Settings → CLIProxy)").into(),
+        _ => lang.tr("Работает", "Running").into(),
     };
     let git_hint = if windows {
-        "Git for Windows: нужен Claude Code (Git Bash) и доске (ветки задач)"
+        lang.tr("Git for Windows: нужен Claude Code (Git Bash) и доске (ветки задач)", "Git for Windows: needed by Claude Code (Git Bash) and the board (task branches)")
     } else if cfg!(target_os = "macos") {
-        "Нужен доске (ветки задач) и обновлению: ставится окном Apple «Command Line Tools» (xcode-select --install)"
+        lang.tr(
+            "Нужен доске (ветки задач) и обновлению: ставится окном Apple «Command Line Tools» (xcode-select --install)",
+            "Needed by the board (task branches) and updates: installed with Apple's \"Command Line Tools\" window (xcode-select --install)",
+        )
     } else {
-        "Нужен доске (ветки задач) и обновлению: поставьте git пакетным менеджером системы"
+        lang.tr(
+            "Нужен доске (ветки задач) и обновлению: поставьте git пакетным менеджером системы",
+            "Needed by the board (task branches) and updates: install git with your system package manager",
+        )
     };
+    let claude_hint = lang.tr(
+        "CLI агентов панели; ставится в ~/.local/bin без прав администратора. После установки войдите один раз: claude в терминале (не нужно с CLIProxy или ключом API)",
+        "CLI for the panel's agents; installs into ~/.local/bin without admin rights. After installing, sign in once: run claude in a terminal (not needed with CLIProxy or an API key)",
+    );
+    let node_hint = if windows {
+        lang.tr("Для MCP-серверов на npx и сборки интерфейса", "For npx-based MCP servers and building the interface")
+    } else {
+        lang.tr(
+            "Необязательно: MCP-серверы на npx и задачи JS-проектов — Node.js 22+ пакетным менеджером системы",
+            "Optional: npx-based MCP servers and JS project tasks — Node.js 22+ from your system package manager",
+        )
+    };
+    let gh_hint = lang.tr(
+        "Необязательно: задачи и PR GitHub, слежение за CI — https://cli.github.com, затем gh auth login",
+        "Optional: GitHub issues and PRs, CI watching — https://cli.github.com, then gh auth login",
+    );
+    let uv_hint = lang.tr(
+        "Необязательно: проверка безопасности MCP и скиллов — после uv: uv tool install git+https://github.com/NVIDIA/skillspector.git",
+        "Optional: security scan of MCP servers and skills — after uv: uv tool install git+https://github.com/NVIDIA/skillspector.git",
+    );
     let reachable = d.reachable;
     let tools = vec![
         tool("git", "Git", git, git_v, git_hint),
-        tool("claude", "Claude Code", claude, claude_v, "CLI агентов панели; ставится в ~/.local/bin без прав администратора. После установки войдите один раз: claude в терминале (не нужно с CLIProxy или ключом API)"),
+        tool("claude", "Claude Code", claude, claude_v, claude_hint),
         proxy,
-        tool("node", "Node.js", node, node_v, if windows { "Для MCP-серверов на npx и сборки интерфейса" } else { "Необязательно: MCP-серверы на npx и задачи JS-проектов — Node.js 22+ пакетным менеджером системы" }),
-        tool("gh", "GitHub CLI", gh, gh_v, "Необязательно: задачи и PR GitHub, слежение за CI — https://cli.github.com, затем gh auth login"),
-        tool("uv", "uv", uv, uv_v, "Необязательно: проверка безопасности MCP и скиллов — после uv: uv tool install git+https://github.com/NVIDIA/skillspector.git"),
+        tool("node", "Node.js", node, node_v, node_hint),
+        tool("gh", "GitHub CLI", gh, gh_v, gh_hint),
+        tool("uv", "uv", uv, uv_v, uv_hint),
     ];
     let missing = missing_of(&tools);
     let claude_found = tools.iter().any(|t| t.key == "claude" && t.found);
-    let login = (claude_found && !reachable && !claude_has_login()).then(|| format!("Claude Code без входа — {LOGIN_HINT}"));
+    let claude_login = claude_has_login();
+    let login = (claude_found && !reachable && !claude_login).then(|| format!("{} — {}", lang.tr("Claude Code без входа", "Claude Code is not signed in"), login_hint(lang)));
     let can_install = tools.iter().any(|t| !t.optional && t.installable);
-    Status { os: std::env::consts::OS, can_install, tools, missing, login, run: run_state() }
+    Status { os: std::env::consts::OS, can_install, tools, missing, login, claude_login, proxy_running: reachable, run: run_state() }
 }
 
 // ---------- установка ----------
@@ -260,28 +302,35 @@ fn ps_error<'a>(stderr: &'a str, all: &'a str) -> &'a str {
     first(stderr).or_else(|| all.lines().rev().map(str::trim).find(|l| !l.is_empty())).unwrap_or("")
 }
 
-async fn powershell(script: &str, timeout: Duration) -> anyhow::Result<String> {
+async fn powershell(script: &str, timeout: Duration, lang: Lang) -> anyhow::Result<String> {
     let mut cmd = tokio_command("powershell");
     cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]).stdin(std::process::Stdio::null()).kill_on_drop(true);
     // Запущенный из pwsh 7 (терминал, установщик из него) Windows PowerShell наследует его PSModulePath
     // и не грузит свои модули: Get-FileHash и др. «не найдены». Без переменной он соберёт свою.
     cmd.env_remove("PSModulePath");
-    let out = tokio::time::timeout(timeout, cmd.output()).await.map_err(|_| anyhow!("PowerShell: нет ответа за {} с", timeout.as_secs()))?.context("не запустить PowerShell")?;
+    let secs = timeout.as_secs();
+    let out = tokio::time::timeout(timeout, cmd.output())
+        .await
+        .map_err(|_| match lang {
+            Lang::Ru => anyhow!("PowerShell: нет ответа за {secs} с"),
+            Lang::En => anyhow!("PowerShell: no response in {secs} s"),
+        })?
+        .context(lang.tr("не запустить PowerShell", "could not start PowerShell"))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if !out.status.success() {
-        bail!("PowerShell: код {:?}: {}", out.status.code(), ps_error(&String::from_utf8_lossy(&out.stderr), &text));
+        bail!("PowerShell: {} {:?}: {}", lang.tr("код", "exit code"), out.status.code(), ps_error(&String::from_utf8_lossy(&out.stderr), &text));
     }
     Ok(text)
 }
 
 /// Папку — в `PATH` пользователя (реестр) и процесса: новые окна и сама панель найдут программы.
-async fn add_user_path(dir: &Path) -> anyhow::Result<()> {
+async fn add_user_path(dir: &Path, lang: Lang) -> anyhow::Result<()> {
     let d = ps_quote(&dir.display().to_string());
     let script = format!(
         "$d={d}; $p=[Environment]::GetEnvironmentVariable('Path','User'); \
          if (-not (($p -split ';') -contains $d)) {{ $n = if ($p) {{ $p.TrimEnd(';') + ';' + $d }} else {{ $d }}; [Environment]::SetEnvironmentVariable('Path', $n, 'User') }}"
     );
-    powershell(&script, Duration::from_secs(60)).await?;
+    powershell(&script, Duration::from_secs(60), lang).await?;
     add_process_path(dir);
     Ok(())
 }
@@ -294,35 +343,43 @@ enum Step {
 }
 
 /// macOS: Git — из Command Line Tools; `xcode-select --install` открывает окно Apple (без прав администратора).
-async fn install_git_macos(log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
-    log("Git: открываю установщик Apple Command Line Tools (xcode-select --install)…".into());
+async fn install_git_macos(lang: Lang, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
+    log(lang.tr("Git: открываю установщик Apple Command Line Tools (xcode-select --install)…", "Git: opening the Apple Command Line Tools installer (xcode-select --install)…").into());
     let mut cmd = tokio_command("xcode-select");
     cmd.arg("--install").stdin(std::process::Stdio::null()).kill_on_drop(true);
-    let out = tokio::time::timeout(Duration::from_secs(60), cmd.output()).await.map_err(|_| anyhow!("xcode-select: нет ответа за минуту"))??;
+    let out = tokio::time::timeout(Duration::from_secs(60), cmd.output()).await.map_err(|_| anyhow!("xcode-select: {}", lang.tr("нет ответа за минуту", "no response in a minute")))??;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     // Уже стоят (а git не ответил) или окно уже открыто — xcode-select сам говорит, что не так.
     if !out.status.success() {
         let last = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
-        bail!("xcode-select: код {:?}: {last}", out.status.code());
+        bail!("xcode-select: {} {:?}: {last}", lang.tr("код", "exit code"), out.status.code());
     }
-    Ok(Step::Pending("завершите установку в окне Apple «Command Line Tools», затем нажмите «Проверить ещё раз»".into()))
+    Ok(Step::Pending(
+        lang.tr(
+            "завершите установку в окне Apple «Command Line Tools», затем нажмите «Проверить ещё раз»",
+            "finish the installation in Apple's \"Command Line Tools\" window, then press \"Check again\"",
+        )
+        .into(),
+    ))
 }
 
-async fn install_git(log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
+async fn install_git(lang: Lang, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
     if cfg!(target_os = "macos") {
-        return install_git_macos(log).await;
+        return install_git_macos(lang, log).await;
     }
-    let winget = which("winget".as_ref()).ok_or_else(|| anyhow!("нет winget — поставьте Git for Windows с https://git-scm.com/download/win"))?;
-    log("Git: ставлю через winget (Git.Git, для пользователя)…".into());
+    let winget = which("winget".as_ref()).ok_or_else(|| {
+        anyhow!("{}", lang.tr("нет winget — поставьте Git for Windows с https://git-scm.com/download/win", "no winget — install Git for Windows from https://git-scm.com/download/win"))
+    })?;
+    log(lang.tr("Git: ставлю через winget (Git.Git, для пользователя)…", "Git: installing with winget (Git.Git, per user)…").into());
     let mut cmd = tokio_command(&winget);
     cmd.args(["install", "--id", "Git.Git", "-e", "--silent", "--scope", "user", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"])
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
-    let out = tokio::time::timeout(Duration::from_secs(900), cmd.output()).await.map_err(|_| anyhow!("winget: не закончил за 15 минут"))??;
+    let out = tokio::time::timeout(Duration::from_secs(900), cmd.output()).await.map_err(|_| anyhow!("winget: {}", lang.tr("не закончил за 15 минут", "did not finish in 15 minutes")))??;
     if !out.status.success() {
         let text = String::from_utf8_lossy(&out.stdout);
         let last = text.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-        bail!("winget: код {:?}: {last}", out.status.code());
+        bail!("winget: {} {:?}: {last}", lang.tr("код", "exit code"), out.status.code());
     }
     for base in [local_app_data().join("Programs").join("Git"), PathBuf::from(std::env::var("ProgramFiles").unwrap_or_default()).join("Git")] {
         add_process_path(&base.join("cmd"));
@@ -339,24 +396,37 @@ pub fn node_zip(shasums: &str) -> Option<(String, String)> {
     })
 }
 
-async fn install_node(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+async fn install_node(ctx: &Ctx, lang: Lang, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
     let get = |url: String| async move {
-        let res = ctx.http.get(&url).header("user-agent", "slvs-desk").timeout(Duration::from_secs(600)).send().await.with_context(|| format!("не скачать {url}"))?;
+        let res = ctx
+            .http
+            .get(&url)
+            .header("user-agent", "slvs-desk")
+            .timeout(Duration::from_secs(600))
+            .send()
+            .await
+            .with_context(|| format!("{} {url}", lang.tr("не скачать", "could not download")))?;
         if !res.status().is_success() {
             bail!("{url}: HTTP {}", res.status().as_u16());
         }
         Ok::<_, anyhow::Error>(res.bytes().await?.to_vec())
     };
     let sums = String::from_utf8_lossy(&get(format!("{NODE_DIST}/SHASUMS256.txt")).await?).into_owned();
-    let (name, want) = node_zip(&sums).ok_or_else(|| anyhow!("на nodejs.org нет архива win-x64"))?;
-    log(format!("Node.js: скачиваю {name}…"));
+    let (name, want) = node_zip(&sums).ok_or_else(|| anyhow!("{}", lang.tr("на nodejs.org нет архива win-x64", "nodejs.org has no win-x64 archive")))?;
+    log(match lang {
+        Lang::Ru => format!("Node.js: скачиваю {name}…"),
+        Lang::En => format!("Node.js: downloading {name}…"),
+    });
     let zip = get(format!("{NODE_DIST}/{name}")).await?;
     let got = install::sha256_hex(&zip);
     if got != want {
-        bail!("контрольная сумма {name} не сходится");
+        match lang {
+            Lang::Ru => bail!("контрольная сумма {name} не сходится"),
+            Lang::En => bail!("checksum of {name} does not match"),
+        }
     }
     let dest = node_dir();
-    let parent = dest.parent().ok_or_else(|| anyhow!("плохой путь {}", dest.display()))?.to_path_buf();
+    let parent = dest.parent().ok_or_else(|| anyhow!("{} {}", lang.tr("плохой путь", "bad path"), dest.display()))?.to_path_buf();
     let staging = parent.join(".node-staging");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging)?;
@@ -365,17 +435,17 @@ async fn install_node(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Resul
     let o = ctx.run(&desk_claude::command::tar_program(), &["-xf", &arc.to_string_lossy(), "-C", &staging.to_string_lossy()], Duration::from_secs(300)).await?;
     if !o.ok() {
         let _ = std::fs::remove_dir_all(&staging);
-        bail!("архив Node.js не распаковался: {}", o.reason());
+        bail!("{}: {}", lang.tr("архив Node.js не распаковался", "the Node.js archive did not unpack"), o.reason());
     }
     let unpacked = staging.join(name.trim_end_matches(".zip"));
     if !unpacked.join("node.exe").is_file() {
         let _ = std::fs::remove_dir_all(&staging);
-        bail!("в архиве нет node.exe");
+        bail!("{}", lang.tr("в архиве нет node.exe", "the archive has no node.exe"));
     }
     let _ = std::fs::remove_dir_all(&dest);
-    std::fs::rename(&unpacked, &dest).with_context(|| format!("не перенести Node.js в {}", dest.display()))?;
+    std::fs::rename(&unpacked, &dest).with_context(|| format!("{} {}", lang.tr("не перенести Node.js в", "could not move Node.js to"), dest.display()))?;
     let _ = std::fs::remove_dir_all(&staging);
-    add_user_path(&dest).await?;
+    add_user_path(&dest, lang).await?;
     Ok(())
 }
 
@@ -401,62 +471,81 @@ fn plain(line: &str) -> String {
 }
 
 /// Linux, macOS: официальный `install.sh` — файлом, `bash` от пользователя; ставит в `~/.local/bin`.
-async fn run_install_sh(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
-    log(format!("Claude Code: официальный установщик ({CLAUDE_INSTALL_SH}) в ~/.local/bin, без прав администратора…"));
-    let res = ctx.http.get(CLAUDE_INSTALL_SH).header("user-agent", "slvs-desk").timeout(Duration::from_secs(120)).send().await.with_context(|| format!("не скачать {CLAUDE_INSTALL_SH}"))?;
+async fn run_install_sh(ctx: &Ctx, lang: Lang, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+    log(match lang {
+        Lang::Ru => format!("Claude Code: официальный установщик ({CLAUDE_INSTALL_SH}) в ~/.local/bin, без прав администратора…"),
+        Lang::En => format!("Claude Code: official installer ({CLAUDE_INSTALL_SH}) into ~/.local/bin, without admin rights…"),
+    });
+    let res = ctx
+        .http
+        .get(CLAUDE_INSTALL_SH)
+        .header("user-agent", "slvs-desk")
+        .timeout(Duration::from_secs(120))
+        .send()
+        .await
+        .with_context(|| format!("{} {CLAUDE_INSTALL_SH}", lang.tr("не скачать", "could not download")))?;
     if !res.status().is_success() {
         bail!("{CLAUDE_INSTALL_SH}: HTTP {}", res.status().as_u16());
     }
     let body = res.bytes().await?;
     let file = std::env::temp_dir().join(format!("slvs-claude-install-{}.sh", std::process::id()));
-    std::fs::write(&file, &body).with_context(|| format!("не записать {}", file.display()))?;
+    std::fs::write(&file, &body).with_context(|| format!("{} {}", lang.tr("не записать", "could not write"), file.display()))?;
     let mut cmd = tokio_command("bash");
     cmd.arg(&file).stdin(std::process::Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(Duration::from_secs(900), cmd.output()).await;
     let _ = std::fs::remove_file(&file);
-    let out = out.map_err(|_| anyhow!("install.sh: не закончил за 15 минут"))?.context("не запустить bash")?;
+    let out = out
+        .map_err(|_| anyhow!("install.sh: {}", lang.tr("не закончил за 15 минут", "did not finish in 15 minutes")))?
+        .context(lang.tr("не запустить bash", "could not start bash"))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let lines: Vec<String> = text.lines().map(plain).map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
     for l in lines.iter().skip(lines.len().saturating_sub(12)) {
         log(format!("  {l}"));
     }
     if !out.status.success() {
-        bail!("install.sh: код {:?}", out.status.code());
+        bail!("install.sh: {} {:?}", lang.tr("код", "exit code"), out.status.code());
     }
     Ok(())
 }
 
 /// Запасной путь — npm (если Node.js есть). Linux, macOS: `--prefix ~/.local` — без root, в `~/.local/bin`.
-async fn install_claude_npm(why: String, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+async fn install_claude_npm(why: String, lang: Lang, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
     let Some(npm) = which("npm".as_ref()) else {
-        bail!("Claude Code не найден после установки ({why}); npm нет — запасной путь недоступен");
+        match lang {
+            Lang::Ru => bail!("Claude Code не найден после установки ({why}); npm нет — запасной путь недоступен"),
+            Lang::En => bail!("Claude Code not found after installing ({why}); no npm — the fallback is unavailable"),
+        }
     };
-    log(format!("Claude Code: установщик не помог ({why}) — ставлю через npm…"));
+    log(match lang {
+        Lang::Ru => format!("Claude Code: установщик не помог ({why}) — ставлю через npm…"),
+        Lang::En => format!("Claude Code: the installer did not help ({why}) — installing with npm…"),
+    });
     let mut cmd = tokio_command(&npm);
     cmd.args(["install", "-g"]);
     if !cfg!(windows) {
         cmd.arg("--prefix").arg(dirs::home_dir().unwrap_or_default().join(".local"));
     }
     cmd.arg("@anthropic-ai/claude-code").stdin(std::process::Stdio::null()).kill_on_drop(true);
-    let out = tokio::time::timeout(Duration::from_secs(900), cmd.output()).await.map_err(|_| anyhow!("npm: не закончил за 15 минут"))??;
+    let out = tokio::time::timeout(Duration::from_secs(900), cmd.output()).await.map_err(|_| anyhow!("npm: {}", lang.tr("не закончил за 15 минут", "did not finish in 15 minutes")))??;
     if out.status.success() && claude_path().is_some() {
         return Ok(());
     }
     let err = String::from_utf8_lossy(&out.stderr);
-    let last = err.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("claude не найден");
-    bail!("npm: код {:?}: {last}", out.status.code())
+    let last = err.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or(lang.tr("claude не найден", "claude not found"));
+    bail!("npm: {} {:?}: {last}", lang.tr("код", "exit code"), out.status.code())
 }
 
-async fn install_claude(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
+async fn install_claude(ctx: &Ctx, lang: Lang, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
+    let not_found = || lang.tr("claude не найден", "claude not found").to_string();
     if !cfg!(windows) {
-        let r = run_install_sh(ctx, log).await;
+        let r = run_install_sh(ctx, lang, log).await;
         if claude_path().is_none() {
-            install_claude_npm(r.err().map(|e| format!("{e:#}")).unwrap_or_else(|| "claude не найден".into()), log).await?;
+            install_claude_npm(r.err().map(|e| format!("{e:#}")).unwrap_or_else(not_found), lang, log).await?;
         }
         log(format!("Claude Code: {}", claude_path().map(|p| p.display().to_string()).unwrap_or_default()));
-        return Ok(Step::Pending(format!("стоит; если ещё не входили — {LOGIN_HINT}")));
+        return Ok(Step::Pending(format!("{} — {}", lang.tr("стоит; если ещё не входили", "installed; if you have not signed in yet"), login_hint(lang))));
     }
-    log("Claude Code: официальный установщик (claude.ai/install.ps1)…".into());
+    log(lang.tr("Claude Code: официальный установщик (claude.ai/install.ps1)…", "Claude Code: official installer (claude.ai/install.ps1)…").into());
     // Файлом, не `irm | iex`: скрипт начинается с `param(...)`, и Invoke-Expression в Windows
     // PowerShell 5.1 падает на нём (CommandNotFoundException).
     let script = format!(
@@ -465,18 +554,18 @@ async fn install_claude(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Res
          try {{ & $f; exit $LASTEXITCODE }} finally {{ Remove-Item -Force -ErrorAction SilentlyContinue $f }}",
         ps_quote(CLAUDE_INSTALL_PS1)
     );
-    let r = powershell(&script, Duration::from_secs(900)).await;
-    add_user_path(&local_bin()).await?;
+    let r = powershell(&script, Duration::from_secs(900), lang).await;
+    add_user_path(&local_bin(), lang).await?;
     if claude_path().is_none() {
-        install_claude_npm(r.err().map(|e| format!("{e:#}")).unwrap_or_else(|| "claude не найден".into()), log).await?;
+        install_claude_npm(r.err().map(|e| format!("{e:#}")).unwrap_or_else(not_found), lang, log).await?;
     }
     Ok(Step::Done)
 }
 
-async fn install_cliproxy(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
+async fn install_cliproxy(ctx: &Ctx, lang: Lang, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<Step> {
     let d = detect::detect(ctx).await;
     if d.binary.is_none() {
-        log("CLIProxyAPI: скачиваю последний релиз с GitHub…".into());
+        log(lang.tr("CLIProxyAPI: скачиваю последний релиз с GitHub…", "CLIProxyAPI: downloading the latest release from GitHub…").into());
         let r = install::install(ctx, &d).await?;
         log(format!("CLIProxyAPI {} → {}", r.version, r.path.display()));
     }
@@ -492,32 +581,32 @@ async fn install_cliproxy(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::R
 
 /// Поставить всё обязательное, чего нет (необязательное мастер не трогает). Ошибка одного шага не
 /// останавливает остальные; `Err` — если что-то не встало или не ставится на этой ОС.
-pub async fn install_missing(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
+pub async fn install_missing(ctx: &Ctx, lang: Lang, log: &(dyn Fn(String) + Sync)) -> anyhow::Result<()> {
     extend_process_path();
-    let st = status(ctx).await;
+    let st = status(ctx, lang).await;
     let mut failed: Vec<&str> = Vec::new();
     for t in st.tools.iter().filter(|t| !t.optional) {
         if t.found && t.key != "cliproxy" {
-            log(format!("{}: есть{}", t.label, t.version.as_deref().map(|v| format!(" ({v})")).unwrap_or_default()));
+            log(format!("{}: {}{}", t.label, lang.tr("есть", "present"), t.version.as_deref().map(|v| format!(" ({v})")).unwrap_or_default()));
             continue;
         }
         if !t.installable {
-            log(format!("{}: нет — сам не ставлю на этой ОС. {}", t.label, t.hint));
+            log(format!("{}: {} {}", t.label, lang.tr("нет — сам не ставлю на этой ОС.", "missing — not installed automatically on this OS."), t.hint));
             failed.push(t.label);
             continue;
         }
         let r = match t.key {
-            "git" => install_git(log).await,
-            "node" => install_node(ctx, log).await.map(|()| Step::Done),
-            "claude" => install_claude(ctx, log).await,
-            "cliproxy" => install_cliproxy(ctx, log).await,
+            "git" => install_git(lang, log).await,
+            "node" => install_node(ctx, lang, log).await.map(|()| Step::Done),
+            "claude" => install_claude(ctx, lang, log).await,
+            "cliproxy" => install_cliproxy(ctx, lang, log).await,
             _ => Ok(Step::Done),
         };
         match r {
-            Ok(Step::Done) => log(format!("{}: готово", t.label)),
+            Ok(Step::Done) => log(format!("{}: {}", t.label, lang.tr("готово", "done"))),
             Ok(Step::Pending(what)) => log(format!("{}: {what}", t.label)),
             Err(e) => {
-                log(format!("{}: не вышло — {e:#}", t.label));
+                log(format!("{}: {} — {e:#}", t.label, lang.tr("не вышло", "failed")));
                 failed.push(t.label);
             }
         }
@@ -525,14 +614,14 @@ pub async fn install_missing(ctx: &Ctx, log: &(dyn Fn(String) + Sync)) -> anyhow
     if failed.is_empty() {
         Ok(())
     } else {
-        Err(anyhow!("не встало: {}", failed.join(", ")))
+        Err(anyhow!("{}: {}", lang.tr("не встало", "not installed"), failed.join(", ")))
     }
 }
 
 // ---------- HTTP ----------
 
 async fn status_route(State(desk): State<AppState>) -> Response {
-    Json(status(&Ctx::from_desk(&desk)).await).into_response()
+    Json(status(&Ctx::from_desk(&desk), desk.config().lang).await).into_response()
 }
 
 /// Что ставит фоновый прогон.
@@ -545,7 +634,7 @@ enum Job {
 }
 
 /// Фоновая установка с журналом в [`RUN`] (его показывают плашка и Настройки → Программы); уже идёт — её состояние.
-fn start_run(ctx: Ctx, job: Job) -> RunState {
+fn start_run(ctx: Ctx, lang: Lang, job: Job) -> RunState {
     {
         let mut run = RUN.lock().unwrap();
         if let Some(r) = run.as_ref().filter(|r| r.running) {
@@ -563,17 +652,17 @@ fn start_run(ctx: Ctx, job: Job) -> RunState {
             }
         };
         let res = match job {
-            Job::Missing => install_missing(&ctx, &log).await,
+            Job::Missing => install_missing(&ctx, lang, &log).await,
             Job::Claude => {
-                log("Claude Code не найден — ставлю сам, без прав администратора…".into());
-                install_claude(&ctx, &log).await.map(|step| match step {
-                    Step::Done => log("Claude Code: готово".into()),
+                log(lang.tr("Claude Code не найден — ставлю сам, без прав администратора…", "Claude Code not found — installing it myself, without admin rights…").into());
+                install_claude(&ctx, lang, &log).await.map(|step| match step {
+                    Step::Done => log(lang.tr("Claude Code: готово", "Claude Code: done").into()),
                     Step::Pending(what) => log(format!("Claude Code: {what}")),
                 })
             }
         };
         if let Err(e) = &res {
-            log(format!("Итог: {e:#}"));
+            log(format!("{}: {e:#}", lang.tr("Итог", "Result")));
         }
         desk_claude::manager::CLAUDE_INSTALLING.store(false, std::sync::atomic::Ordering::Relaxed);
         if let Some(r) = RUN.lock().unwrap().as_mut() {
@@ -596,11 +685,11 @@ pub fn auto_install_claude(desk: &crate::desk::Desk) {
         return;
     }
     tracing::warn!("Claude Code не найден — ставлю в фоне (Настройки → Программы)");
-    start_run(Ctx::from_desk(desk), Job::Claude);
+    start_run(Ctx::from_desk(desk), desk.config().lang, Job::Claude);
 }
 
 async fn install_route(State(desk): State<AppState>) -> Response {
-    Json(start_run(Ctx::from_desk(&desk), Job::Missing)).into_response()
+    Json(start_run(Ctx::from_desk(&desk), desk.config().lang, Job::Missing)).into_response()
 }
 
 pub fn routes() -> Router<AppState> {
@@ -623,6 +712,8 @@ pub fn cli(args: &[String]) -> Option<i32> {
     };
     extend_process_path();
     let ctx = Ctx::from_process();
+    // Без панели настроек нет: язык журнала установщика — язык системы.
+    let lang = crate::i18n::system_lang(&crate::config::ProcessEnv);
     let log_file = ctx.data_dir.join("logs").join(match mode.as_str() {
         SETUP_ARG => "setup.log",
         service::AUTOSTART_ARG => "cliproxy-autostart.log",
@@ -642,7 +733,7 @@ pub fn cli(args: &[String]) -> Option<i32> {
         if ext_mode(&mode).is_some() {
             crate::ext::setup_mode(&mode, &ctx, &log).await
         } else if mode == SETUP_ARG {
-            install_missing(&ctx, &log).await
+            install_missing(&ctx, lang, &log).await
         } else {
             let d = detect::detect(&ctx).await;
             if d.reachable {
@@ -653,11 +744,11 @@ pub fn cli(args: &[String]) -> Option<i32> {
     });
     Some(match res {
         Ok(()) => {
-            log("Итог: всё на месте".into());
+            log(lang.tr("Итог: всё на месте", "Result: everything is in place").into());
             0
         }
         Err(e) => {
-            log(format!("Итог: {e:#}"));
+            log(format!("{}: {e:#}", lang.tr("Итог", "Result")));
             1
         }
     })

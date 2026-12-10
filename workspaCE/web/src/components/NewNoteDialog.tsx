@@ -3,11 +3,12 @@ import type { TaskNote, TaskSummary } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
 import { useDesk } from '../desk.ts';
 import { trackerTone } from '../format.ts';
+import { t } from '../i18n/index.ts';
 
 const TRANSLIT: Record<string, string> = {
-  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm',
-  н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '',
-  ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', // i18n-ok: transliteration table of Russian letters
+  н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', // i18n-ok: transliteration table of Russian letters
+  ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', // i18n-ok: transliteration table of Russian letters
 };
 
 function slug(title: string): string {
@@ -54,7 +55,7 @@ export function NewNoteDialog({
       const note = await api<TaskNote>(`/api/tasks/${task.id}/note`, {
         json: { title, projects, branch: branch.trim() || null, addToPlan },
       });
-      notify(`Заметка создана: ${note.relPath}`, 'ok');
+      notify(t('stats.note.created', { path: note.relPath }), 'ok');
       onCreated(note);
     } catch (e) {
       setError(errorText(e));
@@ -63,6 +64,7 @@ export function NewNoteDialog({
     }
   };
 
+  const file = `Задачи/${task.id} ${title || '…'}.md`; // i18n-ok: real folder name in the Obsidian vault
   return (
     <dialog
       ref={dialog}
@@ -76,13 +78,12 @@ export function NewNoteDialog({
           void submit();
         }}
       >
-        <h2>Заметка в Obsidian · #{task.id}</h2>
+        <h2>{t('stats.note.title', { id: task.id })}</h2>
         <p className="muted small">
-          Файл «Задачи/{task.id} {title || '…'}.md» по шаблону задачи. Ветки панель не создаёт — это делает Claude по
-          «Взять в работу».
+          {t('stats.note.hint', { file, action: t('board.prompt.intake.label') })}
         </p>
         <label className="field">
-          <span>Короткое название</span>
+          <span>{t('stats.note.shortTitle')}</span>
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -91,7 +92,7 @@ export function NewNoteDialog({
           />
         </label>
         <div className="field">
-          <span>Проекты</span>
+          <span>{t('stats.note.projects')}</span>
           <div className="checks">
             {[...repos.keys()].map((name) => (
               <label
@@ -109,7 +110,7 @@ export function NewNoteDialog({
           </div>
         </div>
         <label className="field">
-          <span>Ветка (для заметки)</span>
+          <span>{t('stats.note.branch')}</span>
           <input
             value={branch}
             onChange={(e) => setBranch(e.target.value)}
@@ -122,7 +123,7 @@ export function NewNoteDialog({
             checked={addToPlan}
             onChange={(e) => setAddToPlan(e.target.checked)}
           />
-          Добавить в «План работ» и в заметки проектов
+          {t('stats.note.addToPlan')}
         </label>
         {error && <div className="banner error">{error}</div>}
         <div className="dialog-actions">
@@ -131,14 +132,14 @@ export function NewNoteDialog({
             className="btn ghost"
             onClick={() => dialog.current?.close()}
           >
-            Отмена
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
             className="btn primary"
             disabled={busy || !title.trim()}
           >
-            {busy ? 'Создаю…' : 'Создать заметку'}
+            {busy ? t('stats.note.creating') : t('stats.note.create')}
           </button>
         </div>
       </form>

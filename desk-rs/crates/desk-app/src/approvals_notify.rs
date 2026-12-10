@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::Deserialize;
+use desk_server::i18n::Lang;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -57,10 +58,14 @@ impl Approval {
     }
 
     fn title(&self) -> String {
-        match self.kind.as_str() {
-            "question" => format!("{}: {} спрашивает", self.project_name, self.agent_name()),
-            "plan" => format!("{}: план на одобрение", self.project_name),
-            _ => format!("{}: разрешить {}?", self.project_name, self.tool_name),
+        let p = &self.project_name;
+        match (self.kind.as_str(), crate::lang()) {
+            ("question", Lang::Ru) => format!("{p}: {} спрашивает", self.agent_name()),
+            ("question", Lang::En) => format!("{p}: {} asks", self.agent_name()),
+            ("plan", Lang::Ru) => format!("{p}: план на одобрение"),
+            ("plan", Lang::En) => format!("{p}: plan for approval"),
+            (_, Lang::Ru) => format!("{p}: разрешить {}?", self.tool_name),
+            (_, Lang::En) => format!("{p}: allow {}?", self.tool_name),
         }
     }
 
@@ -151,11 +156,12 @@ pub struct Tracker {
 }
 
 fn by_label(by: Option<&str>) -> &'static str {
+    let lang = crate::lang();
     match by {
-        Some("pc") => "на ПК",
-        Some("phone") => "на телефоне",
-        Some("ui") => "в панели",
-        Some("chat") => "в чате",
+        Some("pc") => lang.tr("на ПК", "on the PC"),
+        Some("phone") => lang.tr("на телефоне", "on the phone"),
+        Some("ui") => lang.tr("в панели", "in the panel"),
+        Some("chat") => lang.tr("в чате", "in the chat"),
         _ => "",
     }
 }
@@ -182,12 +188,14 @@ impl Tracker {
     }
 
     fn approval_note(a: &Approval) -> Note {
-        let mut actions = vec![("default".to_string(), "Открыть".to_string())];
+        let lang = crate::lang();
+        let open = lang.tr("Открыть", "Open");
+        let mut actions = vec![("default".to_string(), open.to_string())];
         if a.kind == "tool" {
-            actions.push(("allow".into(), "Разрешить".into()));
-            actions.push(("deny".into(), "Отклонить".into()));
+            actions.push(("allow".into(), lang.tr("Разрешить", "Allow").into()));
+            actions.push(("deny".into(), lang.tr("Отклонить", "Deny").into()));
         } else {
-            actions.push(("open".into(), "Открыть".into()));
+            actions.push(("open".into(), open.into()));
         }
         Note { summary: a.title(), body: a.body(), actions, sticky: true, replaces: None }
     }
@@ -246,10 +254,15 @@ impl Tracker {
     async fn sync_summary(&mut self) {
         let n = self.pending.len();
         if n >= SUMMARY_FROM && self.mode != PcMode::Off {
+            let lang = crate::lang();
+            let open = lang.tr("Открыть", "Open");
             let note = Note {
-                summary: format!("{n} запросов ждут решения"),
-                body: "Агенты ждут ответа в нескольких сессиях".into(),
-                actions: vec![("default".into(), "Открыть".into()), ("open".into(), "Открыть".into())],
+                summary: match lang {
+                    Lang::Ru => format!("{n} запросов ждут решения"),
+                    Lang::En => format!("{n} requests awaiting a decision"),
+                },
+                body: lang.tr("Агенты ждут ответа в нескольких сессиях", "Agents are waiting for answers in several sessions").into(),
+                actions: vec![("default".into(), open.into()), ("open".into(), open.into())],
                 sticky: true,
                 replaces: self.summary,
             };
@@ -297,11 +310,15 @@ impl Tracker {
     async fn decide(&mut self, a: &Approval, decision: &str, note_id: u32) {
         self.shown.remove(&a.id);
         let reply = self.desk.decide(&a.id, decision).await;
+        let lang = crate::lang();
         let text = match &reply {
             Ok(r) if !r.already => None,
-            Ok(r) if r.state == "expired" => Some("Запрос уже не ждёт".to_string()),
-            Ok(r) => Some(format!("Уже решено {}", by_label(r.by.as_deref())).trim().to_string()),
-            Err(e) => Some(format!("Не получилось ответить: {e:#}")),
+            Ok(r) if r.state == "expired" => Some(lang.tr("Запрос уже не ждёт", "The request is no longer waiting").to_string()),
+            Ok(r) => Some(format!("{} {}", lang.tr("Уже решено", "Already decided"), by_label(r.by.as_deref())).trim().to_string()),
+            Err(e) => Some(match lang {
+                Lang::Ru => format!("Не получилось ответить: {e:#}"),
+                Lang::En => format!("Could not answer: {e:#}"),
+            }),
         };
         // Уведомление закрывается после нажатия само (resident=false); закрываем и явно.
         self.notifier.close(note_id).await;

@@ -1,5 +1,6 @@
 import type { ChatItem } from '../../shared/types.ts';
 import { sharedMedia } from './sharedMedia.ts';
+import { t, tMap, type Key } from './i18n/index.ts';
 import { isSubagentCall, parentOf } from './subagents.ts';
 
 /**
@@ -67,12 +68,12 @@ export function commandGist(command: string, max = 48): string {
   return clip(gist, max);
 }
 
-const TASK_STATUS: Record<string, string> = {
-  pending: 'ждёт',
-  in_progress: 'в работе',
-  completed: 'выполнен',
-  deleted: 'удалён',
-};
+const TASK_STATUS: Record<string, string> = tMap({
+  pending: 'chat.brief.taskStatus.pending',
+  in_progress: 'chat.brief.taskStatus.inProgress',
+  completed: 'chat.brief.taskStatus.completed',
+  deleted: 'chat.brief.taskStatus.deleted',
+});
 
 function taskRef(i: Record<string, unknown>): string {
   const id = str(i.task_id ?? i.taskId ?? i.id ?? i.to);
@@ -90,16 +91,16 @@ function resultField(result: string | null, key: string): string {
   }
 }
 
-const MOVE: Record<string, string> = {
-  planning: 'в планирование',
-  running: 'в работу',
-  review: 'на проверку',
-  done: 'в готовые',
-  backlog: 'в бэклог',
-  research: 'на исследование',
-  resume: 'продолжить',
-  escalate_to_user: 'к пользователю',
-};
+const MOVE: Record<string, string> = tMap({
+  planning: 'chat.brief.move.planning',
+  running: 'chat.brief.move.running',
+  review: 'chat.brief.move.review',
+  done: 'chat.brief.move.done',
+  backlog: 'chat.brief.move.backlog',
+  research: 'chat.brief.move.research',
+  resume: 'chat.brief.move.resume',
+  escalate_to_user: 'chat.brief.move.escalate',
+});
 
 /** Наши доски: `mcp__slvs__…` (S.L.V.S.) и `mcp__agtx__…`. */
 function boardBrief(tool: string, i: Record<string, unknown>, result: string | null): string | null {
@@ -108,59 +109,59 @@ function boardBrief(tool: string, i: Record<string, unknown>, result: string | n
     case 'create_task': {
       const n = resultField(result, 'number');
       const title = str(i.title);
-      return n ? `Создана задача #${n}${title ? ` ${quote(title, 32)}` : ''}` : `Создана задача${title ? ` ${quote(title)}` : ''}`;
+      return n ? t('chat.brief.board.created', { ref: ` #${n}${title ? ` ${quote(title, 32)}` : ''}` }) : t('chat.brief.board.created', { ref: title ? ` ${quote(title)}` : '' });
     }
     case 'list_tasks':
-      return 'Просмотрена доска';
+      return t('chat.brief.board.listTasks');
     case 'get_task':
-      return `Просмотрена задача${ref}`;
+      return t('chat.brief.board.getTask', { ref });
     case 'move_task': {
       const a = str(i.action).replace(/^move_to_|^move_/, '');
-      return `Задача${ref} → ${MOVE[a] ?? a}`;
+      return t('chat.brief.board.move', { ref, to: MOVE[a] ?? a });
     }
     case 'start_task':
-      return `Запущена задача${ref}`;
+      return t('chat.brief.board.start', { ref });
     case 'send_to_task':
-      return `Сообщение задаче${ref}`;
+      return t('chat.brief.board.message', { ref });
     case 'read_task_output':
     case 'read_pane_content':
-      return `Прочитан вывод задачи${ref}`;
+      return t('chat.brief.board.readOutput', { ref });
     case 'set_priority':
-      return `Приоритет задачи${ref}: ${str(i.level)}`;
+      return t('chat.brief.board.priority', { ref, level: str(i.level) });
     case 'freeze_task':
-      return i.frozen === false ? `Разморожена задача${ref}` : `Заморожена задача${ref}`;
+      return i.frozen === false ? t('chat.brief.board.unfrozen', { ref }) : t('chat.brief.board.frozen', { ref });
     case 'delete_task':
-      return `Удалена задача${ref}`;
+      return t('chat.brief.board.deleted', { ref });
     case 'cancel_task':
-      return `Отменена задача${ref}`;
+      return t('chat.brief.board.cancelled', { ref });
     case 'allow_talk':
-      return 'Разрешена переписка задач';
+      return t('chat.brief.board.allowTalk');
     case 'answer_permission':
-      return 'Ответ на запрос разрешения';
+      return t('chat.brief.board.answerPermission');
     case 'get_notifications':
-      return 'Проверены уведомления';
+      return t('chat.brief.board.notifications');
     case 'report':
-      return 'Отчёт куратору';
+      return t('chat.brief.board.report');
     case 'show_image': {
       const f = str(i.path);
-      return f ? `Показана картинка ${basename(f)}` : 'Показана картинка';
+      return f ? t('chat.brief.board.showImageNamed', { name: basename(f) }) : t('chat.brief.board.showImage');
     }
     case 'share_file': {
       const f = str(i.path);
-      return f ? `Отдан файл ${basename(f)}` : 'Отдан файл';
+      return f ? t('chat.brief.board.shareFileNamed', { name: basename(f) }) : t('chat.brief.board.shareFile');
     }
     case 'ask_curator':
-      return 'Вопрос куратору';
+      return t('chat.brief.board.askCurator');
     case 'list_peers':
-      return 'Список соседних задач';
+      return t('chat.brief.board.listPeers');
     case 'message_peer':
-      return `Сообщение задаче${ref}`;
+      return t('chat.brief.board.message', { ref });
     case 'wait_for_board_change':
-      return 'Ожидание изменений на доске';
+      return t('chat.brief.board.waiting');
     case 'list_projects':
-      return 'Список проектов';
+      return t('chat.brief.board.listProjects');
     case 'get_transition_status':
-      return `Проверен переход задачи${ref}`;
+      return t('chat.brief.board.transition', { ref });
     default:
       return null;
   }
@@ -171,13 +172,13 @@ function webBrief(tool: string, i: Record<string, unknown>, result: string | nul
   if (tool === 'web_search') {
     const q = str(i.query);
     // Первая строка ответа: «Поиск «…» — 8 результатов (Brave Search)».
-    const m = result?.match(/^Поиск «.*» — (\d+) результат\S* \(([^)]+)\)/);
-    const head = q ? `Поиск в сети ${quote(q)}` : 'Поиск в сети';
-    return m ? `${head} — ${m[1]} ${plural(Number(m[1]), 'результат', 'результата', 'результатов')}` : head;
+    const m = result?.match(/^Поиск «.*» — (\d+) результат\S* \(([^)]+)\)/); // i18n-ok: server text of the web MCP
+    const head = q ? t('chat.brief.webSearchQ', { q: quote(q) }) : t('chat.brief.webSearch');
+    return m ? `${head} — ${t('chat.brief.results', { n: Number(m[1]) })}` : head;
   }
   if (tool === 'fetch_url') {
     const u = str(i.url);
-    return u ? `Открыта страница ${hostOf(u)}` : 'Открыта страница';
+    return u ? t('chat.brief.pageOpenedHost', { host: hostOf(u) }) : t('chat.brief.pageOpened');
   }
   return null;
 }
@@ -193,78 +194,78 @@ export function toolBrief(name: string, input: unknown, result: string | null = 
       const d = str(i.description).trim();
       if (d) return { text: clip(d, 80), category: 'command' };
       const c = str(i.command);
-      return { text: c ? `Команда: ${commandGist(c)}` : 'Команда', category: 'command' };
+      return { text: c ? t('chat.brief.commandGist', { gist: commandGist(c) }) : t('chat.brief.command'), category: 'command' };
     }
     case 'BashOutput':
     case 'TaskOutput':
-      return { text: 'Вывод фоновой команды', category: 'command' };
+      return { text: t('chat.brief.bgOutput'), category: 'command' };
     case 'KillShell':
     case 'KillBash':
     case 'TaskStop':
-      return { text: 'Остановлена фоновая команда', category: 'command' };
+      return { text: t('chat.brief.bgStopped'), category: 'command' };
     case 'Read': {
       const f = str(i.file_path);
-      return { text: f ? `Прочитан файл ${basename(f)}` : 'Прочитан файл', category: 'read' };
+      return { text: f ? t('chat.brief.readFileNamed', { name: basename(f) }) : t('chat.brief.readFile'), category: 'read' };
     }
     case 'Edit':
     case 'MultiEdit': {
       const f = str(i.file_path);
-      return { text: f ? `Изменён ${basename(f)}` : 'Изменён файл', category: 'edit' };
+      return { text: f ? t('chat.brief.editedNamed', { name: basename(f) }) : t('chat.brief.editedFile'), category: 'edit' };
     }
     case 'NotebookEdit': {
       const f = str(i.notebook_path);
-      return { text: f ? `Изменён ${basename(f)}` : 'Изменён блокнот', category: 'edit' };
+      return { text: f ? t('chat.brief.editedNamed', { name: basename(f) }) : t('chat.brief.editedNotebook'), category: 'edit' };
     }
     case 'Write': {
       const f = str(i.file_path);
-      return { text: f ? `Создан ${basename(f)}` : 'Создан файл', category: 'create' };
+      return { text: f ? t('chat.brief.createdNamed', { name: basename(f) }) : t('chat.brief.createdFile'), category: 'create' };
     }
     case 'Grep': {
       const p = str(i.pattern);
-      const where = i.path ? ` в ${basename(str(i.path))}` : '';
-      return { text: p ? `Поиск ${quote(p)}${where}` : 'Поиск', category: 'search' };
+      const where = i.path ? ` ${t('chat.brief.inPath', { name: basename(str(i.path)) })}` : '';
+      return { text: p ? `${t('chat.brief.search', { q: quote(p) })}${where}` : t('chat.brief.searchBare'), category: 'search' };
     }
     case 'Glob': {
       const p = str(i.pattern);
-      return { text: p ? `Поиск файлов ${quote(p)}` : 'Поиск файлов', category: 'search' };
+      return { text: p ? t('chat.brief.fileSearchQ', { q: quote(p) }) : t('chat.brief.fileSearch'), category: 'search' };
     }
     case 'WebFetch': {
       const u = str(i.url);
-      return { text: u ? `Открыт ${hostOf(u)}` : 'Открыта страница', category: 'web' };
+      return { text: u ? t('chat.brief.openedHost', { host: hostOf(u) }) : t('chat.brief.pageOpened'), category: 'web' };
     }
     case 'WebSearch': {
       const q = str(i.query);
-      return { text: q ? `Поиск в сети ${quote(q)}` : 'Поиск в сети', category: 'web' };
+      return { text: q ? t('chat.brief.webSearchQ', { q: quote(q) }) : t('chat.brief.webSearch'), category: 'web' };
     }
     case 'Task':
     case 'Agent': {
       const d = str(i.description) || str(i.subagent_type);
-      return { text: d ? `Субагент: ${clip(d, 60)}` : 'Субагент', category: 'agent' };
+      return { text: d ? t('chat.brief.subagentNamed', { d: clip(d, 60) }) : t('chat.subagent.default'), category: 'agent' };
     }
     case 'Skill':
-      return { text: `Навык: ${str(i.skill) || '…'}`, category: 'other' };
+      return { text: t('chat.brief.skill', { name: str(i.skill) || '…' }), category: 'other' };
     case 'TodoWrite': {
       const todos = Array.isArray(i.todos) ? (i.todos as unknown[]).map(obj) : [];
       const done = todos.filter((t) => t.status === 'completed').length;
-      return { text: todos.length ? `Обновлён план (${done}/${todos.length})` : 'Обновлён план', category: 'plan' };
+      return { text: todos.length ? t('chat.brief.planUpdatedCount', { done, total: todos.length }) : t('chat.brief.planUpdated'), category: 'plan' };
     }
     case 'TaskCreate': {
       const s = str(i.subject ?? i.title);
-      return { text: s ? `В план: ${clip(s, 60)}` : 'Пункт плана добавлен', category: 'plan' };
+      return { text: s ? t('chat.brief.planAdd', { s: clip(s, 60) }) : t('chat.brief.planAdded'), category: 'plan' };
     }
     case 'TaskUpdate': {
       const st = TASK_STATUS[str(i.status)];
-      return { text: `Пункт плана${taskRef(i)}${st ? ` — ${st}` : ' обновлён'}`, category: 'plan' };
+      return { text: st ? t('chat.brief.planItemStatus', { ref: taskRef(i), status: st }) : t('chat.brief.planItemUpdated', { ref: taskRef(i) }), category: 'plan' };
     }
     case 'TaskList':
     case 'TaskGet':
-      return { text: 'Просмотрен план', category: 'plan' };
+      return { text: t('chat.brief.planViewed'), category: 'plan' };
     case 'ExitPlanMode':
-      return { text: 'Предложен план', category: 'other' };
+      return { text: t('chat.brief.planProposed'), category: 'other' };
     case 'AskUserQuestion':
-      return { text: 'Вопрос пользователю', category: 'other' };
+      return { text: t('chat.brief.askUser'), category: 'other' };
     case 'ToolSearch':
-      return { text: 'Подключены инструменты', category: 'other' };
+      return { text: t('chat.brief.toolsLoaded'), category: 'other' };
   }
   if (name.startsWith('mcp__')) {
     const [, server = '', ...rest] = name.split('__');
@@ -272,7 +273,7 @@ export function toolBrief(name: string, input: unknown, result: string | null = 
     if (server === 'slvs' || server === 'agtx') {
       const b = boardBrief(tool, i, result);
       if (b) return { text: b, category: 'board' };
-      return { text: `Доска: ${words(tool)}`, category: 'board' };
+      return { text: t('chat.brief.boardGeneric', { tool: words(tool) }), category: 'board' };
     }
     if (server === 'web') {
       const b = webBrief(tool, i, result);
@@ -297,24 +298,22 @@ export function plural(n: number, one: string, few: string, many: string): strin
 }
 
 /** [глагол при 1, глагол при прочих, существительное 1/2/5]. */
-const PHRASE: Record<Exclude<ToolCategory, 'plan'>, [string, string, string, string, string]> = {
-  command: ['выполнена', 'выполнено', 'команда', 'команды', 'команд'],
-  read: ['прочитан', 'прочитано', 'файл', 'файла', 'файлов'],
-  edit: ['изменён', 'изменено', 'файл', 'файла', 'файлов'],
-  create: ['создан', 'создано', 'файл', 'файла', 'файлов'],
-  search: ['выполнен', 'выполнено', 'поиск', 'поиска', 'поисков'],
-  web: ['открыта', 'открыто', 'страница', 'страницы', 'страниц'],
-  agent: ['запущен', 'запущено', 'субагент', 'субагента', 'субагентов'],
-  board: ['', '', 'действие на доске', 'действия на доске', 'действий на доске'],
-  mcp: ['', '', 'вызов MCP', 'вызова MCP', 'вызовов MCP'],
-  other: ['', '', 'действие', 'действия', 'действий'],
+const PHRASE: Record<Exclude<ToolCategory, 'plan'>, Key> = {
+  command: 'chat.brief.phrase.command',
+  read: 'chat.brief.phrase.read',
+  edit: 'chat.brief.phrase.edit',
+  create: 'chat.brief.phrase.create',
+  search: 'chat.brief.phrase.search',
+  web: 'chat.brief.phrase.web',
+  agent: 'chat.brief.phrase.agent',
+  board: 'chat.brief.phrase.board',
+  mcp: 'chat.brief.phrase.mcp',
+  other: 'chat.brief.phrase.other',
 };
 const ORDER = Object.keys(PHRASE) as (keyof typeof PHRASE)[];
 
 function phrase(cat: keyof typeof PHRASE, n: number): string {
-  const [v1, vn, f1, f2, f5] = PHRASE[cat];
-  const verb = plural(n, v1, vn, vn);
-  return `${verb ? `${verb} ` : ''}${n} ${plural(n, f1, f2, f5)}`;
+  return t(PHRASE[cat], { n });
 }
 
 const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);

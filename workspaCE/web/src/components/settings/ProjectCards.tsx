@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ProdMcpStatus, ProjectSettings, SettingsInfo } from '../../../../shared/types.ts';
 import { api, errorText, useApi } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import { ProdMcpDialog } from '../ProdMcp.tsx';
 import type { Draft } from './draft.ts';
 import { Field, Toggle } from './fields.tsx';
@@ -29,7 +30,7 @@ export function RedmineCard({
       const r = await api<{ secrets: { redmineApiKey: boolean } }>(`/api/settings/projects/${project.id}/secrets`, { json: { redmineApiKey: value } });
       setKeySet(r.secrets.redmineApiKey);
       setKey('');
-      setMsg(value ? 'Ключ сохранён' : 'Ключ убран');
+      setMsg(value ? t('settings.redmine.keySaved') : t('settings.redmine.keyRemoved'));
       onSecrets();
     } catch (e) {
       setMsg(errorText(e));
@@ -57,13 +58,13 @@ export function RedmineCard({
       <Toggle
         checked={d.redmine}
         onChange={(v) => set('redmine', v)}
-        label="Задачи из Redmine"
-        hint="по желанию: без Redmine проект работает с GitHub, доской и заметками"
+        label={t('settings.redmine.tasks')}
+        hint={t('settings.redmine.tasksHint')}
       />
       {d.redmine && (
         <>
           <div className="settings-grid">
-            <Field label="Адрес Redmine">
+            <Field label={t('settings.redmine.url')}>
               <input
                 value={d.redmineUrl}
                 placeholder="https://redmine.example.com"
@@ -71,15 +72,15 @@ export function RedmineCard({
               />
             </Field>
             <Field
-              label="Ключ API"
-              hint={keySet ? 'задан (не показывается)' : legacy ? 'не задан — «Проверить» поищет в старых местах (keys.env, MCP Redmine) и перенесёт сюда' : 'не задан'}
+              label={t('settings.redmine.apiKey')}
+              hint={keySet ? t('settings.redmine.keyIsSet') : legacy ? t('settings.redmine.keyLegacy') : t('settings.redmine.keyNotSet')}
             >
               <div className="settings-inline">
                 <input
                   type="password"
                   autoComplete="off"
                   value={key}
-                  placeholder={keySet ? '••••••••' : 'вставьте ключ'}
+                  placeholder={keySet ? '••••••••' : t('settings.redmine.keyPaste')}
                   onChange={(e) => setKey(e.target.value)}
                 />
                 <button
@@ -88,7 +89,7 @@ export function RedmineCard({
                   disabled={busy || !key.trim()}
                   onClick={() => void saveKey(key)}
                 >
-                  Задать
+                  {t('settings.redmine.set')}
                 </button>
                 {keySet && (
                   <button
@@ -97,7 +98,7 @@ export function RedmineCard({
                     disabled={busy}
                     onClick={() => void saveKey(null)}
                   >
-                    Убрать
+                    {t('settings.redmine.remove')}
                   </button>
                 )}
               </div>
@@ -109,41 +110,41 @@ export function RedmineCard({
               className="btn ghost small"
               disabled={busy || !project.running}
               onClick={() => void check()}
-              title={project.running ? 'Войти в Redmine этим ключом' : 'после перезапуска'}
+              title={project.running ? t('settings.redmine.checkTitle') : t('settings.redmine.afterRestart')}
             >
-              Проверить
+              {t('settings.redmine.check')}
             </button>
             {msg && <span className="small">{msg}</span>}
           </div>
           {!first && info.redmineProject && (
-            <p className="muted small">Страница задач Redmine панели — у первого проекта с Redmine; у этого проекта — свой адрес и ключ.</p>
+            <p className="muted small">{t('settings.redmine.firstOnly')}</p>
           )}
           <details className="settings-more">
-            <summary>Заметки задач и подсказки репозиториев</summary>
+            <summary>{t('settings.redmine.more')}</summary>
             <div className="settings-grid">
-              <Field label="Папка заметок задач">
+              <Field label={t('settings.redmine.tasksDir')}>
                 <input
                   value={d.vaultTasks}
-                  placeholder="Задачи"
+                  placeholder={t('settings.redmine.tasksDirPh')}
                   onChange={(e) => set('vaultTasks', e.target.value)}
                 />
               </Field>
-              <Field label="Папка проектов">
+              <Field label={t('settings.redmine.projectsDir')}>
                 <input
                   value={d.vaultProjects}
-                  placeholder="Проекты"
+                  placeholder={t('settings.redmine.projectsDirPh')}
                   onChange={(e) => set('vaultProjects', e.target.value)}
                 />
               </Field>
-              <Field label="План работ">
+              <Field label={t('settings.redmine.planFile')}>
                 <input
                   value={d.vaultPlan}
-                  placeholder="План работ.md"
+                  placeholder={t('settings.redmine.planFilePh')}
                   onChange={(e) => set('vaultPlan', e.target.value)}
                 />
               </Field>
               <Field
-                label="Подсказки: вектор, проект Redmine, слово → репозитории (JSON)"
+                label={t('settings.redmine.hints')}
                 wide
               >
                 <textarea
@@ -168,26 +169,26 @@ export function ProdMcpCard({ project, d, set }: { project: ProjectSettings; d: 
   const status = useApi<ProdMcpStatus>(active ? base : null, open ? 1 : 0);
   return (
     <section className="card">
-      <div className="card-title">MCP прода</div>
+      <div className="card-title">{t('settings.prodMcp.title')}</div>
       <Toggle
         checked={d.prodMcp}
         onChange={(v) => set('prodMcp', v)}
-        label="Базы и Grafana прода, только чтение"
-        hint="ClickHouse, Postgres, Grafana из настроек Cursor и Claude — только сессиям этого проекта"
+        label={t('settings.prodMcp.label')}
+        hint={t('settings.prodMcp.hint')}
       />
       {active && status.data && (
         <div className="settings-inline">
-          <span className="small muted">{status.data.kinds.map((k) => `${k.label}: ${k.servers.length ? 'есть' : 'не подключено'}`).join(' · ')}</span>
+          <span className="small muted">{status.data.kinds.map((k) => `${k.label}: ${k.servers.length ? t('settings.prodMcp.present') : t('settings.prodMcp.absent')}`).join(' · ')}</span>
           <button
             type="button"
             className="btn ghost small"
             onClick={() => setOpen(true)}
           >
-            Серверы…
+            {t('settings.prodMcp.servers')}
           </button>
         </div>
       )}
-      {d.prodMcp && !active && <p className="muted small">После перезапуска: импорт серверов из настроек Cursor и Claude по папкам проекта.</p>}
+      {d.prodMcp && !active && <p className="muted small">{t('settings.prodMcp.afterRestart')}</p>}
       {open && (
         <ProdMcpDialog
           base={base}

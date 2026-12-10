@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import type { ModelEntry, ModelsInfo, ModelUsageInfo } from '../../../shared/types.ts';
 import { useApi, useDeskEvents, useLocalStorage } from '../api.ts';
 import { refreshesModels } from '../modelsEvents.ts';
-import { plural } from '../format.ts';
+import { t, useLang } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 
 export const PROVIDERS: Record<string, string> = {
@@ -18,7 +18,9 @@ export const PROVIDERS: Record<string, string> = {
   qwen: 'Qwen',
   grok: 'Grok',
   kimi: 'Kimi',
-  other: 'Другие',
+  get other() {
+    return t('chat.models.other');
+  },
 };
 
 const PROVIDER_ORDER = Object.keys(PROVIDERS);
@@ -69,9 +71,9 @@ export function otherOwner(m: ModelEntry): string | null {
 }
 
 function optionTitle(m: ModelEntry): string {
-  if (m.accounts.length) return `Учётки CLIProxy: ${m.accounts.join(', ')}`;
-  if (m.source === 'config') return 'Из claude.models в desk.config.json';
-  if (m.source === 'alias') return 'Алиас Claude Code';
+  if (m.accounts.length) return t('chat.models.accounts', { list: m.accounts.join(', ') });
+  if (m.source === 'config') return t('chat.models.fromConfig');
+  if (m.source === 'alias') return t('chat.models.alias');
   return m.ownedBy ?? '';
 }
 
@@ -163,15 +165,23 @@ export interface SpecialOption {
 /** «Авто»: модель выбирает маршрутизатор (Grok) по описанию задачи или первому сообщению. */
 export const AUTO_OPTION: SpecialOption = {
   value: 'auto',
-  label: 'Авто (выбирает Grok)',
-  sub: 'маршрутизатор читает задачу и назначает модель',
+  get label() {
+    return t('chat.models.autoLabel');
+  },
+  get sub() {
+    return t('chat.models.autoSub');
+  },
 };
 
 /** «Claude Code по умолчанию»: без --model. */
 export const DEFAULT_OPTION: SpecialOption = {
   value: 'default',
-  label: 'Claude Code по умолчанию',
-  sub: 'без --model: модель из настроек Claude Code',
+  get label() {
+    return t('chat.models.defaultLabel');
+  },
+  get sub() {
+    return t('chat.models.defaultSub');
+  },
 };
 
 /** Выбор модели: «Из настроек», самые используемые в проекте и модели CLIProxy по провайдерам. */
@@ -197,6 +207,7 @@ export function ModelPicker({
   /** Особые пункты сразу под пунктом ''. */
   special?: SpecialOption[];
 }) {
+  useLang();
   const models = useMemo(() => info?.models ?? [], [info]);
   const [open, setOpen] = useState(false);
   const [opens, setOpens] = useState(0);
@@ -217,7 +228,7 @@ export function ModelPicker({
   const byId = useMemo(() => new Map(models.map((m) => [m.id, m])), [models]);
   const current = value ? byId.get(value) : undefined;
   const fallback =
-    defaultLabel ?? (info?.defaultModel ? `Модель: ${shortModel(info.defaultModel, models)}` : 'Модель: авто');
+    defaultLabel ?? (info?.defaultModel ? t('chat.models.model', { model: shortModel(info.defaultModel, models) }) : t('chat.models.modelAuto'));
   const specialHit = special.find((o) => o.value === value);
   const triggerProvider = value && !specialHit ? (current?.provider ?? guessProvider(value)) : null;
   // Провайдер — в чипе, поэтому префикс «cursor/» в имени не повторяем.
@@ -226,7 +237,7 @@ export function ModelPicker({
     : value
       ? shortModel(value, models).replace(new RegExp(`^${triggerProvider}/`), '')
       : fallback;
-  const hint = [title ?? 'Модель', value || '', info?.error ? `CLIProxy: ${info.error}` : '']
+  const hint = [title ?? t('chat.models.modelWord'), value || '', info?.error ? `CLIProxy: ${info.error}` : '']
     .filter(Boolean)
     .join('\n');
 
@@ -321,13 +332,13 @@ export function ModelPicker({
         {m.exhausted ? (
           <span className="chip tiny warn">{m.exhausted}</span>
         ) : (
-          !m.available && <span className="chip tiny warn">учётка недоступна</span>
+          !m.available && <span className="chip tiny warn">{t('chat.models.accountUnavailable')}</span>
         )}
       </span>
       {(m.label && m.label !== m.id) || extra || otherOwner(m) ? (
         <span className="mp-sub">
           {m.label && m.label !== m.id && <span className="mp-id">{m.id}</span>}
-          {otherOwner(m) && <span className="mp-id">провайдер CLIProxy: {otherOwner(m)}</span>}
+          {otherOwner(m) && <span className="mp-id">{t('chat.models.proxyProvider', { owner: otherOwner(m) ?? '' })}</span>}
           {extra}
         </span>
       ) : null}
@@ -338,13 +349,13 @@ export function ModelPicker({
   const top: ((a: number) => ReactNode)[] = [];
   if (
     tab === 'all' &&
-    (!q || 'модель авто по умолчанию из настроек'.includes(q) || fallback.toLowerCase().includes(q))
+    (!q || t('chat.models.searchHay').includes(q) || fallback.toLowerCase().includes(q))
   ) {
     top.push(
       option('default', '', () => (
         <span className="mp-text">
           <span className="mp-name">{fallback}</span>
-          <span className="mp-sub">{defaultSub ?? 'по умолчанию — из настроек проекта'}</span>
+          <span className="mp-sub">{defaultSub ?? t('chat.models.projectDefault')}</span>
         </span>
       )),
     );
@@ -367,7 +378,7 @@ export function ModelPicker({
       option('unknown', value, () => (
         <span className="mp-text">
           <span className="mp-name">{value}</span>
-          <span className="mp-sub">выбрана раньше, сейчас нет в списке CLIProxy</span>
+          <span className="mp-sub">{t('chat.models.notListed')}</span>
         </span>
       )),
     );
@@ -384,7 +395,7 @@ export function ModelPicker({
     const rows = used.map((u) => {
       const m = byId.get(u.model);
       const provider = m?.provider ?? guessProvider(u.model);
-      const count = u.turns > 0 ? plural(u.turns, 'ход', 'хода', 'ходов') : 'давно';
+      const count = u.turns > 0 ? t('chat.models.turns', { n: u.turns }) : t('chat.models.longAgo');
       return option(`used-${u.model}`, u.model, () => (
         <span className="mp-text">
           <span className="mp-name">
@@ -399,7 +410,7 @@ export function ModelPicker({
       ));
     });
     const heading =
-      usage?.scope === 'all' ? 'Чаще всего во всех проектах' : `Чаще всего в ${usage?.projectName ?? 'проекте'}`;
+      usage?.scope === 'all' ? t('chat.models.usedAll') : t('chat.models.usedIn', { project: usage?.projectName ?? t('chat.models.projectWord') });
     sections.push(
       <div
         key="used"
@@ -439,8 +450,8 @@ export function ModelPicker({
           }}
         >
           {open_
-            ? 'свернуть'
-            : `ещё ${plural(row.aliases.length, 'вариант', 'варианта', 'вариантов')}`}
+            ? t('chat.models.collapse')
+            : t('chat.models.moreVariants', { n: row.aliases.length })}
         </button>
       ) : null;
       rows.push(option(row.model.id, row.model.id, modelBody(row.model, more)));
@@ -454,8 +465,8 @@ export function ModelPicker({
               >
                 <span className="mp-name mp-id">{a.id}</span>
                 <span className="mp-sub">
-                  вариант id{a.source === 'alias' ? ' · алиас Claude Code' : ''}
-                  {a.exhausted ? ` · ${a.exhausted}` : !a.available && ' · учётка недоступна'}
+                  {t('chat.models.variantId')}{a.source === 'alias' ? ` · ${t('chat.models.aliasShort')}` : ''}
+                  {a.exhausted ? ` · ${a.exhausted}` : !a.available && ` · ${t('chat.models.accountUnavailable')}`}
                 </span>
               </span>
             )),
@@ -527,7 +538,7 @@ export function ModelPicker({
   };
 
   const tabs: [string, string, number][] = [
-    ['all', 'Все', total],
+    ['all', t('chat.models.all'), total],
     ...counts.map(([p, n]) => [p, providerLabel(p), n] as [string, string, number]),
   ];
 
@@ -563,13 +574,13 @@ export function ModelPicker({
                     setQuery(e.target.value);
                     setActive(0);
                   }}
-                  placeholder="Найти модель или провайдера…"
+                  placeholder={t('chat.models.searchPlaceholder')}
                   role="combobox"
                   aria-expanded
                   aria-controls={`${uid}-list`}
                   aria-activedescendant={count ? `${uid}-o${activeIndex}` : undefined}
                   aria-autocomplete="list"
-                  aria-label="Поиск модели"
+                  aria-label={t('chat.models.searchLabel')}
                   spellCheck={false}
                 />
                 {placement.sheet && (
@@ -577,7 +588,7 @@ export function ModelPicker({
                     type="button"
                     className="icon-btn"
                     onClick={() => close(true)}
-                    aria-label="Закрыть"
+                    aria-label={t('common.close')}
                   >
                     <Icon name="x" />
                   </button>
@@ -587,7 +598,7 @@ export function ModelPicker({
                 <div
                   className="mp-tabs"
                   role="tablist"
-                  aria-label="Провайдеры"
+                  aria-label={t('chat.models.providers')}
                 >
                   {tabs.map(([p, label, n]) => (
                     <button
@@ -611,23 +622,23 @@ export function ModelPicker({
               {info?.error && (
                 <div className="mp-error">
                   <Icon name="alert" />
-                  <span>CLIProxy недоступен: {info.error}</span>
+                  <span>{t('chat.models.unavailable', { error: info.error })}</span>
                 </div>
               )}
               <div
                 id={`${uid}-list`}
                 className="mp-list"
                 role="listbox"
-                aria-label="Модели"
+                aria-label={t('chat.models.models')}
               >
-                {!info && <div className="mp-empty">Загружаю модели…</div>}
+                {!info && <div className="mp-empty">{t('chat.models.loading')}</div>}
                 {sections}
-                {info && !count && <div className="mp-empty">Ничего не найдено{q ? ` по «${query.trim()}»` : ''}</div>}
+                {info && !count && <div className="mp-empty">{q ? t('chat.models.nothingFoundFor', { query: query.trim() }) : t('chat.models.nothingFound')}</div>}
               </div>
               {!placement.sheet && (
                 <div className="mp-foot">
                   <kbd>↑</kbd>
-                  <kbd>↓</kbd> выбрать · <kbd>Enter</kbd> взять · <kbd>Esc</kbd> закрыть
+                  <kbd>↓</kbd> {t('chat.models.keySelect')} · <kbd>Enter</kbd> {t('chat.models.keyTake')} · <kbd>Esc</kbd> {t('chat.models.keyClose')}
                 </div>
               )}
             </div>
@@ -644,7 +655,7 @@ export function ModelPicker({
         type="button"
         className={`mp-trigger${open ? ' open' : ''}`}
         title={hint}
-        aria-label={`Модель: ${triggerText}`}
+        aria-label={t('chat.models.model', { model: triggerText })}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => (open ? close(false) : show())}

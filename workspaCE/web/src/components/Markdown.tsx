@@ -7,6 +7,7 @@ import { Icon } from './Icon.tsx';
 import { outsideCode, taskLinks } from '../mdLinks.ts';
 import { classifyHref, linkUsable, tauriInvoke } from '../links.ts';
 import { taskLinkTarget } from '../taskChat.ts';
+import { t, useLang } from '../i18n/index.ts';
 
 // file:// — путь на ПК: в окне S.L.V.S. открывается в файловом менеджере, в браузере — текст (`links.ts`).
 const EXTRA_PROTOCOLS = /^(obsidian|vscode|file):/i;
@@ -53,6 +54,7 @@ interface Props {
 
 /** «#12» в тексте — чат этой задачи в панели, а не доска с подсвеченной карточкой. */
 function MdLink({ href, children }: { href?: string; children?: ReactNode }) {
+  useLang();
   const { openTaskChat } = useLinks();
   // Ctrl/⌘/средняя кнопка оставляют обычное поведение (доска в новой вкладке).
   const task = openTaskChat ? taskLinkTarget(href) : null;
@@ -60,7 +62,7 @@ function MdLink({ href, children }: { href?: string; children?: ReactNode }) {
     return (
       <a
         href={href}
-        title={`Открыть чат задачи #${task.number}`}
+        title={t('chat.md.openTaskChat', { number: task.number })}
         onClick={(e) => {
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
@@ -81,7 +83,7 @@ function MdLink({ href, children }: { href?: string; children?: ReactNode }) {
       href={href}
       target={tab ? '_blank' : undefined}
       rel={tab ? 'noopener noreferrer' : undefined}
-      title={kind === 'local' ? `${href} — показать в файловом менеджере` : undefined}
+      title={kind === 'local' ? t('chat.md.showInFiles', { href: href ?? '' }) : undefined}
     >
       {children}
     </a>
@@ -155,6 +157,7 @@ async function writeClipboard(text: string): Promise<boolean> {
 
 /** Блок кода из markdown с кнопкой «Копировать». */
 function CodeBlock({ children }: { children: ReactNode }) {
+  useLang();
   const ref = useRef<HTMLPreElement>(null);
   const [state, setState] = useState<'idle' | 'ok' | 'fail'>('idle');
   const copy = async () => {
@@ -170,11 +173,11 @@ function CodeBlock({ children }: { children: ReactNode }) {
         type="button"
         className={`code-copy ${state}`}
         onClick={() => void copy()}
-        title="Копировать"
-        aria-label="Копировать код"
+        title={t('common.copy')}
+        aria-label={t('chat.md.copyCode')}
       >
         <Icon name={state === 'ok' ? 'check' : 'copy'} />
-        <span>{state === 'ok' ? 'Скопировано' : state === 'fail' ? 'Не вышло' : 'Копировать'}</span>
+        <span>{state === 'ok' ? t('common.copied') : state === 'fail' ? t('chat.md.copyFail') : t('common.copy')}</span>
       </button>
     </div>
   );

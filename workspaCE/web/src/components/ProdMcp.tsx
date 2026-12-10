@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProdMcpProbe, ProdMcpProbeResult, ProdMcpState, ProdMcpStatus } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
+import { t, tMap } from '../i18n/index.ts';
 
-const STATE_LABEL: Record<ProdMcpState, string> = {
-  imported: 'импортирован',
-  configured: 'настроен',
-  no_credentials: 'нет учётных данных',
-  not_installed: 'не установлен',
-  unsupported: 'не поддерживается',
-};
+const STATE_LABEL: Record<ProdMcpState, string> = tMap({
+  imported: 'integrations.prodMcp.state.imported',
+  configured: 'integrations.prodMcp.state.configured',
+  no_credentials: 'integrations.prodMcp.state.noCredentials',
+  not_installed: 'integrations.prodMcp.state.notInstalled',
+  unsupported: 'integrations.prodMcp.state.unsupported',
+});
 
 function ready(state: ProdMcpState): boolean {
   return state === 'imported' || state === 'configured';
@@ -29,8 +30,8 @@ export function ProdMcpDot({ projectId }: { projectId: string }) {
   // Готов хоть один сервер — зелёный; ни одного — «не подключено» (серым, не красным).
   const ok = data ? data.kinds.some((k) => ready(k.state)) : undefined;
   const title = data
-    ? `MCP прода: ${data.kinds.map((k) => `${k.label} — ${STATE_LABEL[k.state]}`).join('; ')}`
-    : 'MCP прода: проверяю…';
+    ? t('integrations.prodMcp.titleStatus', { kinds: data.kinds.map((k) => `${k.label} — ${STATE_LABEL[k.state]}`).join('; ') })
+    : t('integrations.prodMcp.titleChecking');
   return (
     <>
       <button
@@ -46,7 +47,7 @@ export function ProdMcpDot({ projectId }: { projectId: string }) {
         <ProdMcpDialog
           base={base}
           status={data}
-          onChanged={() => setTick((t) => t + 1)}
+          onChanged={() => setTick((n) => n + 1)}
           onClose={() => setOpen(false)}
         />
       )}
@@ -111,14 +112,14 @@ export function ProdMcpDialog({
   const reimport = () =>
     run(async () => {
       setData(await api<ProdMcpStatus>(`${base}/import`, { method: 'POST' }));
-      setInfo('Настройки Cursor, Claude, файл учётных данных MCP прода и входная оболочка перечитаны.');
+      setInfo(t('integrations.prodMcp.reread'));
       void runProbe();
     });
 
   const importExtra = (name: string, on: boolean) =>
     run(async () => {
       setData(await api<ProdMcpStatus>(`${base}/extra`, { method: 'POST', json: { name, on } }));
-      setInfo(on ? `${name} импортирован для проекта.` : `${name} больше не передаётся проекту.`);
+      setInfo(t(on ? 'integrations.prodMcp.imported' : 'integrations.prodMcp.notPassed', { name }));
     });
 
   const probeOf = (name: string): ProdMcpProbeResult | undefined => probe?.results.find((r) => r.name === name);
@@ -131,7 +132,7 @@ export function ProdMcpDialog({
       });
       setData(r.status);
       setConfirm(false);
-      setInfo(`Убраны из общего конфига: ${r.removed.join(', ')}. Копия: ${r.backup}`);
+      setInfo(t('integrations.prodMcp.removed', { names: r.removed.join(', '), backup: r.backup }));
     });
 
   return (
@@ -140,13 +141,13 @@ export function ProdMcpDialog({
       className="dialog mcp-dialog"
       onClose={onClose}
     >
-      <h2>MCP прода: только чтение</h2>
+      <h2>{t('integrations.prodMcp.heading')}</h2>
       {data?.loginShell && <p className="muted small">{data.loginShell}</p>}
       <p className="muted small">
-        Эти серверы получают только сессии этого проекта (через <code>--mcp-config</code>). Чтение идёт без карточки разрешения,
-        остальное спрашивает. Секреты лежат в {data?.configFile ?? 'файле панели'} (0600) и здесь не показываются.
+        {t('integrations.prodMcp.intro1')} <code>--mcp-config</code>
+        {t('integrations.prodMcp.intro2', { file: data?.configFile ?? t('integrations.prodMcp.panelFile') })}
       </p>
-      {!data && <div className="page-loading">Проверяю…</div>}
+      {!data && <div className="page-loading">{t('integrations.accounts.testing')}</div>}
       {data?.kinds.map((k) => (
         <div
           key={k.kind}
@@ -166,8 +167,8 @@ export function ProdMcpDialog({
               className="mcp-server small"
             >
               <code>{s.name}</code> · {s.flavor} · {s.transport} · {s.source}
-              {s.global && <span className="pill small"> в общем конфиге — виден всем проектам</span>}
-              {s.command && <div className="muted">Программа: {s.command}</div>}
+              {s.global && <span className="pill small"> {t('integrations.prodMcp.inGlobal')}</span>}
+              {s.command && <div className="muted">{t('integrations.prodMcp.program', { command: s.command })}</div>}
               <ProbeLine
                 result={probeOf(s.name)}
                 probing={probing}
@@ -177,10 +178,10 @@ export function ProdMcpDialog({
                   key={c.session}
                   className={c.status === 'connected' ? 'muted' : ''}
                 >
-                  CLI в сессии «{c.session}»: {c.status}
+                  {t('integrations.prodMcp.cliInSession', { session: c.session, status: c.status })}
                 </div>
               ))}
-              {s.added.length > 0 && <div className="muted">Добавлено для «только чтения»: {s.added.join(', ')}</div>}
+              {s.added.length > 0 && <div className="muted">{t('integrations.prodMcp.addedReadOnly', { names: s.added.join(', ') })}</div>}
               {s.notes.map((n) => (
                 <div
                   key={n}
@@ -193,12 +194,12 @@ export function ProdMcpDialog({
           ))}
           {k.missing.length > 0 && (
             <div className="small muted">
-              Заполните в <code>{data.envFile}</code>: {k.missing.join(', ')}
+              {t('integrations.prodMcp.fillIn')} <code>{data.envFile}</code>: {k.missing.join(', ')}
             </div>
           )}
           {k.install && (
             <div className="small muted">
-              Установка: <code>{k.install}</code>
+              {t('integrations.prodMcp.install')} <code>{k.install}</code>
             </div>
           )}
         </div>
@@ -206,9 +207,9 @@ export function ProdMcpDialog({
       {data?.offered && data.offered.length > 0 && (
         <div className="mcp-kind">
           <div className="mcp-kind-head">
-            <b>Ещё в общих настройках Cursor / Claude Desktop</b>
+            <b>{t('integrations.prodMcp.offeredTitle')}</b>
           </div>
-          <div className="small muted">Не похожи на серверы прода, поэтому не переданы. Нужен сервер в сессиях проекта — импортируйте.</div>
+          <div className="small muted">{t('integrations.prodMcp.offeredHint')}</div>
           {data.offered.map((o) => (
             <div
               key={o.name}
@@ -221,7 +222,7 @@ export function ProdMcpDialog({
                 disabled={busy}
                 onClick={() => void importExtra(o.name, true)}
               >
-                Импортировать
+                {t('integrations.prodMcp.import')}
               </button>
             </div>
           ))}
@@ -229,7 +230,7 @@ export function ProdMcpDialog({
       )}
       {data?.sources && data.sources.length > 0 && (
         <details className="small muted">
-          <summary>Прочитанные файлы настроек ({data.sources.length})</summary>
+          <summary>{t('integrations.prodMcp.sources', { n: data.sources.length })}</summary>
           {data.sources.map((f) => (
             <div key={f}>
               <code>{f}</code>
@@ -239,9 +240,9 @@ export function ProdMcpDialog({
       )}
       {data && data.global.length > 0 && (
         <div className="banner">
-          {data.global.join(', ')} — ещё в общих mcpServers <code>~/.claude.json</code>: их видят все проекты, не только
-          этот проект. «Убрать из общего конфига Claude» перенесёт их только в проект (с копией{' '}
-          <code>~/.claude.json.bak-…</code>). Другие программы, которые читают общий конфиг, их потеряют.
+          {data.global.join(', ')} {t('integrations.prodMcp.global1')} <code>~/.claude.json</code>
+          {t('integrations.prodMcp.global2')} <code>~/.claude.json.bak-…</code>
+          {t('integrations.prodMcp.global3')}
         </div>
       )}
       {data?.error && <div className="banner error">{data.error}</div>}
@@ -255,7 +256,7 @@ export function ProdMcpDialog({
             disabled={busy}
             onClick={() => setConfirm(true)}
           >
-            Убрать из общего конфига Claude
+            {t('integrations.prodMcp.removeGlobal')}
           </button>
         )}
         {confirm && (
@@ -265,7 +266,7 @@ export function ProdMcpDialog({
             disabled={busy}
             onClick={() => void removeGlobal()}
           >
-            Да, убрать {data?.global.join(', ')}
+            {t('integrations.prodMcp.confirmRemove', { names: data?.global.join(', ') ?? '' })}
           </button>
         )}
         <button
@@ -274,7 +275,7 @@ export function ProdMcpDialog({
           disabled={busy || probing}
           onClick={() => void runProbe()}
         >
-          {probing ? 'Проверяю серверы…' : 'Проверить серверы'}
+          {probing ? t('integrations.prodMcp.probing') : t('integrations.prodMcp.probe')}
         </button>
         <button
           type="button"
@@ -282,14 +283,14 @@ export function ProdMcpDialog({
           disabled={busy}
           onClick={() => void reimport()}
         >
-          Импортировать из Cursor и Claude
+          {t('integrations.prodMcp.importFrom')}
         </button>
         <button
           type="button"
           className="btn primary"
           onClick={() => dialog.current?.close()}
         >
-          Готово
+          {t('common.done')}
         </button>
       </div>
     </dialog>
@@ -298,15 +299,15 @@ export function ProdMcpDialog({
 
 /** Итог запуска сервера: ответил на initialize или упал (код выхода и хвост stderr без секретов). */
 function ProbeLine({ result, probing }: { result: ProdMcpProbeResult | undefined; probing: boolean }) {
-  if (!result) return probing ? <div className="muted">Проверяю запуск…</div> : null;
+  if (!result) return probing ? <div className="muted">{t('integrations.prodMcp.probingStart')}</div> : null;
   if (result.ok) {
     return (
       <div className="muted">
         <span className="source ok">
           <span className="source-dot" />
         </span>{' '}
-        Запускается: {result.server ?? 'ответил'}
-        {result.tools != null && ` · инструментов: ${result.tools}`} · {result.ms} мс
+        {t('integrations.prodMcp.starts', { server: result.server ?? t('integrations.prodMcp.replied') })}
+        {result.tools != null && t('integrations.prodMcp.toolsCount', { n: result.tools })} · {t('integrations.prodMcp.ms', { ms: result.ms })}
       </div>
     );
   }
@@ -315,7 +316,7 @@ function ProbeLine({ result, probing }: { result: ProdMcpProbeResult | undefined
       <span className="source bad">
         <span className="source-dot" />
       </span>{' '}
-      Не запускается: {result.error}
+      {t('integrations.prodMcp.failsToStart', { error: result.error ?? '' })}
       {result.stderr && <pre className="mcp-stderr small">{result.stderr}</pre>}
     </div>
   );

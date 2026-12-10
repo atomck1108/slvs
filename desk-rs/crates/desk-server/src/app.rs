@@ -175,6 +175,7 @@ pub fn router(desk: AppState) -> Router {
         .merge(crate::diag::routes())
         .merge(crate::cliproxy_admin::routes())
         .merge(crate::tools_setup::routes())
+        .merge(crate::problems::routes())
         .merge(crate::chats::routes())
         .merge(crate::redmine_board::redmine_routes())
         .merge(crate::redmine_actions::routes())

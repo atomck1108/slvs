@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import type { SettingsInfo } from '../../../../shared/types.ts';
 import { api, errorText } from '../../api.ts';
+import { t } from '../../i18n/index.ts';
 import { defaultCloneDir, nameFromSource, slug, type ProjectSource } from '../../projectSource.ts';
 import { Field } from './fields.tsx';
 
-const SOURCES: { id: ProjectSource; label: string }[] = [
-  { id: 'folder', label: 'Папка на диске' },
-  { id: 'github', label: 'GitHub' },
-  { id: 'gitlab', label: 'GitLab' },
-];
+const SOURCES: ProjectSource[] = ['folder', 'github', 'gitlab'];
+const sourceLabel = (s: ProjectSource): string => (s === 'folder' ? t('settings.newProject.folder') : s === 'github' ? 'GitHub' : 'GitLab');
 
-export function NewProject({ onCreated }: { onCreated: (i: SettingsInfo) => void }) {
+/**
+ * Новый проект: папка, GitHub или GitLab (`POST /api/settings/projects`). Та же форма — в Настройках и
+ * в мастере первого запуска; `stay` — после создания остаться на месте (мастер идёт дальше сам).
+ */
+export function NewProject({ onCreated, stay = false }: { onCreated: (i: SettingsInfo) => void; stay?: boolean }) {
   const [source, setSource] = useState<ProjectSource>('folder');
   const [id, setId] = useState('');
   const [name, setName] = useState('');
@@ -49,7 +51,7 @@ export function NewProject({ onCreated }: { onCreated: (i: SettingsInfo) => void
       const next = await api<SettingsInfo>('/api/settings/projects', { json: body });
       onCreated(next);
       const created = next.projects[next.projects.length - 1];
-      if (created) location.hash = `#/p/${created.id}/settings`;
+      if (created && !stay) location.hash = `#/p/${created.id}/settings`;
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -58,37 +60,37 @@ export function NewProject({ onCreated }: { onCreated: (i: SettingsInfo) => void
   };
   return (
     <section className="card">
-      <div className="card-title">Новый проект</div>
+      <div className="card-title">{t('settings.newProject.title')}</div>
       <div className="settings-inline">
         {SOURCES.map((o) => (
           <button
-            key={o.id}
+            key={o}
             type="button"
-            className={`btn small ${source === o.id ? 'primary' : 'ghost'}`}
+            className={`btn small ${source === o ? 'primary' : 'ghost'}`}
             onClick={() => {
-              setSource(o.id);
+              setSource(o);
               setError(null);
             }}
           >
-            {o.label}
+            {sourceLabel(o)}
           </button>
         ))}
       </div>
       <p className="muted small">
         {clone
-          ? 'Репозиторий скачивается в папку; закрытый — по токену или по входу в git на этой машине. Без Redmine, без автономии, git — вручную.'
-          : 'Папка должна быть на этой машине; если это git-репозиторий, он станет репозиторием проекта. Без Redmine, без автономии, git — вручную.'}
+          ? t('settings.newProject.cloneHint')
+          : t('settings.newProject.folderHint')}
       </p>
       <div className="settings-grid">
         {clone ? (
           <>
             <Field
-              label={source === 'github' ? 'Ссылка на репозиторий GitHub' : 'Ссылка на репозиторий GitLab'}
-              hint={source === 'github' ? 'https://… или git@…' : 'https://… или git@…; подойдёт и свой GitLab (gitlab.компания.ru)'}
+              label={source === 'github' ? t('settings.newProject.urlGithub') : t('settings.newProject.urlGitlab')}
+              hint={source === 'github' ? t('settings.newProject.urlHintGithub') : t('settings.newProject.urlHintGitlab')}
             >
               <input
                 value={url}
-                placeholder={source === 'github' ? 'https://github.com/владелец/репозиторий' : 'https://gitlab.com/группа/репозиторий'}
+                placeholder={source === 'github' ? t('settings.newProject.urlPhGithub') : t('settings.newProject.urlPhGitlab')}
                 onChange={(e) => {
                   setUrl(e.target.value);
                   fill(e.target.value);
@@ -96,10 +98,10 @@ export function NewProject({ onCreated }: { onCreated: (i: SettingsInfo) => void
                 }}
               />
             </Field>
-            <Field label="Папка для клона" hint="уже есть тот же репозиторий — возьмём её">
+            <Field label={t('settings.newProject.cloneDir')} hint={t('settings.newProject.cloneDirHint')}>
               <input
                 value={dir}
-                placeholder="~/Projects/репозиторий"
+                placeholder={t('settings.newProject.cloneDirPh')}
                 onChange={(e) => {
                   setDir(e.target.value);
                   setDirTouched(true);
@@ -107,14 +109,14 @@ export function NewProject({ onCreated }: { onCreated: (i: SettingsInfo) => void
               />
             </Field>
             <Field
-              label="Токен (необязательно)"
-              hint={source === 'gitlab' ? 'для закрытого репозитория; сохранится секретом проекта' : 'для закрытого репозитория; нигде не сохраняется'}
+              label={t('settings.newProject.token')}
+              hint={source === 'gitlab' ? t('settings.newProject.tokenHintGitlab') : t('settings.newProject.tokenHintGithub')}
             >
               <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
             </Field>
           </>
         ) : (
-          <Field label="Папка проекта">
+          <Field label={t('settings.newProject.path')}>
             <input
               value={path}
               placeholder="~/projects/app"
@@ -125,7 +127,7 @@ export function NewProject({ onCreated }: { onCreated: (i: SettingsInfo) => void
             />
           </Field>
         )}
-        <Field label="Название">
+        <Field label={t('settings.newProject.name')}>
           <input
             value={name}
             onChange={(e) => {
@@ -135,7 +137,7 @@ export function NewProject({ onCreated }: { onCreated: (i: SettingsInfo) => void
             }}
           />
         </Field>
-        <Field label="id" hint="латиница, цифры, «-»">
+        <Field label="id" hint={t('settings.newProject.idHint')}>
           <input
             value={id}
             onChange={(e) => {
@@ -148,7 +150,7 @@ export function NewProject({ onCreated }: { onCreated: (i: SettingsInfo) => void
       {error && <div className="banner error">{error}</div>}
       <div className="settings-inline">
         <button type="button" className="btn primary" disabled={busy || !ready} onClick={() => void create()}>
-          {busy ? (clone ? 'Скачиваю…' : 'Создаю…') : 'Создать'}
+          {busy ? (clone ? t('settings.newProject.cloning') : t('settings.newProject.creating')) : t('settings.newProject.create')}
         </button>
       </div>
     </section>

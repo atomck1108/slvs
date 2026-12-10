@@ -323,6 +323,8 @@ pub enum ChangeSource {
 pub enum DeskEvent {
     /// Проекты поменялись в настройках (добавлен, правка, удалён, порядок): списки проектов — заново.
     ProjectsChanged,
+    /// Сменился язык интерфейса (`ui.lang`, `i18n.rs`): панель, трей и меню переводятся без перезапуска.
+    LangChanged { lang: crate::i18n::Lang },
     TasksChanged {
         source: ChangeSource,
         #[serde(default, skip_serializing_if = "Option::is_none")]

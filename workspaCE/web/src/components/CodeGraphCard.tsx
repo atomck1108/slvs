@@ -3,6 +3,7 @@ import type { CodeGraphInfo, ProjectSettings, SettingsInfo } from '../../../shar
 import { api, errorText, useApi } from '../api.ts';
 import { useBothub } from '../desk.ts';
 import { relativeTime } from '../format.ts';
+import { t } from '../i18n/index.ts';
 import { Toggle } from './SettingsView.tsx';
 
 /**
@@ -12,7 +13,7 @@ import { Toggle } from './SettingsView.tsx';
  */
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
-const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
+const kb = (n: number) => (n >= 1024 * 1024 ? t('common.size.mb', { n: (n / 1024 / 1024).toFixed(1) }) : t('common.size.kb', { n: Math.max(1, Math.round(n / 1024)) }));
 const usd = (x: number) => `$${x < 0.0001 ? x.toFixed(6) : x.toFixed(4)}`;
 
 export function CodeGraphCard({ project, onSaved }: { project: ProjectSettings; onSaved: (i: SettingsInfo) => void }) {
@@ -40,7 +41,7 @@ export function CodeGraphCard({ project, onSaved }: { project: ProjectSettings; 
       const codeGraph = { enabled: d.enabled, models: d.nonClaude ? 'nonClaude' : 'all' };
       onSaved(await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'PUT', json: { codeGraph } }));
       setState({ saved: true });
-      setTick((t) => t + 1);
+      setTick((n) => n + 1);
     } catch (e) {
       setState({ error: errorText(e) });
     }
@@ -58,24 +59,23 @@ export function CodeGraphCard({ project, onSaved }: { project: ProjectSettings; 
   return (
     <section className="card">
       <div className="card-title">
-        Граф кода <span className={`chip tiny${on ? ' ok' : ''}`}>{on ? (info?.models === 'nonClaude' ? 'подключено · не Claude' : 'подключено') : 'не подключено'}</span>
+        {t('integrations.codeGraph.title')} <span className={`chip tiny${on ? ' ok' : ''}`}>{on ? (info?.models === 'nonClaude' ? t('integrations.codeGraph.connectedNonClaude') : t('integrations.codeGraph.connected')) : t('integrations.accounts.notConnected')}</span>
       </div>
       <p className="muted small">
-        Агенты ищут код по имени символа, а не grep и чтением файлов целиком: <code>find_symbol</code> — где определено, <code>symbol_context</code> — тело,
-        кто вызывает и что использует (в пределах бюджета токенов), <code>file_outline</code> — оглавление файла. Индекс строится локально, без LLM, код
-        никуда не уходит.
+        {t('integrations.codeGraph.intro1')} <code>find_symbol</code> {t('integrations.codeGraph.intro2')} <code>symbol_context</code> {t('integrations.codeGraph.intro3')}{' '}
+        <code>file_outline</code> {t('integrations.codeGraph.intro4')}
       </p>
       <Toggle
         checked={d.enabled}
         onChange={(v) => set('enabled', v)}
-        label="Граф кода агентам задач и куратору"
-        hint="инструменты в MCP доски slvs и строка-подсказка в промпте задачи"
+        label={t('integrations.codeGraph.enableLabel')}
+        hint={t('integrations.codeGraph.enableHint')}
       />
       <Toggle
         checked={d.nonClaude}
         onChange={(v) => set('nonClaude', v)}
-        label="Только моделям не Claude"
-        hint={`GPT, Gemini, Grok через CLIProxy, ${bothub ? 'BotHub, ' : ''}Cursor: они чаще ищут grep’ом, а описания инструментов без кэша дороже`}
+        label={t('integrations.codeGraph.nonClaudeLabel')}
+        hint={t('integrations.codeGraph.nonClaudeHint', { bothub: bothub ? 'BotHub, ' : '' })}
       />
       <div className="settings-inline">
         <button
@@ -84,7 +84,7 @@ export function CodeGraphCard({ project, onSaved }: { project: ProjectSettings; 
           disabled={!!state.busy || !dirty}
           onClick={() => void save()}
         >
-          {state.busy === 'save' ? 'Сохраняю…' : 'Сохранить'}
+          {state.busy === 'save' ? t('common.saving') : t('common.save')}
         </button>
         <button
           type="button"
@@ -92,15 +92,15 @@ export function CodeGraphCard({ project, onSaved }: { project: ProjectSettings; 
           disabled={!!state.busy || !on}
           onClick={() => void rebuild()}
         >
-          {state.busy === 'rebuild' ? 'Собираю…' : 'Пересобрать'}
+          {state.busy === 'rebuild' ? t('integrations.codeGraph.rebuilding') : t('integrations.codeGraph.rebuild')}
         </button>
-        {state.saved && !dirty && <span className="small muted">Сохранено · действует с новой сессии агента</span>}
+        {state.saved && !dirty && <span className="small muted">{t('integrations.codeGraph.saved')}</span>}
         {state.error && <span className="small error-text">{state.error}</span>}
       </div>
       {info && (
         <>
           <p className="small muted">
-            {info.engine}. Языки: {info.languages.join(', ')}. Описания инструментов — ≈{info.toolTokens} токенов в каждом запросе сессии.
+            {t('integrations.codeGraph.info', { engine: info.engine, languages: info.languages.join(', '), tokens: info.toolTokens })}
           </p>
           {info.repos.map((r) => (
             <div
@@ -109,19 +109,19 @@ export function CodeGraphCard({ project, onSaved }: { project: ProjectSettings; 
             >
               <b>{r.name}</b>{' '}
               {r.stats?.error ? (
-                <span className="muted">— не индексируется: {r.stats.error}</span>
+                <span className="muted">{t('integrations.codeGraph.notIndexed', { error: r.stats.error })}</span>
               ) : r.stats?.builtAt ? (
                 <span className="muted">
-                  — собран {relativeTime(r.stats.builtAt)}: {r.stats.files} файлов, {r.stats.symbols} символов, индекс ≈{kb(r.stats.indexBytes)}, {r.stats.ms} мс
+                  {t('integrations.codeGraph.built', { when: relativeTime(r.stats.builtAt), files: r.stats.files, symbols: r.stats.symbols, size: kb(r.stats.indexBytes), ms: r.stats.ms })}
                 </span>
               ) : (
-                <span className="muted">— ещё не собран{on ? ' (соберётся при первом запросе)' : ''}</span>
+                <span className="muted">{t('integrations.codeGraph.notBuilt')}{on ? t('integrations.codeGraph.builtOnDemand') : ''}</span>
               )}
             </div>
           ))}
           {info.overhead.length > 0 && (
             <details className="small">
-              <summary>Цена описаний инструментов за запрос (по таблице цен)</summary>
+              <summary>{t('integrations.codeGraph.overhead')}</summary>
               <dl className="kv small">
                 {info.overhead.map((o) => (
                   <div
@@ -130,7 +130,7 @@ export function CodeGraphCard({ project, onSaved }: { project: ProjectSettings; 
                   >
                     <dt>{o.model}</dt>
                     <dd>
-                      {usd(o.uncached)} без кэша · {usd(o.cached)} из кэша
+                      {t('integrations.codeGraph.price', { uncached: usd(o.uncached), cached: usd(o.cached) })}
                     </dd>
                   </div>
                 ))}

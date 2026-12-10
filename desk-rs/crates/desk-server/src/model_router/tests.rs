@@ -98,6 +98,7 @@ fn ctx(stopped: bool) -> RouterContext {
         bothub: Some((12, 0.5, 340.0)),
         allow_paid: false,
         preferred: vec![],
+        lang: crate::i18n::Lang::Ru,
     }
 }
 

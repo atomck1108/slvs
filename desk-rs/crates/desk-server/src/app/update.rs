@@ -21,7 +21,11 @@ async fn update_status_with_project(desk: &Desk) -> crate::update::UpdateStatus 
     // Идёт задача обновления — второе «Обновить» не нужно: слияние и гейты идут там.
     if let Some(t) = s.update_task.as_ref().filter(|t| matches!(t.state, "running" | "blocked")) {
         s.can_apply = false;
-        s.blocked.get_or_insert_with(|| format!("Идёт задача обновления #{} — дождитесь её слияния", t.number));
+        let n = t.number;
+        s.blocked.get_or_insert_with(|| match desk.config().lang {
+            crate::i18n::Lang::Ru => format!("Идёт задача обновления #{n} — дождитесь её слияния"),
+            crate::i18n::Lang::En => format!("Update task #{n} is running — wait for it to merge"),
+        });
     }
     s
 }

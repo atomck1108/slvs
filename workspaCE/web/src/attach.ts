@@ -1,6 +1,8 @@
 // Вложения без React: вставка из буфера (картинки, файлы из Dolphin/Nautilus, пути), уменьшение
 // больших скриншотов перед отправкой. Тесты — attach.test.ts (`yarn test`).
 
+import { fmtNumber, t } from './i18n/index.ts';
+
 /** Картинка больше — уменьшается перед отправкой (и длинная сторона больше MAX_SIDE). */
 export const SHRINK_OVER = 1.5 * 1024 * 1024;
 export const MAX_SIDE = 2560;
@@ -12,13 +14,13 @@ export const MAX_ATTACHMENT = MAX_ATTACHMENT_MB * 1024 * 1024;
 
 /** «Файл больше 50 МБ: имя» — тот же текст, что у сервера. */
 export function tooBig(name: string): string {
-  return `Файл больше ${MAX_ATTACHMENT_MB} МБ: ${name}`;
+  return t('chat.attach.tooBig', { mb: MAX_ATTACHMENT_MB, name });
 }
 
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} Б`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
-  return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} МБ`;
+  if (bytes < 1024) return t('common.size.b', { n: bytes });
+  if (bytes < 1024 * 1024) return t('common.size.kb', { n: Math.round(bytes / 1024) });
+  return t('common.size.mb', { n: fmtNumber(bytes / 1024 / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }
 
 /**
@@ -56,7 +58,7 @@ export function shrinkPlan(size: number, width: number, height: number, type: st
 
 /** Пометка у пузыря: «7,4 МБ → 1,2 МБ (2560×1440)». */
 export function shrinkNote(before: number, after: number, width: number, height: number, resized: boolean): string {
-  return `уменьшена: ${formatSize(before)} → ${formatSize(after)}${resized ? ` (${width}×${height})` : ''}`;
+  return t('chat.attach.shrunk', { before: formatSize(before), after: formatSize(after), size: resized ? ` (${width}×${height})` : '' });
 }
 
 /** Типы буфера, по которым понятно: там файлы, а не текст. */
@@ -182,8 +184,8 @@ export async function fetchSystemClipboard(invoke: Invoke | null, fetchFn: typeo
   const res = await fetchFn('/api/local-clipboard', { method: 'POST' });
   const data = (await res.json().catch(() => null)) as { error?: string } | null;
   if (!res.ok) {
-    const server = data?.error ?? `Буфер обмена недоступен: HTTP ${res.status}`;
-    throw new Error(windowError ? `${windowError}; сервер: ${server}` : server);
+    const server = data?.error ?? t('chat.attach.clipboardHttp', { status: res.status });
+    throw new Error(windowError ? t('chat.attach.windowServer', { window: windowError, server }) : server);
   }
   return normalizeReply(data);
 }

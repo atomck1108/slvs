@@ -48,8 +48,11 @@ pub fn parse_log(text: &str) -> LogProgress {
     p
 }
 
-pub(super) fn stage_label(key: &str) -> &'static str {
-    STAGES.iter().find(|s| s.0 == key).map(|s| s.1).unwrap_or("Сборка")
+pub(super) fn stage_label(key: &str, lang: Lang) -> &'static str {
+    match STAGES.iter().position(|s| s.0 == key) {
+        Some(i) => lang.tr(STAGES[i].1, STAGES_EN[i]),
+        None => lang.tr("Сборка", "Build"),
+    }
 }
 
 /// Доли этапов: по прошлой сборке, если она записана целиком, иначе по умолчанию.
@@ -75,6 +78,7 @@ pub fn estimate(
     now: i64,
     history: &History,
     crate_total: usize,
+    lang: Lang,
 ) -> (f64, StageInfo, Option<u64>) {
     let (weights, secs) = stage_weights(history);
     let (key, index, total, since) = match log.stages.last() {
@@ -85,10 +89,14 @@ pub fn estimate(
     let in_stage = (now - since).max(0) as f64;
     let expected = secs.as_ref().map(|s| s[si]).unwrap_or(STAGES[si].2 * DEFAULT_TOTAL_SECS).max(1.0);
     let time_frac = (in_stage / expected).min(0.9);
-    let mut label = stage_label(&key).to_string();
+    let mut label = stage_label(&key, lang).to_string();
     let frac = if key == "cargo" {
         let total_crates = crate_total.max(log.compiled).max(1);
-        label = format!("Сборка Rust: {}/{}", log.compiled.min(total_crates), total_crates);
+        let done = log.compiled.min(total_crates);
+        label = match lang {
+            Lang::Ru => format!("Сборка Rust: {done}/{total_crates}"),
+            Lang::En => format!("Building Rust: {done}/{total_crates}"),
+        };
         let count_frac = log.compiled as f64 / total_crates as f64 * 0.95;
         let mut f = count_frac.max(time_frac * 0.95).min(0.95);
         if log.finished {
@@ -96,7 +104,7 @@ pub fn estimate(
         }
         if log.bundling {
             f = f.max(0.97);
-            label = "Упаковка AppImage".into();
+            label = lang.tr("Упаковка AppImage", "Packaging the AppImage").into();
         }
         f
     } else {

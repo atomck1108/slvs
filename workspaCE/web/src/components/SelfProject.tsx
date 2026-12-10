@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ProjectSettings, SettingsInfo, UpdateStatus } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
 import { Toggle } from './SettingsView.tsx';
+import { t } from '../i18n/index.ts';
 
 /**
  * «Добавить S.L.V.S. как проект» (`board/selfproj.rs`): доска улучшает саму панель в клоне, из которого
@@ -27,16 +28,18 @@ export function SelfProjectCard({ info, onCreated }: { info: SettingsInfo; onCre
   };
   return (
     <section className="card">
-      <div className="card-title">S.L.V.S. как проект</div>
+      <div className="card-title">{t('setup.self.title')}</div>
       {self.installed ? (
         <p className="muted small">
-          Доска будет улучшать саму панель в клоне <code>{self.repo}</code> ({self.branch}): слияния — в эту ветку и в origin, проверки — clippy, тесты Rust и
-          веба. Правки общего харнеса (AGENTS.md, CLAUDE.md, .claude, memory, scripts) уходят вам на одобрение. Всё можно поменять в настройках проекта.
+          {t('setup.self.installedBefore')}
+          <code>{self.repo}</code>
+          {t('setup.self.installedAfter', { branch: self.branch ?? '' })}
         </p>
       ) : (
         <p className="muted small">
-          S.L.V.S. поставлен не из git-клона (нет install.json). Поставьте его скриптом <code>desk-rs/scripts/install-linux.sh</code> из клона — тогда его можно
-          добавить проектом.
+          {t('setup.self.notInstalledBefore')}
+          <code>desk-rs/scripts/install-linux.sh</code>
+          {t('setup.self.notInstalledAfter')}
         </p>
       )}
       {error && <div className="banner error">{error}</div>}
@@ -47,7 +50,7 @@ export function SelfProjectCard({ info, onCreated }: { info: SettingsInfo; onCre
           disabled={busy || !self.installed}
           onClick={() => void add()}
         >
-          Добавить S.L.V.S. как проект
+          {t('setup.self.add')}
         </button>
       </div>
     </section>
@@ -84,7 +87,7 @@ export function OwnRepositoryCard({ projectId }: { projectId: string }) {
       const next = await api<UpdateStatus>('/api/update/repository', { json: { url: url.trim() } });
       setStatus(next);
       if (next.originUrl) setUrl(next.originUrl);
-      setNote(next.originUrl ? 'Подключено: исходники отправлены, «Обновить» теперь берёт изменения отсюда' : 'Подключено');
+      setNote(next.originUrl ? t('setup.own.connectedNote') : t('setup.own.connected'));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -93,21 +96,22 @@ export function OwnRepositoryCard({ projectId }: { projectId: string }) {
   };
   return (
     <section className="card">
-      <div className="card-title">Свой репозиторий</div>
+      <div className="card-title">{t('setup.own.title')}</div>
       <p className="muted small">
-        S.L.V.S. работает в клоне <code>{status.repo}</code>. Подключите свой пустой репозиторий на GitHub или GitLab: исходники уйдут в него, слияния задач
-        будут отправляться туда, а кнопка «Обновить» — брать изменения оттуда. Адрес можно поменять повторным подключением.
+        {t('setup.own.leadBefore')}
+        <code>{status.repo}</code>
+        {t('setup.own.leadAfter')}
       </p>
       <p className="small muted">
-        Сейчас:{' '}
+        {t('setup.own.now')}{' '}
         {status.originUrl ? (
           <code>{status.originUrl}</code>
         ) : (
-          'origin не подключён — обновление ставит только локальные коммиты клона (например, слитые задачи доски).'
+          t('setup.own.noOrigin')
         )}
       </p>
       <label className="field">
-        <span>Адрес репозитория (https или ssh)</span>
+        <span>{t('setup.own.url')}</span>
         <input
           value={url}
           placeholder="https://github.com/you/slvs.git"
@@ -125,7 +129,7 @@ export function OwnRepositoryCard({ projectId }: { projectId: string }) {
           onClick={() => void connect()}
         >
           {busy ? <span className="spinner small" /> : null}
-          Подключить
+          {t('setup.own.connect')}
         </button>
         {note && <span className="small muted">{note}</span>}
       </div>
@@ -138,8 +142,11 @@ export function OwnRepositoryCard({ projectId }: { projectId: string }) {
         </div>
       )}
       <p className="muted small">
-        Нужна авторизация git на этой машине: <code>gh auth login</code> (GitHub) или <code>glab auth login</code> (GitLab), либо ssh-ключ. Репозиторий должен
-        быть пустым — без README и лицензии.
+        {t('setup.own.authBefore')}
+        <code>gh auth login</code>
+        {t('setup.own.authMid')}
+        <code>glab auth login</code>
+        {t('setup.own.authAfter')}
       </p>
     </section>
   );
@@ -160,7 +167,7 @@ export function ProtectedPathsCard({ project, onSaved }: { project: ProjectSetti
     setNote(null);
     try {
       onSaved(await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'PUT', json: { name: project.name, ...patch } }));
-      setNote('Сохранено · действует сразу');
+      setNote(t('setup.protected.saved'));
     } catch (e) {
       setNote(errorText(e));
     } finally {
@@ -173,13 +180,16 @@ export function ProtectedPathsCard({ project, onSaved }: { project: ProjectSetti
     .filter(Boolean);
   return (
     <section className="card">
-      <div className="card-title">Защищённые пути и origin</div>
+      <div className="card-title">{t('setup.protected.title')}</div>
       <p className="muted small">
-        Агенты правят эти файлы в своём worktree, но слить такую задачу панель сама не даст: она встанет, а вам придёт карточка со списком файлов — «Разрешить» или
-        «Отклонить». Шаблоны как у проверок (<code>*</code>, <code>**</code>); <code>/</code> в начале — только от корня репозитория. Пусто — ничего не защищено.
+        {t('setup.protected.leadBefore')}
+        <code>*</code>, <code>**</code>
+        {t('setup.protected.leadMid')}
+        <code>/</code>
+        {t('setup.protected.leadAfter')}
       </p>
       <label className="field">
-        <span>Защищённые пути (по одному в строке)</span>
+        <span>{t('setup.protected.paths')}</span>
         <textarea
           rows={6}
           value={text}
@@ -194,7 +204,7 @@ export function ProtectedPathsCard({ project, onSaved }: { project: ProjectSetti
           disabled={busy || text === init}
           onClick={() => void save({ protectedPaths: paths.length ? paths : null })}
         >
-          Сохранить пути
+          {t('setup.protected.save')}
         </button>
         {note && <span className="small muted">{note}</span>}
       </div>
@@ -204,11 +214,11 @@ export function ProtectedPathsCard({ project, onSaved }: { project: ProjectSetti
           setPush(v);
           void save({ pushMerges: v ? true : null });
         }}
-        label="Отправлять слияния в origin"
+        label={t('setup.protected.push')}
         hint={
           project.git === 'merge'
-            ? 'После слияния задачи рабочая ветка уходит в origin (git push, без force).'
-            : 'Работает при политике git «merge»: сейчас панель задачи не вливает.'
+            ? t('setup.protected.pushMerge')
+            : t('setup.protected.pushOther')
         }
       />
     </section>

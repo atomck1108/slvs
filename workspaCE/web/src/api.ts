@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeskEvent } from '../../shared/types.ts';
 import { refreshesProjects } from './projectsEvents.ts';
+import { t, useLang } from './i18n/index.ts';
 
 export async function api<T>(url: string, init: { method?: string; json?: unknown } = {}): Promise<T> {
   return (await request<T>(url, init)).data;
@@ -25,7 +26,7 @@ async function request<T>(url: string, init: { method?: string; json?: unknown }
     // WebKit пишет только «Load failed», Chromium — «Failed to fetch»: ответа не было совсем
     // (сервер оборвал соединение или недоступен). Говорим, какой запрос и что делать.
     const path = url.split('?')[0];
-    throw new Error(`Сервер не ответил на ${method} ${path} (${errorText(e)}): соединение оборвалось. Проверьте, запущен ли S.L.V.S.; подробности — в журнале desk-server.`);
+    throw new Error(t('setup.api.noReply', { method, path, error: errorText(e) }));
   }
   const raw = await res.text().catch(() => '');
   let data: (T & { error?: string }) | null = null;
@@ -95,6 +96,8 @@ function remember(url: string, data: unknown) {
 export function useApi<T>(url: string | null, tick = 0) {
   const [state, setState] = useState<ApiState<T>>({ url, data: url ? ((recent.get(url) as T | undefined) ?? null) : null, error: null, loading: Boolean(url) });
   const requestId = useRef(0);
+  // Сервер отдаёт часть текстов на языке панели: при смене языка — перечитать.
+  const lang = useLang();
   const lastRaw = useRef<{ url: string | null; raw: string }>({ url: null, raw: '' });
 
   const load = useCallback(
@@ -121,7 +124,7 @@ export function useApi<T>(url: string | null, tick = 0) {
   useEffect(() => {
     if (url) void load();
     else setState({ url: null, data: null, error: null, loading: false });
-  }, [load, url, tick]);
+  }, [load, url, tick, lang]);
 
   // Пока грузится новый url, не показываем данные от старого (а прошлый ответ этого url — да).
   const current = state.url === url ? state : { url, data: url ? ((recent.get(url) as T | undefined) ?? null) : null, error: null, loading: Boolean(url) };
@@ -169,7 +172,7 @@ function openDesk(lost: boolean) {
   };
 }
 
-function subscribeDesk(listener: (event: DeskEvent) => void): () => void {
+export function subscribeDesk(listener: (event: DeskEvent) => void): () => void {
   deskListeners.add(listener);
   if (!deskSource) openDesk(false);
   return () => {

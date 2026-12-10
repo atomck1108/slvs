@@ -3,6 +3,7 @@ import type { ClaudeStopAccount, ClaudeStopStatus, ModelEntry } from '../../../s
 import { api, errorText, useApi, useDeskEvents } from '../api.ts';
 import { useDesk } from '../desk.ts';
 import { dateTime } from '../format.ts';
+import { fmtDate, t, tMap, useLang } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 import { isClaudeSubscription } from '../agent.ts';
 import { useVisibleInterval } from '../useVisibleInterval.ts';
@@ -18,7 +19,7 @@ export function useClaudeStop() {
 }
 
 const hhmm = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : 'сброса';
+  iso ? fmtDate(iso, { hour: '2-digit', minute: '2-digit' }) : t('chat.stop.resetWord');
 
 /** Ход этой модели платится подпиской Claude (как `is_claude_subscription` на сервере). */
 export const isClaudeModel = isClaudeSubscription;
@@ -35,7 +36,7 @@ export async function sendClaudeMessage(id: string, json: unknown): Promise<{ qu
   if (res.status === 409 && data?.claudeStop) {
     window.dispatchEvent(new Event('desk:claude-stop'));
     if (data.queued) return { queued: true, text: data.error };
-    throw new Error(data.error ?? 'Claude остановлен');
+    throw new Error(data.error ?? t('chat.stop.stopped'));
   }
   if (res.status === 401) window.dispatchEvent(new Event('desk:unpaired'));
   if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
@@ -44,6 +45,7 @@ export async function sendClaudeMessage(id: string, json: unknown): Promise<{ qu
 
 /** Значок в шапке: «Claude остановлен (95 %)». */
 export function ClaudeStopBadge() {
+  useLang();
   const stop = useClaudeStop();
   const s = stop.data;
   if (!s?.stopped) return null;
@@ -51,10 +53,10 @@ export function ClaudeStopBadge() {
     <a
       className="limits-chip bad claude-stop-badge"
       href="#/limits"
-      title={`Все учётки Claude дошли до ${s.stopAt} %. Снова — в ${hhmm(s.until)}${s.queue.length ? `, продолжится чатов: ${s.queue.length}` : ''}`}
+      title={`${t('chat.stop.badgeTitle', { stopAt: s.stopAt, time: hhmm(s.until) })}${s.queue.length ? t('chat.stop.badgeQueue', { n: s.queue.length }) : ''}`}
     >
       <Icon name="stop" />
-      <span>Claude остановлен ({s.stopAt} %)</span>
+      <span>{t('chat.stop.badge', { stopAt: s.stopAt })}</span>
     </a>
   );
 }
@@ -73,6 +75,7 @@ export function ClaudeStopBanner({
   onChangeModel: (model: string) => void;
   onNotify: (text: string, tone?: 'info' | 'error') => void;
 }) {
+  useLang();
   const stop = useClaudeStop();
   const [confirm, setConfirm] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -89,7 +92,7 @@ export function ClaudeStopBanner({
       setBusy(true);
       try {
         await api(`/api/claude/stop/sessions/${sessionId}`, { json: { action } });
-        onNotify(action === 'cancel' ? 'Чат не продолжится сам' : 'Отправлено в обход остановки — один ход');
+        onNotify(action === 'cancel' ? t('chat.stop.wontResume') : t('chat.stop.bypassSent'));
         setConfirm(false);
         void reload();
       } catch (e) {
@@ -112,18 +115,18 @@ export function ClaudeStopBanner({
         <div>
           {s.stopped ? (
             <strong>
-              Лимит Claude {s.stopAt} % — остановлено до {hhmm(s.until)} (сброс окна)
+              {t('chat.stop.limit', { stopAt: s.stopAt, time: hhmm(s.until) })}
             </strong>
           ) : (
-            <strong>Лимит сброшен — чат продолжится по очереди</strong>
+            <strong>{t('chat.stop.limitReset')}</strong>
           )}
           {pending ? (
             <div className="small">
-              {pending.kind === 'interrupted' ? 'Ход прерван на границе инструмента. ' : `В очереди: «${pending.message?.displayText ?? ''}». `}
-              {s.autoResume ? `Продолжится автоматически после сброса в ${hhmm(s.until)}.` : ''}
+              {pending.kind === 'interrupted' ? `${t('chat.stop.interrupted')} ` : `${t('chat.stop.queued', { text: pending.message?.displayText ?? '' })} `}
+              {s.autoResume ? t('chat.stop.autoResume', { time: hhmm(s.until) }) : ''}
             </div>
           ) : (
-            <div className="small">Новые ходы с моделью Claude не начинаются. Сообщение встанет в очередь и уйдёт само после сброса.</div>
+            <div className="small">{t('chat.stop.noNewTurns')}</div>
           )}
         </div>
       </div>
@@ -138,7 +141,7 @@ export function ClaudeStopBanner({
               setPicking(false);
             }}
           >
-            <option value="">Модель не Claude…</option>
+            <option value="">{t('chat.stop.nonClaude')}</option>
             {others.map((m) => (
               <option
                 key={m.id}
@@ -153,9 +156,9 @@ export function ClaudeStopBanner({
             className="btn small"
             onClick={() => setPicking(true)}
             disabled={!others.length}
-            title={others.length ? 'Следующий ход пойдёт другой моделью' : 'В CLIProxy нет рабочих моделей не Claude'}
+            title={others.length ? t('chat.stop.switchTitle') : t('chat.stop.noOthers')}
           >
-            Сменить модель
+            {t('chat.stop.switch')}
           </button>
         )}
         {pending && (
@@ -164,25 +167,25 @@ export function ClaudeStopBanner({
             disabled={busy}
             onClick={() => void act('cancel')}
           >
-            Не продолжать
+            {t('chat.stop.dontResume')}
           </button>
         )}
         {pending &&
           (confirm ? (
             <span className="claude-stop-confirm">
-              <span className="small">Окно на {s.stopAt} %+, ход потратит остаток. Точно?</span>
+              <span className="small">{t('chat.stop.confirm', { stopAt: s.stopAt })}</span>
               <button
                 className="btn small primary"
                 disabled={busy}
                 onClick={() => void act('continue')}
               >
-                Да, отправить
+                {t('chat.stop.yesSend')}
               </button>
               <button
                 className="btn small"
                 onClick={() => setConfirm(false)}
               >
-                Нет
+                {t('common.no')}
               </button>
             </span>
           ) : (
@@ -190,9 +193,9 @@ export function ClaudeStopBanner({
               className="btn small"
               disabled={busy}
               onClick={() => setConfirm(true)}
-              title="Разовый обход: учётка включается на один ход и выключается после него"
+              title={t('chat.stop.bypassTitle')}
             >
-              {s.stopped ? 'Всё равно отправить' : 'Продолжить сейчас'}
+              {s.stopped ? t('chat.composer.sendAnyway') : t('chat.stop.continueNow')}
             </button>
           ))}
       </div>
@@ -200,16 +203,17 @@ export function ClaudeStopBanner({
   );
 }
 
-const STATE_TEXT: Record<ClaudeStopAccount['state'], string> = {
-  ok: 'работает',
-  stopped: 'остановлена (выключена в CLIProxy)',
-  gate: 'остановлены только чаты S.L.V.S.',
-  owner_disabled: 'выключена вручную',
-  snoozed: 'не останавливается до сброса',
-};
+const STATE_TEXT: Record<ClaudeStopAccount['state'], string> = tMap({
+  ok: 'chat.stop.state.ok',
+  stopped: 'chat.stop.state.stopped',
+  gate: 'chat.stop.state.gate',
+  owner_disabled: 'chat.stop.state.ownerDisabled',
+  snoozed: 'chat.stop.state.snoozed',
+});
 
 /** Строки «Лимиты»: по учётке Claude — состояние, порог, когда продолжится, кнопки. */
 export function ClaudeStopLines() {
+  useLang();
   const { notify: onNotify } = useDesk();
   const stop = useClaudeStop();
   const s = stop.data;
@@ -226,8 +230,8 @@ export function ClaudeStopLines() {
     <section className="card claude-stop-card">
       <h2 className="card-title">
         <Icon name="stop" />
-        Остановка Claude на {s.stopAt} %{!s.enabled && <span className="chip tiny muted">выключена</span>}
-        {s.stopped && <span className="chip tiny bad">Claude остановлен до {hhmm(s.until)}</span>}
+        {t('chat.stop.title', { stopAt: s.stopAt })}{!s.enabled && <span className="chip tiny muted">{t('chat.stop.disabled')}</span>}
+        {s.stopped && <span className="chip tiny bad">{t('chat.stop.stoppedUntil', { time: hhmm(s.until) })}</span>}
       </h2>
       <div className="claude-stop-lines">
         {s.accounts.map((a) => (
@@ -239,9 +243,9 @@ export function ClaudeStopLines() {
               <strong>{a.label}</strong>
               <span className="muted small"> · {STATE_TEXT[a.state]}</span>
               <div className="small muted">
-                {a.top ? `${a.top.label}: ${Math.round(a.top.percent)} % из порога ${s.stopAt} %` : `порог ${s.stopAt} %`}
-                {a.resumeAt ? ` · продолжится ${dateTime(a.resumeAt)}` : ''}
-                {a.snoozeUntil && !a.resumeAt ? ` · без остановки до ${dateTime(a.snoozeUntil)}` : ''}
+                {a.top ? t('chat.stop.ofThreshold', { label: a.top.label, percent: Math.round(a.top.percent), stopAt: s.stopAt }) : t('chat.stop.threshold', { stopAt: s.stopAt })}
+                {a.resumeAt ? ` · ${t('chat.stop.resumesAt', { time: dateTime(a.resumeAt) })}` : ''}
+                {a.snoozeUntil && !a.resumeAt ? ` · ${t('chat.stop.noStopUntil', { time: dateTime(a.snoozeUntil) })}` : ''}
                 {a.proxyError ? ` · CLIProxy: ${a.proxyError}` : ''}
               </div>
             </div>
@@ -250,15 +254,15 @@ export function ClaudeStopLines() {
                 <button
                   className="btn small"
                   onClick={() => void action(a.id, 'resume')}
-                  title="Включить сейчас; остановится снова, если свежие цифры будут на пороге"
+                  title={t('chat.stop.resumeTitle')}
                 >
-                  Возобновить сейчас
+                  {t('chat.stop.resumeNow')}
                 </button>
                 <button
                   className="btn small"
                   onClick={() => void action(a.id, 'snooze')}
                 >
-                  Не останавливать до сброса
+                  {t('chat.stop.snooze')}
                 </button>
               </div>
             )}
@@ -267,8 +271,8 @@ export function ClaudeStopLines() {
       </div>
       {s.queue.length > 0 && (
         <div className="small muted">
-          После сброса продолжатся: {s.queue.map((p) => `«${p.title}»`).join(', ')}
-          {s.resuming ? ' (продолжаю…)' : ''}
+          {t('chat.stop.afterReset', { list: s.queue.map((p) => `«${p.title}»`).join(', ') })}
+          {s.resuming ? ` ${t('chat.stop.resuming')}` : ''}
         </div>
       )}
     </section>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ProjectSettings, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
+import { fmtNumber, t, tMap } from '../i18n/index.ts';
 
 /**
  * «MCP задачам»: сколько токенов описаний инструментов каждый MCP-сервер добавляет в каждый запрос,
@@ -27,11 +28,11 @@ interface McpTasksView {
   total: number;
 }
 
-const GROUP: Record<McpServerCost['group'], string> = { prod: 'прод', project: 'проект', web: 'интернет' };
+const GROUP: Record<McpServerCost['group'], string> = tMap({ prod: 'integrations.mcpTasks.groupProd', project: 'integrations.mcpTasks.groupProject', web: 'integrations.mcpTasks.groupWeb' });
 
 export function tokensLabel(s: Pick<McpServerCost, 'tokens' | 'measured'>): string {
-  if (s.tokens == null) return 'не измерено';
-  return `${s.measured ? '~' : '≈'}${s.tokens.toLocaleString('ru-RU')} токенов на запрос`;
+  if (s.tokens == null) return t('integrations.mcpTasks.notMeasured');
+  return t('integrations.mcpTasks.tokensPerRequest', { n: `${s.measured ? '~' : '≈'}${fmtNumber(s.tokens)}` });
 }
 
 export function McpTasksCard({ project, onSaved }: { project: ProjectSettings; onSaved: (i: SettingsInfo) => void }) {
@@ -47,7 +48,7 @@ export function McpTasksCard({ project, onSaved }: { project: ProjectSettings; o
     try {
       onSaved(await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'PUT', json: { name: project.name, ...patch } }));
       await view.reload();
-      setNote('Сохранено · с запуска следующей задачи');
+      setNote(t('integrations.mcpTasks.saved'));
     } catch (e) {
       setNote(errorText(e));
     } finally {
@@ -73,28 +74,27 @@ export function McpTasksCard({ project, onSaved }: { project: ProjectSettings; o
 
   return (
     <section className="card mcp-tasks">
-      <div className="card-title">MCP задачам</div>
+      <div className="card-title">{t('integrations.mcpTasks.title')}</div>
       <p className="muted small">
-        Каждый MCP-сервер кладёт описания своих инструментов в каждый запрос агента. «Авто» подключает задаче только нужные: по заголовку, описанию и задаче Redmine (БД и SQL — базы, Grafana и метрики —
-        Grafana, интернет и документация — web), плюс что попросил куратор. Агент может попросить сервер по ходу работы — куратор решает, сессия перезапускается с тем же разговором.
+        {t('integrations.mcpTasks.intro')}
       </p>
       <label className="field">
-        <span>Серверы агентам задач</span>
+        <span>{t('integrations.mcpTasks.serversLabel')}</span>
         <select
           value={v?.mode ?? 'all'}
           disabled={busy || !v}
           onChange={(e) => void save({ mcpPerTask: e.target.value })}
         >
-          <option value="auto">авто — только нужные задаче</option>
-          <option value="all">все — как раньше</option>
+          <option value="auto">{t('integrations.mcpTasks.optAuto')}</option>
+          <option value="all">{t('integrations.mcpTasks.optAll')}</option>
         </select>
       </label>
-      {view.error && !v && <p className="muted small">не подключено</p>}
+      {view.error && !v && <p className="muted small">{t('integrations.accounts.notConnected')}</p>}
       {v && (
         <ul className="mcp-cost-list">
           <li>
             <span className="mcp-cost-name">
-              {v.board.name} <small className="muted">доска · всегда</small>
+              {v.board.name} <small className="muted">{t('integrations.mcpTasks.boardAlways')}</small>
             </span>
             <span className="mcp-cost-tokens">{tokensLabel({ tokens: v.board.tokens, measured: true })}</span>
           </li>
@@ -111,17 +111,17 @@ export function McpTasksCard({ project, onSaved }: { project: ProjectSettings; o
                   disabled={busy || s.redmine}
                   onChange={(e) => toggleAlways(s.name, e.target.checked)}
                 />
-                всегда
+                {t('integrations.mcpTasks.always')}
               </label>
             </li>
           ))}
-          {v.servers.length === 0 && <li className="muted small">Своих серверов, MCP прода и поиска в интернете у проекта нет — только доска.</li>}
+          {v.servers.length === 0 && <li className="muted small">{t('integrations.mcpTasks.onlyBoard')}</li>}
         </ul>
       )}
       {v && (
         <div className="settings-inline">
           <span className="small">
-            Все вместе: ~{(v.total + v.board.tokens).toLocaleString('ru-RU')} токенов на запрос · минимум (только доска): ~{v.board.tokens.toLocaleString('ru-RU')}
+            {t('integrations.mcpTasks.totals', { all: fmtNumber(v.total + v.board.tokens), min: fmtNumber(v.board.tokens) })}
           </span>
         </div>
       )}
@@ -132,9 +132,9 @@ export function McpTasksCard({ project, onSaved }: { project: ProjectSettings; o
           disabled={busy || !v || v.servers.every((s) => s.group === 'web')}
           onClick={() => void measure()}
         >
-          {busy ? 'Измеряю…' : 'Измерить'}
+          {busy ? t('integrations.mcpTasks.measuring') : t('integrations.mcpTasks.measure')}
         </button>
-        <span className="small muted">{note ?? '≈ — оценка по числу инструментов, ~ — по их описаниям (tools/list)'}</span>
+        <span className="small muted">{note ?? t('integrations.mcpTasks.legend')}</span>
       </div>
     </section>
   );
@@ -150,7 +150,7 @@ interface WarmStatus {
 export function WarmStatusLine({ projectId }: { projectId: string }) {
   const s = useApi<WarmStatus>(`/api/p/${projectId}/warm-status`).data;
   if (!s) return null;
-  const reflink = s.reflink == null ? 'не проверено' : s.reflink ? 'reflink есть — копирование почти мгновенное' : 'reflink нет — обычное копирование';
+  const reflink = s.reflink == null ? t('integrations.warm.unchecked') : s.reflink ? t('integrations.warm.reflinkYes') : t('integrations.warm.reflinkNo');
   return (
     <div className="warm-status small">
       <div>
@@ -158,8 +158,8 @@ export function WarmStatusLine({ projectId }: { projectId: string }) {
       </div>
       {s.packageCaches.length > 0 && (
         <div className="muted">
-          Общие кэши пакетов:{' '}
-          {s.packageCaches.map((c) => `${c.var}${c.owner ? ' (задан владельцем)' : ''} → ${c.path ?? 'менеджер не найден'}`).join(' · ')}
+          {t('integrations.warm.caches')}{' '}
+          {s.packageCaches.map((c) => `${c.var}${c.owner ? t('integrations.warm.ownerSet') : ''} → ${c.path ?? t('integrations.warm.managerNotFound')}`).join(' · ')}
         </div>
       )}
     </div>

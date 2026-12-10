@@ -9,17 +9,18 @@ import type {
   TokenTotals,
 } from '../../../shared/types.ts';
 import { useApi } from '../api.ts';
-import { dateTime, formatAmount, formatBothubSpend, formatTokens, plural, relativeTime } from '../format.ts';
+import { dateTime, formatAmount, formatBothubSpend, formatTokens, relativeTime } from '../format.ts';
+import { t, tMap } from '../i18n/index.ts';
 
-const ATTRIBUTION: Record<BothubUsageRecord['attribution'], string> = {
-  header: 'по id сессии Claude Code',
-  single: 'единственная сессия BotHub в работе',
-  project: 'только проект: работало несколько сессий',
-  none: 'не определено',
-};
+const ATTRIBUTION: Record<BothubUsageRecord['attribution'], string> = tMap({
+  header: 'stats.usage.attr.header',
+  single: 'stats.usage.attr.single',
+  project: 'stats.usage.attr.project',
+  none: 'stats.usage.attr.none',
+});
 
-function tokensTitle(t: { promptTokens?: number; completionTokens?: number }): string {
-  return `вход ${formatTokens(t.promptTokens ?? 0)}, выход ${formatTokens(t.completionTokens ?? 0)} токенов`;
+function tokensTitle(tot: { promptTokens?: number; completionTokens?: number }): string {
+  return t('stats.usage.tokensIO', { input: formatTokens(tot.promptTokens ?? 0), output: formatTokens(tot.completionTokens ?? 0) });
 }
 
 function BothubGroups({ title, groups, s }: { title: string; groups: BothubGroup[]; s: BothubUsageSummary }) {
@@ -58,12 +59,12 @@ export function BothubCard({ tick, projects }: { tick: number; projects: Project
   const { data: s, error } = useApi<BothubUsageSummary>('/api/bothub/usage', tick);
   if (error) return null; // TS-сервер этого маршрута не знает
   if (!s) return null;
-  const name = (id?: string) => (id ? (projects.find((p) => p.id === id)?.name ?? id) : 'не определено');
-  const period = (label: string, t: BothubTotals) => (
+  const name = (id?: string) => (id ? (projects.find((p) => p.id === id)?.name ?? id) : t('stats.usage.undetermined'));
+  const period = (label: string, tot: BothubTotals) => (
     <div className="usage-period">
       <span className="muted small">{label}</span>
-      <strong title={tokensTitle(t)}>{formatBothubSpend(t, s)}</strong>
-      <span className="muted small">{plural(t.requests, 'запрос', 'запроса', 'запросов')}</span>
+      <strong title={tokensTitle(tot)}>{formatBothubSpend(tot, s)}</strong>
+      <span className="muted small">{t('stats.usage.requests', { n: tot.requests })}</span>
     </div>
   );
   return (
@@ -72,62 +73,60 @@ export function BothubCard({ tick, projects }: { tick: number; projects: Project
         <span className="source-dot ok" />
         BotHub
         <span className="chip tiny muted">{s.modelPrefix}*</span>
-        <span className="chip tiny">по факту</span>
+        <span className="chip tiny">{t('stats.usage.payg')}</span>
       </h2>
       {s.exhausted && (
         <div
           className="banner error"
           title={s.exhausted.detail}
         >
-          BotHub: {s.exhausted.reason}. Модели BotHub недоступны: маршрутизатор и запасные модели их не берут, пока
-          удачный запрос или баланс выше порога не снимут отметку.
+          {t('stats.usage.exhausted', { reason: s.exhausted.reason })}
         </div>
       )}
       {!s.exhausted && s.balanceLevel === 'warn' && (
         <div className="banner warn">
-          Баланс BotHub ниже двойного порога ({formatAmount((s.minBalance ?? 0) * 2)} {s.capsLabel}): скоро модели BotHub
-          будут отключены.
+          {t('stats.usage.lowBalance', { sum: formatAmount((s.minBalance ?? 0) * 2), caps: s.capsLabel })}
         </div>
       )}
       {s.balance && (
         <div className="limit-status">
           {s.balance.caps !== null ? (
             <span>
-              Баланс: <strong>{formatAmount(s.balance.caps)}</strong> {s.capsLabel}
-              {s.minBalance ? <span className="muted small"> · порог {formatAmount(s.minBalance)}</span> : null}
+              {t('stats.usage.balance')}: <strong>{formatAmount(s.balance.caps)}</strong> {s.capsLabel}
+              {s.minBalance ? <span className="muted small"> · {t('stats.usage.threshold', { sum: formatAmount(s.minBalance) })}</span> : null}
             </span>
           ) : (
             <span
               className="muted small"
               title={s.balance.error ?? ''}
             >
-              Баланс не получен: {s.balance.error}
+              {t('stats.usage.balanceFailed', { error: s.balance.error ?? '' })}
             </span>
           )}
         </div>
       )}
       <div className="usage-periods">
-        {period('Сегодня', s.today)}
-        {period('7 дней', s.week)}
-        {period('30 дней', s.month)}
+        {period(t('stats.usage.today'), s.today)}
+        {period(t('stats.usage.week'), s.week)}
+        {period(t('stats.usage.month30'), s.month)}
       </div>
       {s.month.requests === 0 ? (
         <p className="muted small">
-          Запросов через прослойку ещё не было. CLIProxy должен ходить в BotHub через <code>http://127.0.0.1:4317{s.relayPath}</code> (см. README, «Расход BotHub и Cursor»).
+          {t('stats.usage.noRelay')} <code>http://127.0.0.1:4317{s.relayPath}</code> {t('stats.usage.noRelayReadme')}
         </p>
       ) : (
         <>
           <BothubGroups
-            title="Проекты, 30 дней"
+            title={t('stats.usage.projects30')}
             groups={s.byProject}
             s={s}
           />
           <BothubGroups
-            title="Модели, 30 дней"
+            title={t('stats.usage.models30')}
             groups={s.byModel}
             s={s}
           />
-          <h3 className="usage-sub">Последние запросы</h3>
+          <h3 className="usage-sub">{t('stats.usage.recent')}</h3>
           <table className="usage-table small">
             <tbody>
               {s.recent.slice(0, 8).map((r, i) => (
@@ -138,7 +137,7 @@ export function BothubCard({ tick, projects }: { tick: number; projects: Project
                   >
                     {relativeTime(r.ts)}
                   </td>
-                  <td title={`${r.upstreamModel ?? ''}${r.stream ? ' · поток' : ''}`}>{r.model ?? r.upstreamModel ?? '—'}</td>
+                  <td title={`${r.upstreamModel ?? ''}${r.stream ? t('stats.usage.stream') : ''}`}>{r.model ?? r.upstreamModel ?? '—'}</td>
                   <td
                     className={r.project ? '' : 'muted'}
                     title={ATTRIBUTION[r.attribution]}
@@ -158,14 +157,14 @@ export function BothubCard({ tick, projects }: { tick: number; projects: Project
         </>
       )}
       <p className="muted small">
-        Капсы — внутренняя валюта BotHub (usage.bothub.caps). «{s.costLabel}» — поле usage.cost: в документации BotHub единица не указана.
+        {t('stats.usage.capsNote', { label: s.costLabel })}
       </p>
     </section>
   );
 }
 
-function tokenTitle(t: TokenTotals): string {
-  return `вход ${formatTokens(t.inputTokens)}, кэш: чтение ${formatTokens(t.cacheReadTokens)}, запись ${formatTokens(t.cacheCreationTokens)}, выход ${formatTokens(t.outputTokens)}`;
+function tokenTitle(tot: TokenTotals): string {
+  return t('stats.usage.tokenTitle', { input: formatTokens(tot.inputTokens), read: formatTokens(tot.cacheReadTokens), write: formatTokens(tot.cacheCreationTokens), output: formatTokens(tot.outputTokens) });
 }
 
 function TokenGroups({ title, groups }: { title: string; groups: TokenGroup[] }) {
@@ -178,7 +177,7 @@ function TokenGroups({ title, groups }: { title: string; groups: TokenGroup[] })
           {groups.slice(0, 8).map((g) => (
             <tr key={g.key || '—'}>
               <td>{g.label}</td>
-              <td className="num muted">{plural(g.turns, 'ход', 'хода', 'ходов')}</td>
+              <td className="num muted">{t('stats.usage.turns', { n: g.turns })}</td>
               <td
                 className="num"
                 title={tokenTitle(g)}
@@ -200,11 +199,11 @@ export function CursorCard({ tick }: { tick: number }) {
   const quota = s.monthlyTokens;
   const p = quota ? Math.round((s.month.totalTokens / quota) * 100) : null;
   const level = p === null ? '' : p >= 90 ? 'bad' : p >= 70 ? 'warn' : 'ok';
-  const period = (label: string, t: TokenTotals) => (
+  const period = (label: string, tot: TokenTotals) => (
     <div className="usage-period">
       <span className="muted small">{label}</span>
-      <strong title={tokenTitle(t)}>{formatTokens(t.totalTokens)}</strong>
-      <span className="muted small">{plural(t.turns, 'ход', 'хода', 'ходов')}</span>
+      <strong title={tokenTitle(tot)}>{formatTokens(tot.totalTokens)}</strong>
+      <span className="muted small">{t('stats.usage.turns', { n: tot.turns })}</span>
     </div>
   );
   return (
@@ -213,12 +212,12 @@ export function CursorCard({ tick }: { tick: number }) {
         <span className={`source-dot ${level || 'ok'}`} />
         Cursor
         <span className="chip tiny muted">{s.modelPrefix}*</span>
-        <span className="chip tiny">токены</span>
+        <span className="chip tiny">{t('stats.usage.tokens')}</span>
       </h2>
       {quota ? (
         <div className="limit-window">
           <div className="limit-row">
-            <span>Месяц: {formatTokens(s.month.totalTokens)} из {formatTokens(quota)}</span>
+            <span>{t('stats.usage.monthOf', { used: formatTokens(s.month.totalTokens), quota: formatTokens(quota) })}</span>
             <strong>{p}%</strong>
           </div>
           <div className="limit-bar">
@@ -227,30 +226,30 @@ export function CursorCard({ tick }: { tick: number }) {
               style={{ width: `${Math.min(100, p ?? 0)}%` }}
             />
           </div>
-          <div className="muted small">сброс {dateTime(s.monthEnd)}</div>
+          <div className="muted small">{t('stats.usage.resets', { date: dateTime(s.monthEnd) })}</div>
         </div>
       ) : null}
       <div className="usage-periods">
-        {period('Сегодня', s.today)}
-        {period('7 дней', s.week)}
-        {period('Этот месяц', s.month)}
+        {period(t('stats.usage.today'), s.today)}
+        {period(t('stats.usage.week'), s.week)}
+        {period(t('stats.usage.thisMonth'), s.month)}
       </div>
       {s.month.turns === 0 ? (
-        <p className="muted small">В этом месяце ходов моделей {s.modelPrefix}* ещё не было.</p>
+        <p className="muted small">{t('stats.usage.noTurns', { prefix: s.modelPrefix })}</p>
       ) : (
         <>
           <TokenGroups
-            title="Проекты, месяц"
+            title={t('stats.usage.projectsMonth')}
             groups={s.byProject}
           />
           <TokenGroups
-            title="Модели, месяц"
+            title={t('stats.usage.modelsMonth')}
             groups={s.byModel}
           />
         </>
       )}
       <p className="muted small">
-        Токены, которые сообщил Claude Code за каждый ход: вход, кэш и выход. Цен Cursor не отдаёт{quota ? '' : '; квоту можно задать в cursor.monthlyTokens'}.
+        {t('stats.usage.cursorNote')}{quota ? '' : t('stats.usage.cursorQuota')}.
       </p>
     </section>
   );

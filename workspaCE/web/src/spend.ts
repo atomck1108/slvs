@@ -1,4 +1,5 @@
 // Траты всего приложения (`GET /api/spend`, `board/spend.rs`): типы ответа и расчёты для графиков.
+import { fmtNumber, t } from './i18n/index.ts';
 
 /** Деньги и токены части трат. */
 export interface Money {
@@ -60,10 +61,10 @@ export interface Spend {
 }
 
 export const PERIODS: { days: number; label: string }[] = [
-  { days: 1, label: '24 ч' },
-  { days: 7, label: '7 дней' },
-  { days: 30, label: '30 дней' },
-  { days: 0, label: 'Всё время' },
+  { days: 1, get label() { return t('stats.spend.period.day'); } },
+  { days: 7, get label() { return t('stats.spend.period.week'); } },
+  { days: 30, get label() { return t('stats.spend.period.month'); } },
+  { days: 0, get label() { return t('stats.spend.period.all'); } },
 ];
 
 /** «$12.20», «<$0.01», «−$0.50», «$0». */
@@ -85,14 +86,14 @@ export function usdTick(n: number): string {
 /** «≈ 1 234 ₽» по курсу; без курса — `null`. */
 export function rub(n: number, rate: number | null | undefined): string | null {
   if (!rate || !Number.isFinite(n)) return null;
-  return `≈ ${Math.round(n * rate).toLocaleString('ru')} ₽`;
+  return `≈ ${fmtNumber(Math.round(n * rate))} ₽`;
 }
 
 /** Доля в процентах: «47 %», меньше процента — с десятой; нет — «—». */
 export function percent(share: number | null | undefined): string {
   if (share === null || share === undefined || !Number.isFinite(share)) return '—';
   const p = share * 100;
-  return `${Math.abs(p) < 1 && p !== 0 ? p.toFixed(1).replace('.', ',') : Math.round(p)} %`;
+  return t('stats.percent', { n: Math.abs(p) < 1 && p !== 0 ? fmtNumber(p, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : Math.round(p) });
 }
 
 /** Ряд графика: ключ (проект или модель), подпись. */
@@ -110,7 +111,7 @@ export function stackSeries(items: { key: string; label: string; cost: number }[
   const paid = items.filter((i) => i.cost > 0).sort((a, b) => b.cost - a.cost);
   if (paid.length <= MAX_SERIES) return paid.map(({ key, label }) => ({ key, label }));
   const top = paid.slice(0, MAX_SERIES - 1).map(({ key, label }) => ({ key, label }));
-  return [...top, { key: OTHER, label: 'Прочее' }];
+  return [...top, { key: OTHER, label: t('stats.spend.other') }];
 }
 
 /** Части стопки отрезка по рядам (что не в рядах — в «Прочее»), снизу вверх. */

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, errorText, useApi } from '../../api.ts';
 import { useBothub, useDesk } from '../../desk.ts';
+import { t } from '../../i18n/index.ts';
 import { type ConnectResult, connectError, connectSummary } from '../../bothubConnect.ts';
 import type { Provider, Quiet } from './types.ts';
 import { Chip, useAction, Msg } from './ui.tsx';
@@ -21,8 +22,8 @@ interface ProvDraft {
 const IMAGE_MARK = '[image]';
 const modelsText = (p: Provider) =>
   p.models.map((m) => (m.alias ? `${m.name} = ${m.alias}` : m.name) + (m.image ? ` ${IMAGE_MARK}` : '')).join('\n');
-const parseModels = (t: string) =>
-  t
+const parseModels = (text: string) =>
+  text
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean)
@@ -62,7 +63,7 @@ export function BothubConnectCard({ tick, onChanged }: { tick: number; onChanged
       desk.reloadStatus();
       onChanged();
     } catch (e) {
-      setMsg({ text: connectError(`Сервер панели не ответил: ${errorText(e)}`, 'panel-unreachable'), error: true });
+      setMsg({ text: connectError(t('integrations.bothubCard.panelNoReply', { error: errorText(e) }), 'panel-unreachable'), error: true });
     } finally {
       setBusy(false);
     }
@@ -73,11 +74,11 @@ export function BothubConnectCard({ tick, onChanged }: { tick: number; onChanged
       id="bothub-connect"
     >
       <div className="card-title">
-        BotHub {connected ? <Chip tone="ok">подключён</Chip> : <Chip tone="off">не подключён</Chip>}
+        BotHub {connected ? <Chip tone="ok">{t('integrations.bothubCard.connected')}</Chip> : <Chip tone="off">{t('integrations.bothubCard.notConnected')}</Chip>}
       </div>
       <p className="muted small">
-        Модели BotHub (Claude, GPT, Gemini и другие) через CLIProxy. Вставьте ключ API из личного кабинета BotHub: панель проверит его, сохранит и сама подтянет список моделей.
-        {connected && models > 0 ? ` Сейчас моделей: ${models}.` : ''}
+        {t('integrations.bothubCard.intro')}
+        {connected && models > 0 ? ` ${t('integrations.bothubCard.modelsNow', { n: models })}` : ''}
       </p>
       <div className="cpx-actions">
         <input
@@ -85,7 +86,7 @@ export function BothubConnectCard({ tick, onChanged }: { tick: number; onChanged
           type="password"
           autoComplete="new-password"
           value={key}
-          placeholder={connected ? 'Новый ключ API (чтобы заменить)' : 'Ключ API BotHub'}
+          placeholder={connected ? t('integrations.bothubCard.newKey') : t('integrations.bothubCard.key')}
           onChange={(e) => setKey(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && key.trim() && !busy) void connect();
@@ -97,7 +98,7 @@ export function BothubConnectCard({ tick, onChanged }: { tick: number; onChanged
           disabled={busy || !key.trim()}
           onClick={() => void connect()}
         >
-          {busy ? <span className="spinner small" /> : null} {connected ? 'Обновить ключ' : 'Подключить'}
+          {busy ? <span className="spinner small" /> : null} {connected ? t('integrations.bothubCard.updateKey') : t('integrations.bothubCard.connect')}
         </button>
       </div>
       <Msg msg={msg} />
@@ -107,8 +108,8 @@ export function BothubConnectCard({ tick, onChanged }: { tick: number; onChanged
 
 export function ProvidersCard({ tick }: { tick: number }) {
   const bothub = useBothub();
-  const [t, setT] = useState(0);
-  const data = useApi<Quiet & { providers?: Provider[] }>('/api/cliproxy/providers', tick + t);
+  const [ver, setT] = useState(0);
+  const data = useApi<Quiet & { providers?: Provider[] }>('/api/cliproxy/providers', tick + ver);
   const [edit, setEdit] = useState<ProvDraft | null>(null);
   const { busy, msg, run } = useAction(() => setT((x) => x + 1));
   const d = data.data;
@@ -119,34 +120,34 @@ export function ProvidersCard({ tick }: { tick: number }) {
         json: { name: edit.name, baseUrl: edit.baseUrl, prefix: edit.prefix || null, apiKey: edit.apiKey || null, models: parseModels(edit.models) },
       });
       setEdit(null);
-      return 'Сохранено';
+      return t('common.saved');
     });
   return (
     <section className="card">
-      <div className="card-title">Провайдеры с API-ключом</div>
-      <p className="muted small">OpenAI-совместимые ({bothub ? 'BotHub, ' : ''}OpenRouter …): раздел openai-compatibility конфига, правится через управляющий API.</p>
+      <div className="card-title">{t('integrations.providers.title')}</div>
+      <p className="muted small">{t('integrations.providers.intro', { names: bothub ? 'BotHub, ' : '' })}</p>
       {!d ? null : !d.connected ? (
-        <p className="muted small">{d.reason ?? 'не подключено'}</p>
+        <p className="muted small">{d.reason ?? t('integrations.accounts.notConnected')}</p>
       ) : d.error ? (
         <div className="cpx-err">{d.error}</div>
       ) : (
         <div className="cpx-list">
-          {(d.providers ?? []).length === 0 && <p className="muted small">Нет.</p>}
+          {(d.providers ?? []).length === 0 && <p className="muted small">{t('common.none')}.</p>}
           {(d.providers ?? []).map((p) => (
             <div
               key={p.name}
               className="cpx-item"
             >
               <div className="cpx-item-main">
-                <b>{p.name}</b> {p.disabled ? <Chip tone="off">выключен</Chip> : p.keys > 0 ? <Chip tone="ok">ключ задан</Chip> : <Chip tone="off">ключ не задан</Chip>}
+                <b>{p.name}</b> {p.disabled ? <Chip tone="off">{t('integrations.providers.disabled')}</Chip> : p.keys > 0 ? <Chip tone="ok">{t('integrations.providers.keySet')}</Chip> : <Chip tone="off">{t('integrations.providers.keyNotSet')}</Chip>}
                 <div className="muted small cpx-mono">{p.baseUrl}</div>
                 <div className="muted small">
-                  {p.prefix ? `префикс ${p.prefix} · ` : ''}моделей {p.models.length}
-                  {p.models.some((m) => m.image) ? ` · изображений ${p.models.filter((m) => m.image).length}` : ''}
+                  {p.prefix ? t('integrations.providers.prefix', { prefix: p.prefix }) : ''}{t('integrations.providers.models', { n: p.models.length })}
+                  {p.models.some((m) => m.image) ? t('integrations.providers.imageModels', { n: p.models.filter((m) => m.image).length }) : ''}
                 </div>
                 {p.name === 'bothub' && (
                   <BothubSync
-                    tick={tick + t}
+                    tick={tick + ver}
                     onSynced={() => setT((x) => x + 1)}
                   />
                 )}
@@ -157,18 +158,18 @@ export function ProvidersCard({ tick }: { tick: number }) {
                   className="btn small"
                   onClick={() => setEdit({ name: p.name, baseUrl: p.baseUrl, prefix: p.prefix ?? '', apiKey: '', models: modelsText(p), isNew: false })}
                 >
-                  Изменить
+                  {t('common.edit')}
                 </button>
                 <button
                   type="button"
                   className="btn small danger"
                   disabled={busy !== null}
                   onClick={() => {
-                    if (confirm(`Убрать провайдера ${p.name} из конфига CLIProxy?`))
+                    if (confirm(t('integrations.providers.confirmRemove', { name: p.name })))
                       void run(p.name, async () => void (await api(`/api/cliproxy/admin/providers/${encodeURIComponent(p.name)}`, { method: 'DELETE' })));
                   }}
                 >
-                  Удалить
+                  {t('common.delete')}
                 </button>
               </div>
             </div>
@@ -180,7 +181,7 @@ export function ProvidersCard({ tick }: { tick: number }) {
                 className="btn"
                 onClick={() => setEdit({ name: '', baseUrl: 'https://', prefix: '', apiKey: '', models: '', isNew: true })}
               >
-                + Провайдер
+                {t('integrations.providers.add')}
               </button>
             </div>
           )}
@@ -190,7 +191,7 @@ export function ProvidersCard({ tick }: { tick: number }) {
         <div className="cpx-edit">
           <div className="settings-grid">
             <label className="field">
-              <span>Имя</span>
+              <span>{t('integrations.providers.name')}</span>
               <input
                 value={edit.name}
                 disabled={!edit.isNew}
@@ -198,32 +199,32 @@ export function ProvidersCard({ tick }: { tick: number }) {
               />
             </label>
             <label className="field">
-              <span>Адрес API</span>
+              <span>{t('integrations.providers.baseUrl')}</span>
               <input
                 value={edit.baseUrl}
                 onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })}
               />
             </label>
             <label className="field">
-              <span>Префикс моделей</span>
+              <span>{t('integrations.providers.modelPrefix')}</span>
               <input
                 value={edit.prefix}
-                placeholder="необязательно"
+                placeholder={t('integrations.providers.optional')}
                 onChange={(e) => setEdit({ ...edit, prefix: e.target.value })}
               />
             </label>
             <label className="field">
-              <span>Ключ API</span>
+              <span>{t('integrations.providers.apiKey')}</span>
               <input
                 type="password"
                 autoComplete="new-password"
                 value={edit.apiKey}
-                placeholder={edit.isNew ? 'обязательно' : 'пусто — оставить прежний'}
+                placeholder={edit.isNew ? t('integrations.providers.required') : t('integrations.providers.keepOld')}
                 onChange={(e) => setEdit({ ...edit, apiKey: e.target.value })}
               />
             </label>
             <label className="field wide">
-              <span>Модели (строка — модель или «модель = псевдоним»; «{IMAGE_MARK}» в конце — модель изображений)</span>
+              <span>{t('integrations.providers.modelsLabel', { mark: IMAGE_MARK })}</span>
               <textarea
                 className="mono"
                 rows={4}
@@ -239,14 +240,14 @@ export function ProvidersCard({ tick }: { tick: number }) {
               disabled={busy !== null}
               onClick={() => void save()}
             >
-              Сохранить
+              {t('common.save')}
             </button>
             <button
               type="button"
               className="btn"
               onClick={() => setEdit(null)}
             >
-              Отмена
+              {t('common.cancel')}
             </button>
           </div>
         </div>

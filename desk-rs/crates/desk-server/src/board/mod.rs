@@ -730,6 +730,11 @@ pub fn no_board_reason(config: &DeskConfig, pid: &str) -> String {
 }
 
 /// У проекта есть своя доска (хотя бы один git-репозиторий).
+/// Ответ маршрутов доски для проекта без своей доски — на языке панели.
+pub fn no_board(config: &DeskConfig) -> crate::app::ApiError {
+    crate::app::ApiError::new(404, config.lang.tr("У проекта нет своей доски", "The project has no board of its own"))
+}
+
 pub fn native(config: &DeskConfig, pid: &str) -> bool {
     project_ctx(config, pid).is_some()
 }

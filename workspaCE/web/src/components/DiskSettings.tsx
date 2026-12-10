@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText, useApi } from '../api.ts';
 import { cleanSummary, diskSize, lowBannerText, settingsPatch, type DiskCleanReport, type DiskSettingsData, type DiskStatus, type DiskUsage } from '../diskText.ts';
 import { dateTime } from '../format.ts';
+import { fmtNumber, t, useLang, type Key } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 import './DiskSettings.css';
 
@@ -20,14 +21,15 @@ const toDraft = (s: DiskSettingsData): Draft => ({
   minFreeGb: String(s.minFreeGb),
 });
 
-const FIELDS: { key: keyof DiskSettingsData; label: string; unit: string; hint: string }[] = [
-  { key: 'buildCacheMaxGb', label: 'Потолок кэша сборок', unit: 'ГБ', hint: 'копии target для worktree задач; сверх него уходят копии завершённых и старых задач' },
-  { key: 'logKeepDays', label: 'Журналы: хранить', unit: 'дней', hint: 'desk-*.log, журналы сессий, update-*.log, cliproxy.log' },
-  { key: 'logMaxMb', label: 'Журналы: всего не больше', unit: 'МБ', hint: 'сверх — удаляются самые старые' },
-  { key: 'minFreeGb', label: 'Порог свободного места', unit: 'ГБ', hint: 'ниже — предупреждение и авточистка' },
+const FIELDS: { key: keyof DiskSettingsData; label: Key; unit: Key; hint: Key }[] = [
+  { key: 'buildCacheMaxGb', label: 'settings.disk.f.cache', unit: 'settings.disk.gb', hint: 'settings.disk.f.cacheHint' },
+  { key: 'logKeepDays', label: 'settings.disk.f.keep', unit: 'settings.disk.days', hint: 'settings.disk.f.keepHint' },
+  { key: 'logMaxMb', label: 'settings.disk.f.max', unit: 'settings.disk.mb', hint: 'settings.disk.f.maxHint' },
+  { key: 'minFreeGb', label: 'settings.disk.f.free', unit: 'settings.disk.gb', hint: 'settings.disk.f.freeHint' },
 ];
 
 export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
+  useLang();
   const [refresh, setRefresh] = useState(0);
   const { data, error } = useApi<DiskUsage>(`/api/disk${refresh ? '?refresh=1' : ''}`, refresh + eventTick);
   const [usage, setUsage] = useState<DiskUsage | null>(null);
@@ -47,8 +49,8 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
   if (!u || !draft) {
     return (
       <section className="card">
-        <div className="card-title">Место на диске</div>
-        <p className="muted small">{error ? `Недоступно: ${error} (нужен Rust-сервер S.L.V.S.)` : 'Считаю место…'}</p>
+        <div className="card-title">{t('settings.disk.title')}</div>
+        <p className="muted small">{error ? t('settings.disk.unavailable', { error }) : t('settings.disk.counting')}</p>
       </section>
     );
   }
@@ -61,7 +63,7 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
       const next = await api<DiskUsage>('/api/disk/settings', { method: 'POST', json: settingsPatch(draft) });
       setUsage(next);
       setDraft(toDraft(next.settings));
-      setNote('Сохранено, чистка по новым потолкам выполнена');
+      setNote(t('settings.disk.savedCleaned'));
     } catch (e) {
       setNote(errorText(e));
     } finally {
@@ -91,44 +93,43 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
     <>
       <section className="card disk-card">
         <div className="card-title">
-          Место на диске
-          <span className={`chip tiny ${u.low ? 'bad' : 'ok'}`}>свободно {diskSize(u.free)}</span>
+          {t('settings.disk.title')}
+          <span className={`chip tiny ${u.low ? 'bad' : 'ok'}`}>{t('settings.disk.free', { size: diskSize(u.free) })}</span>
         </div>
         {u.low && (
           <div className="banner disk-low">
-            Свободного места меньше порога ({diskSize(u.settings.minFreeGb * 1024 ** 3)}): панель сама чистит кэш сборок и журналы. Если этого мало —
-            посмотрите кэши вне панели ниже.
+            {t('settings.disk.low', { size: diskSize(u.settings.minFreeGb * 1024 ** 3) })}
           </div>
         )}
         <p className="muted small">
-          Хранилище панели: <code>{u.dataDir}</code>. Копии задач в работе и на проверке и базы репозиториев не удаляются никогда.
+          {t('settings.disk.storage')} <code>{u.dataDir}</code>. {t('settings.disk.neverDeleted')}
         </p>
         <table className="disk-table">
           <tbody>
             <tr>
-              <th>Кэш сборок панели</th>
+              <th>{t('settings.disk.buildCache')}</th>
               <td>
                 <b>{diskSize(c.total)}</b>
-                <span className="muted"> из {capGb > 0 ? `${String(capGb).replace('.', ',')} ГБ` : '— (потолок 0)'}</span>
+                <span className="muted"> {capGb > 0 ? t('settings.disk.ofCap', { cap: `${fmtNumber(capGb)} ${t('settings.disk.gb')}` }) : t('settings.disk.noCap')}</span>
               </td>
             </tr>
             <tr className="sub">
-              <th>базы репозиториев</th>
+              <th>{t('settings.disk.bases')}</th>
               <td>{diskSize(c.base)}</td>
             </tr>
             <tr className="sub">
-              <th>копии задач в работе / на проверке</th>
+              <th>{t('settings.disk.active')}</th>
               <td>{diskSize(c.active)}</td>
             </tr>
             <tr className="sub">
-              <th>остальные копии (уйдут при очистке)</th>
+              <th>{t('settings.disk.other')}</th>
               <td>{diskSize(c.other)}</td>
             </tr>
             <tr>
-              <th>Журналы</th>
+              <th>{t('settings.disk.logs')}</th>
               <td>
                 <b>{diskSize(u.logs)}</b>
-                <span className="muted"> · файлов: {u.logFiles}</span>
+                <span className="muted"> · {t('settings.disk.files', { n: u.logFiles })}</span>
               </td>
             </tr>
           </tbody>
@@ -140,7 +141,7 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
             disabled={busy}
             onClick={() => void clean()}
           >
-            <Icon name="trash" /> Очистить сейчас
+            <Icon name="trash" /> {t('settings.disk.cleanNow')}
           </button>
           <button
             type="button"
@@ -148,27 +149,27 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
             disabled={busy}
             onClick={() => setRefresh((x) => x + 1)}
           >
-            <Icon name="refresh" /> Пересчитать
+            <Icon name="refresh" /> {t('settings.disk.recount')}
           </button>
           {note && <span className="small">{note}</span>}
         </div>
         {u.lastClean && (
           <p className="muted small">
-            Последняя чистка {dateTime(u.lastClean.at)} — {cleanSummary(u.lastClean)}
-            {u.lastClean.cache.over ? '. Потолок кэша недостижим: остались только задачи в работе и базы' : ''}.
+            {t('settings.disk.lastClean', { at: dateTime(u.lastClean.at), summary: cleanSummary(u.lastClean) })}
+            {u.lastClean.cache.over ? `. ${t('settings.disk.capUnreachable')}` : ''}.
           </p>
         )}
 
-        <h3 className="small">Потолки</h3>
+        <h3 className="small">{t('settings.disk.ceilings')}</h3>
         <div className="disk-fields">
           {FIELDS.map((f) => (
             <label
               key={f.key}
               className="field"
-              title={f.hint}
+              title={t(f.hint)}
             >
               <span>
-                {f.label}, {f.unit} <span className="muted">(по умолчанию {u.defaults[f.key]})</span>
+                {t(f.label)}, {t(f.unit)} <span className="muted">({t('settings.disk.byDefault', { value: u.defaults[f.key] })})</span>
               </span>
               <input
                 inputMode="decimal"
@@ -185,7 +186,7 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
             disabled={busy || !dirty}
             onClick={() => void save()}
           >
-            Сохранить
+            {t('common.save')}
           </button>
           {dirty && (
             <button
@@ -194,17 +195,17 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
               disabled={busy}
               onClick={() => setDraft(toDraft(u.settings))}
             >
-              Отменить
+              {t('common.cancel')}
             </button>
           )}
         </div>
       </section>
 
       <section className="card disk-card">
-        <div className="card-title">Кэши вне панели</div>
-        <p className="muted small">Панель их только меряет и не удаляет. Чтобы освободить место — выполните команду в терминале.</p>
+        <div className="card-title">{t('settings.disk.external')}</div>
+        <p className="muted small">{t('settings.disk.externalHint')}</p>
         {u.external.length === 0 ? (
-          <p className="muted small">Не найдено.</p>
+          <p className="muted small">{t('settings.disk.notFound')}</p>
         ) : (
           <table className="disk-table">
             <tbody>
@@ -219,7 +220,7 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
                     <button
                       type="button"
                       className="icon-btn"
-                      title="Скопировать команду"
+                      title={t('settings.disk.copyCmd')}
                       onClick={() => copy(e.command)}
                     >
                       <Icon name={copied === e.command ? 'check' : 'copy'} />
@@ -237,6 +238,7 @@ export function DiskSettings({ eventTick = 0 }: { eventTick?: number }) {
 
 /** Плашка «мало места» под верхней панелью; ведёт в «Настройки» → «Место на диске». */
 export function DiskBanner({ eventTick }: { eventTick: number }) {
+  useLang();
   const { data } = useApi<DiskStatus>('/api/disk/status', eventTick);
   const [hidden, setHidden] = useState<number | null>(null);
   const text = lowBannerText(data ?? null);
@@ -253,14 +255,14 @@ export function DiskBanner({ eventTick }: { eventTick: number }) {
           className="btn small"
           href="#/p/_disk/settings"
         >
-          Место на диске
+          {t('settings.disk.title')}
         </a>
         <button
           type="button"
           className="btn small ghost"
           onClick={() => setHidden(eventTick)}
         >
-          Скрыть
+          {t('settings.disk.hide')}
         </button>
       </div>
     </div>

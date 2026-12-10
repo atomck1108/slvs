@@ -46,7 +46,7 @@ pub fn view(desk: &Desk, pid: &str, rescan: bool) -> Value {
 
 async fn route_get(State(desk): State<AppState>, AxPath(pid): AxPath<String>, Query(q): Query<RescanQuery>) -> Result<HttpResponse, ApiError> {
     if !super::super::native(&desk.config(), &pid) {
-        return Err(ApiError::new(404, "У проекта нет своей доски"));
+        return Err(super::super::no_board(&desk.config()));
     }
     let rescan = q.rescan.is_some_and(|v| v != "0");
     Ok(Json(view(&desk, &pid, rescan)).into_response())
@@ -55,7 +55,7 @@ async fn route_get(State(desk): State<AppState>, AxPath(pid): AxPath<String>, Qu
 /// `POST …/conventions/review/:repo` — «Проверить заново»: куратор перечитает правила репозитория.
 async fn route_review(State(desk): State<AppState>, AxPath((pid, repo)): AxPath<(String, String)>) -> Result<HttpResponse, ApiError> {
     if !super::super::native(&desk.config(), &pid) {
-        return Err(ApiError::new(404, "У проекта нет своей доски"));
+        return Err(super::super::no_board(&desk.config()));
     }
     super::super::rules_review::request_again(&desk, &pid, &repo).map_err(|e| ApiError::new(400, e))?;
     let (d, p) = (desk.clone(), pid.clone());

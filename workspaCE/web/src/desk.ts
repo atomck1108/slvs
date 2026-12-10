@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { AppStatus, RepoInfo } from '../../shared/types.ts';
+import { t } from './i18n/index.ts';
 
 export type ToastTone = 'info' | 'ok' | 'error';
 
@@ -74,7 +75,7 @@ export function shortPath(value: string, status: AppStatus | null): string {
   const root = norm(status.git.root);
   const vault = norm(status.obsidian.path);
   const harness = status.harness.path ? norm(status.harness.path) : null;
-  if (harness && norm(v).startsWith(`${harness}/`)) return `Харнес: ${v.slice(harness.length + 1)}`;
+  if (harness && norm(v).startsWith(`${harness}/`)) return t('setup.desk.harness', { path: v.slice(harness.length + 1) });
   if (norm(v).startsWith(`${root}/`)) return v.slice(root.length + 1);
   if (norm(v).startsWith(`${vault}/`)) return `Obsidian: ${v.slice(vault.length + 1)}`;
   return v;
@@ -83,8 +84,8 @@ export function shortPath(value: string, status: AppStatus | null): string {
 export async function copyText(text: string, notify: DeskContextValue['notify']) {
   try {
     await navigator.clipboard.writeText(text);
-    notify(`Скопировано: ${text}`, 'ok');
+    notify(t('setup.desk.copied', { text }), 'ok');
   } catch {
-    notify('Не удалось скопировать', 'error');
+    notify(t('setup.desk.copyFailed'), 'error');
   }
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, errorText } from '../api.ts';
 import { useDesk } from '../desk.ts';
+import { t } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 
 /** «git fetch --prune» во всех репозиториях проекта — в шапке страницы репозиториев. */
@@ -14,8 +15,8 @@ export function GitFetchButton({ url, onDone }: { url: string; onDone?: () => vo
       const failed = results.filter((r) => !r.ok);
       notify(
         failed.length
-          ? `git fetch: ${results.length - failed.length} ок, ошибки — ${failed.map((f) => `${f.repo}: ${f.error}`).join('; ')}`
-          : `git fetch: обновлено ${results.length} репозиториев`,
+          ? t('integrations.gitFetch.failed', { ok: results.length - failed.length, errors: failed.map((f) => `${f.repo}: ${f.error}`).join('; ') })
+          : t('integrations.gitFetch.done', { n: results.length }),
         failed.length ? 'error' : 'ok',
       );
       onDone?.();
@@ -30,7 +31,7 @@ export function GitFetchButton({ url, onDone }: { url: string; onDone?: () => vo
       className="btn ghost small"
       onClick={() => void run()}
       disabled={fetching}
-      title="git fetch --prune во всех репозиториях"
+      title={t('integrations.gitFetch.title')}
     >
       {fetching ? <span className="spinner small" /> : <Icon name="download" />}
       git fetch

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { OwnerQuestion, ProjectSettings, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText } from '../api.ts';
+import { t } from '../i18n/index.ts';
 
 /** Разрешение и слияние защищённых путей — кнопками «Разрешить»/«Отклонить». */
 const buttons = (q: OwnerQuestion) => q.target.kind === 'permit' || q.target.kind === 'protected';
@@ -41,7 +42,7 @@ export function DigestQuestions({ digest }: { digest: string }) {
     }
   };
 
-  if (list === null) return <span className="muted small">{error ?? 'Загрузка…'}</span>;
+  if (list === null) return <span className="muted small">{error ?? t('common.loading')}</span>;
   return (
     <div className="digest">
       {list.map((q) => (
@@ -52,12 +53,12 @@ export function DigestQuestions({ digest }: { digest: string }) {
           <div className="digest-title small">{q.title}</div>
           <div className="digest-text">{q.text}</div>
           {q.answered !== null ? (
-            <div className="muted small">Ответ: {q.answered}</div>
+            <div className="muted small">{t('stats.decisions.answer')}: {q.answered}</div>
           ) : (
             <div className="digest-answer">
               <input
                 type="text"
-                placeholder={buttons(q) ? 'Причина отказа (необязательно)' : 'Ответ'}
+                placeholder={buttons(q) ? t('stats.decisions.denyReason') : t('stats.decisions.answer')}
                 value={drafts[q.id] ?? ''}
                 disabled={busy === q.id}
                 onChange={(e) => setDrafts({ ...drafts, [q.id]: e.target.value })}
@@ -72,14 +73,14 @@ export function DigestQuestions({ digest }: { digest: string }) {
                     disabled={busy === q.id}
                     onClick={() => void answer(q, 'allow')}
                   >
-                    Разрешить
+                    {t('stats.decisions.allow')}
                   </button>
                   <button
                     className="btn ghost small"
                     disabled={busy === q.id}
                     onClick={() => void answer(q, 'deny')}
                   >
-                    Отклонить
+                    {t('stats.decisions.deny')}
                   </button>
                 </>
               ) : (
@@ -88,7 +89,7 @@ export function DigestQuestions({ digest }: { digest: string }) {
                   disabled={busy === q.id || !(drafts[q.id] ?? '').trim()}
                   onClick={() => void answer(q)}
                 >
-                  Ответить
+                  {t('stats.decisions.reply')}
                 </button>
               )}
             </div>
@@ -117,7 +118,7 @@ export function DecisionsCard({ project, onSaved }: { project: ProjectSettings; 
         json: { name: project.name, decisions: Number.isFinite(n) && n >= 0 ? { batchSeconds: Math.min(n, 3600) } : null },
       });
       onSaved(next);
-      setNote('Сохранено · действует сразу');
+      setNote(t('stats.visual.savedNow'));
     } catch (e) {
       setNote(errorText(e));
     } finally {
@@ -126,14 +127,13 @@ export function DecisionsCard({ project, onSaved }: { project: ProjectSettings; 
   };
   return (
     <section className="card">
-      <div className="card-title">Вопросы владельцу</div>
+      <div className="card-title">{t('stats.decisions.title')}</div>
       <p className="muted small">
-        Вопросы куратора по плану, задачи, отданные владельцу, и не срочные разрешения собираются за это окно в одну карточку «Нужны решения (N)» и один push на телефон. Опасные
-        разрешения и публикация в git приходят сразу.
+        {t('stats.decisions.intro')}
       </p>
       <div className="settings-inline">
         <label className="field">
-          <span>Окно, с</span>
+          <span>{t('stats.decisions.window')}</span>
           <input
             type="number"
             min={0}
@@ -142,7 +142,7 @@ export function DecisionsCard({ project, onSaved }: { project: ProjectSettings; 
             value={secs}
             onChange={(e) => setSecs(e.target.value)}
           />
-          <small className="muted">0 — каждый вопрос сразу.</small>
+          <small className="muted">{t('stats.decisions.zero')}</small>
         </label>
         <button
           type="button"
@@ -150,7 +150,7 @@ export function DecisionsCard({ project, onSaved }: { project: ProjectSettings; 
           disabled={busy || secs === init}
           onClick={() => void save()}
         >
-          Сохранить
+          {t('common.save')}
         </button>
         {note && <span className="small muted">{note}</span>}
       </div>

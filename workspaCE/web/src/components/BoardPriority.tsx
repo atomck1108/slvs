@@ -4,6 +4,7 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import type { AgtxTask, BoardColumnSettings, TaskPriority } from '../../../shared/types.ts';
 import { MERGED_COLUMNS, PHASE_COLUMNS, PRIORITIES, type ColumnLayout } from '../boardColumns.ts';
+import { t as tr } from '../i18n/index.ts';
 import { Icon } from './Icon.tsx';
 
 export { DEFAULT_COLUMN_SETTINGS, PRIORITIES, columnDropAction, effectiveFrozen, layoutColumns, columnNeighbours, reconcileFrozen, type NeighbourMove } from '../boardColumns.ts';
@@ -13,12 +14,12 @@ export function HiddenColumnsBar({ hidden, onShow }: { hidden: ColumnLayout['hid
   if (hidden.length === 0) return null;
   return (
     <div className="board-hidden-bar small muted">
-      скрытые:
+      {tr('board.columns.hiddenLabel')}
       {hidden.map((h) => (
         <button
           key={h.col.key}
           className="link-btn"
-          title={h.manual ? 'Скрыта вручную — показать снова' : 'Пустая — показать'}
+          title={h.manual ? tr('board.columns.hiddenManual') : tr('board.columns.hiddenEmpty')}
           onClick={() => onShow(h.col.key, h.manual)}
         >
           {h.col.label} ({h.count})
@@ -36,7 +37,7 @@ export function ColumnSettingsMenu({ settings, onChange }: { settings: BoardColu
   return (
     <details className="board-columns-menu">
       <summary className="btn ghost">
-        <Icon name="panel" /> Колонки
+        <Icon name="panel" /> {tr('board.columns.title')}
       </summary>
       <div className="board-columns-pop">
         <label className="check">
@@ -45,7 +46,7 @@ export function ColumnSettingsMenu({ settings, onChange }: { settings: BoardColu
             checked={settings.autoHideEmpty}
             onChange={(e) => onChange({ autoHideEmpty: e.target.checked })}
           />
-          Прятать пустые Planning и Review
+          {tr('board.columns.autoHide')}
         </label>
         <label className="check">
           <input
@@ -53,9 +54,9 @@ export function ColumnSettingsMenu({ settings, onChange }: { settings: BoardColu
             checked={settings.mergePhases}
             onChange={(e) => onChange({ mergePhases: e.target.checked })}
           />
-          Этапы как отметки, а не колонки
+          {tr('board.columns.merge')}
         </label>
-        <div className="small muted">Показывать:</div>
+        <div className="small muted">{tr('board.columns.show')}</div>
         {cols.map((c) => (
           <label
             key={c.key}
@@ -69,7 +70,7 @@ export function ColumnSettingsMenu({ settings, onChange }: { settings: BoardColu
             {c.label}
           </label>
         ))}
-        <div className="small muted">Одни на ПК и телефоне.</div>
+        <div className="small muted">{tr('board.columns.shared')}</div>
       </div>
     </details>
   );
@@ -83,7 +84,7 @@ export function PriorityChip({ task, disabled, onSet }: { task: AgtxTask; disabl
       className={`chip tiny prio prio-${p}`}
       value={p}
       disabled={disabled}
-      title="Важность: очередь запускает сначала срочные"
+      title={tr('board.columns.priorityTitle')}
       onChange={(e) => onSet(e.target.value as TaskPriority)}
     >
       {PRIORITIES.map((x) => (

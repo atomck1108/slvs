@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ProjectSettings, ScheduleInfo, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
+import { t } from '../i18n/index.ts';
 import { Field, Toggle } from './SettingsView.tsx';
 
 /**
@@ -47,7 +48,7 @@ export function ScheduleSettingsCard({ project, onSaved }: { project: ProjectSet
       if (d.maxParallel.trim() && mp >= 1) scheduling.maxParallel = Math.min(32, mp);
       onSaved(await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'PUT', json: { scheduling } }));
       setState({ saved: true });
-      setTick((t) => t + 1);
+      setTick((n) => n + 1);
     } catch (e) {
       setState({ error: errorText(e) });
     }
@@ -57,21 +58,20 @@ export function ScheduleSettingsCard({ project, onSaved }: { project: ProjectSet
   const toggleSkip = (size: string, on: boolean) => set('skip', on ? [...new Set([...skipList, size])] : skipList.filter((x) => x !== size));
   return (
     <section className="card">
-      <div className="card-title">Очередь задач</div>
+      <div className="card-title">{t('settings.sch.title')}</div>
       <p className="muted small">
-        Задачи с общими файлами не идут параллельно: ждущая показывает «ждёт #N: пересекаются файлы …» и стартует, когда та вольётся. Маленькие задачи могут
-        идти без Planning, а ждущие — планировать заранее, пока места заняты.
+        {t('settings.sch.hint')}
       </p>
       <Toggle
         checked={d.avoidOverlap}
         onChange={(v) => set('avoidOverlap', v)}
-        label="Не запускать параллельно задачи с общими файлами"
-        hint="только меняет порядок очереди"
+        label={t('settings.sch.avoid')}
+        hint={t('settings.sch.avoidHint')}
       />
       <div className="settings-grid">
         <Field
-          label="Агентов одновременно"
-          hint={`Потолок работающих агентов этого проекта; пусто — общий (${i?.maxParallelDefault ?? 3}). Каждая задача копирует кэш сборки — на тесном диске ставьте 1`}
+          label={t('settings.sch.parallel')}
+          hint={t('settings.sch.parallelHint', { n: i?.maxParallelDefault ?? 3 })}
         >
           <input
             type="number"
@@ -83,20 +83,20 @@ export function ScheduleSettingsCard({ project, onSaved }: { project: ProjectSet
           />
         </Field>
         <Field
-          label="Пересечение"
-          hint="file — общий файл; dir — файлы одной папки"
+          label={t('settings.sch.overlap')}
+          hint={t('settings.sch.overlapHint')}
         >
           <select
             value={d.strictness}
             onChange={(e) => set('strictness', e.target.value)}
           >
-            <option value="file">файл (file)</option>
-            <option value="dir">папка (dir)</option>
+            <option value="file">{t('settings.sch.file')}</option>
+            <option value="dir">{t('settings.sch.dir')}</option>
           </select>
         </Field>
         <Field
-          label="Ждать не дольше, мин"
-          hint="дальше — запуск с предупреждением; конфликты разрешит синхронизация с базой"
+          label={t('settings.sch.maxWait')}
+          hint={t('settings.sch.maxWaitHint')}
         >
           <input
             type="number"
@@ -106,8 +106,8 @@ export function ScheduleSettingsCard({ project, onSaved }: { project: ProjectSet
           />
         </Field>
         <Field
-          label="Слотов предпланирования"
-          hint="Planning ждущих задач сверх maxParallel (0 — нет)"
+          label={t('settings.sch.prePlan')}
+          hint={t('settings.sch.prePlanHint')}
         >
           <input
             type="number"
@@ -119,7 +119,7 @@ export function ScheduleSettingsCard({ project, onSaved }: { project: ProjectSet
         </Field>
       </div>
       <div className="settings-inline">
-        <span className="small">Без Planning:</span>
+        <span className="small">{t('settings.sch.skipPlanning')}</span>
         {['S', 'M'].map((size) => (
           <label
             key={size}
@@ -133,10 +133,10 @@ export function ScheduleSettingsCard({ project, onSaved }: { project: ProjectSet
             {size}
           </label>
         ))}
-        {!d.skip && <span className="small muted">по умолчанию</span>}
+        {!d.skip && <span className="small muted">{t('settings.sch.byDefault')}</span>}
       </div>
       {i && !d.skip && !i.gateHasChecks && (
-        <p className="small muted">У ворот качества нет проверок — по умолчанию план остаётся и у S. Отметьте явно, чтобы пропускать.</p>
+        <p className="small muted">{t('settings.sch.noChecks')}</p>
       )}
       <div className="settings-inline">
         <button
@@ -145,20 +145,20 @@ export function ScheduleSettingsCard({ project, onSaved }: { project: ProjectSet
           disabled={state.busy || !dirty}
           onClick={() => void save()}
         >
-          {state.busy ? 'Сохраняю…' : 'Сохранить'}
+          {state.busy ? t('common.saving') : t('common.save')}
         </button>
-        {state.saved && !dirty && <span className="small muted">Сохранено · действует сразу</span>}
+        {state.saved && !dirty && <span className="small muted">{t('settings.app.saved')}</span>}
         {state.error && <span className="small error-text">{state.error}</span>}
       </div>
       {i && i.sizes.length > 0 && (
         <table className="sched-sizes small">
           <thead>
             <tr>
-              <th>Размер</th>
-              <th>Задач</th>
+              <th>{t('settings.sch.size')}</th>
+              <th>{t('settings.sch.tasks')}</th>
               <th>Done</th>
-              <th>Возвратов</th>
-              <th>Мин</th>
+              <th>{t('settings.sch.returns')}</th>
+              <th>{t('settings.sch.min')}</th>
             </tr>
           </thead>
           <tbody>
@@ -166,7 +166,7 @@ export function ScheduleSettingsCard({ project, onSaved }: { project: ProjectSet
               <tr key={`${r.size}-${r.skippedPlanning}`}>
                 <td>
                   {r.size}
-                  {r.skippedPlanning ? ' без Planning' : ''}
+                  {r.skippedPlanning ? ` ${t('settings.sch.noPlanning')}` : ''}
                 </td>
                 <td>{r.tasks}</td>
                 <td>{pct(r.successRate)}</td>

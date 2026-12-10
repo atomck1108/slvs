@@ -2,7 +2,8 @@
 // доли проектов и моделей, таблицы (`GET /api/spend`, `board/spend.rs`).
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useApi } from '../api.ts';
-import { formatTokens, plural } from '../format.ts';
+import { formatTokens } from '../format.ts';
+import { fmtDate, t } from '../i18n/index.ts';
 import {
   labelStep,
   niceMax,
@@ -96,22 +97,22 @@ function BarChart({ columns, series, stacked, aria }: { columns: Column[]; serie
           role="img"
           aria-label={aria}
         >
-          {ticks.map((t) => (
-            <g key={t}>
+          {ticks.map((tk) => (
+            <g key={tk}>
               <line
                 x1={PAD.l}
                 x2={width - PAD.r}
-                y1={y(t)}
-                y2={y(t)}
-                className={t === 0 ? 'sp-axis' : 'sp-grid'}
+                y1={y(tk)}
+                y2={y(tk)}
+                className={tk === 0 ? 'sp-axis' : 'sp-grid'}
               />
               <text
                 x={PAD.l - 6}
-                y={y(t) + 4}
+                y={y(tk) + 4}
                 className="sp-tick"
                 textAnchor="end"
               >
-                {usdTick(t)}
+                {usdTick(tk)}
               </text>
             </g>
           ))}
@@ -186,14 +187,14 @@ function BarChart({ columns, series, stacked, aria }: { columns: Column[]; serie
           style={{ left: Math.min(Math.max(PAD.l + hover * band + band / 2, 90), Math.max(90, width - 90)) }}
         >
           <b>{hc.label}</b> · {hc.total}
-          {hc.tip.map((t) => (
+          {hc.tip.map((row) => (
             <div
-              key={t.key}
+              key={row.key}
               className="sp-tip-row"
             >
-              <i style={{ background: color(series, t.key) }} />
-              <span>{t.label}</span>
-              <b>{usd(t.value)}</b>
+              <i style={{ background: color(series, row.key) }} />
+              <span>{row.label}</span>
+              <b>{usd(row.value)}</b>
             </div>
           ))}
         </div>
@@ -219,7 +220,7 @@ function Legend({ series }: { series: Series[] }) {
 /** Доли проектов или моделей в тратах за период: горизонтальные полосы. */
 function ShareBars({ rows, total, series }: { rows: { key: string; label: string; cost: number }[]; total: number; series: Series[] }) {
   const max = Math.max(0, ...rows.map((r) => r.cost));
-  if (max <= 0) return <p className="muted small">Трат с ценой за срок нет.</p>;
+  if (max <= 0) return <p className="muted small">{t('stats.spend.noPriced')}</p>;
   return (
     <div className="sp-share">
       {rows
@@ -255,14 +256,12 @@ function Unpriced({ m }: { m: Money }) {
     <>
       {m.unpricedTurns > 0 && (
         <div className="sp-warn small">
-          Без цены: {formatTokens(m.unpricedTokens)} токенов ({plural(m.unpricedTurns, 'ход', 'хода', 'ходов')}) — не в итоге. Цену модели можно вписать в «Ценах
-          моделей».
+          {t('stats.spend.unpriced', { tokens: formatTokens(m.unpricedTokens), turns: t('stats.spend.turns', { n: m.unpricedTurns }) })}
         </div>
       )}
       {m.unsavedTurns > m.unpricedTurns && (
         <div className="muted small">
-          Экономия кэша не посчитана для {formatTokens(m.unsavedTokens)} токенов ({plural(m.unsavedTurns, 'хода', 'ходов', 'ходов')}): у модели нет цены в
-          таблице.
+          {t('stats.spend.unsaved', { tokens: formatTokens(m.unsavedTokens), turns: t('stats.spend.turns', { n: m.unsavedTurns }) })}
         </div>
       )}
     </>
@@ -287,7 +286,7 @@ export function SpendView() {
   const stackSer = by === 'project' ? projectSeries : modelSeries;
   const names: Record<string, string> = {};
   for (const p of s?.projects ?? []) names[p.pid] = p.name;
-  const nameOf = (k: string) => (k === OTHER ? 'Прочее' : by === 'project' ? (names[k] ?? k) : k);
+  const nameOf = (k: string) => (k === OTHER ? t('stats.spend.other') : by === 'project' ? (names[k] ?? k) : k);
 
   const spendCols: Column[] = (s?.series ?? []).map((b) => {
     const values = by === 'project' ? b.byProject : b.byModel;
@@ -300,8 +299,8 @@ export function SpendView() {
     };
   });
   const pairSer: Series[] = [
-    { key: 'cost', label: 'Потрачено' },
-    { key: 'saving', label: 'Сэкономил кэш' },
+    { key: 'cost', label: t('stats.spend.spent') },
+    { key: 'saving', label: t('stats.spend.cacheSaved') },
   ];
   const pairCols: Column[] = (s?.series ?? []).map((b) => ({
     label: b.label,
@@ -309,17 +308,17 @@ export function SpendView() {
       { key: 'cost', value: b.cost },
       { key: 'saving', value: b.saving },
     ],
-    total: `без кэша было бы ${usd(b.cost + b.saving)}`,
+    total: t('stats.spend.withoutCache', { sum: usd(b.cost + b.saving) }),
     tip: [
-      { key: 'cost', label: 'Потрачено', value: b.cost },
-      { key: 'saving', label: 'Сэкономил кэш', value: b.saving },
+      { key: 'cost', label: t('stats.spend.spent'), value: b.cost },
+      { key: 'saving', label: t('stats.spend.cacheSaved'), value: b.saving },
     ],
   }));
 
   return (
     <section className="card sp-card">
       <div className="sp-head">
-        <h2>Траты</h2>
+        <h2>{t('stats.spend.title')}</h2>
         <div
           className="sp-periods"
           role="tablist"
@@ -338,26 +337,26 @@ export function SpendView() {
         </div>
       </div>
       <p className="muted small">
-        Все проекты: задачи доски, куратор, чаты вне доски и служебные вызовы моделей. Цены — из «Цен моделей»; настоящая стоимость BotHub — как есть.
+        {t('stats.spend.intro')}
       </p>
       {res.error && <div className="banner error">{res.error}</div>}
-      {s && s.total.turns === 0 && <p className="muted">За этот срок ходов нет.</p>}
+      {s && s.total.turns === 0 && <p className="muted">{t('stats.spend.noTurns')}</p>}
       {s && s.total.turns > 0 && (
         <>
           <div className="sp-tiles">
             <div className="sp-tile">
-              <span className="muted small">Потрачено</span>
+              <span className="muted small">{t('stats.spend.spent')}</span>
               <b className="sp-big">{usd(s.total.cost)}</b>
               <Rub
                 n={s.total.cost}
                 rate={rate}
               />
               <span className="muted small">
-                {plural(s.total.turns, 'ход', 'хода', 'ходов')} · {formatTokens(s.total.tokens)} токенов
+                {t('stats.spend.turns', { n: s.total.turns })} · {t('stats.spend.tokensN', { n: formatTokens(s.total.tokens) })}
               </span>
             </div>
             <div className="sp-tile">
-              <span className="muted small">Сэкономил кэш промптов</span>
+              <span className="muted small">{t('stats.spend.promptCacheSaved')}</span>
               <b className="sp-big">{usd(s.total.saving)}</b>
               <Rub
                 n={s.total.saving}
@@ -365,28 +364,28 @@ export function SpendView() {
               />
               <span
                 className="muted small"
-                title="Экономия ÷ сколько стоили бы те же ходы без кэша"
+                title={t('stats.spend.savingTip')}
               >
-                {percent(s.total.savingShare)} от трат без кэша ({usd(s.total.noCache)})
+                {t('stats.spend.savingShare', { pct: percent(s.total.savingShare), sum: usd(s.total.noCache) })}
               </span>
             </div>
           </div>
           <Unpriced m={s.total} />
 
           <div className="sp-h">
-            <h3>Траты по {s.hourly ? 'часам' : 'дням'}</h3>
+            <h3>{s.hourly ? t('stats.spend.byHour') : t('stats.spend.byDay')}</h3>
             <div className="sp-periods small">
               <button
                 className={by === 'project' ? 'on' : ''}
                 onClick={() => setBy('project')}
               >
-                по проектам
+                {t('stats.spend.byProjects')}
               </button>
               <button
                 className={by === 'model' ? 'on' : ''}
                 onClick={() => setBy('model')}
               >
-                по моделям
+                {t('stats.spend.byModels')}
               </button>
             </div>
           </div>
@@ -394,27 +393,27 @@ export function SpendView() {
             columns={spendCols}
             series={stackSer}
             stacked
-            aria={`Траты по ${s.hourly ? 'часам' : 'дням'}, ${by === 'project' ? 'по проектам' : 'по моделям'}`}
+            aria={t('stats.spend.chartAria', { by: s.hourly ? t('stats.spend.hours') : t('stats.spend.days'), group: by === 'project' ? t('stats.spend.byProjects') : t('stats.spend.byModels') })}
           />
           <Legend series={stackSer.map((x) => ({ key: x.key, label: nameOf(x.key) }))} />
 
           <div className="sp-h">
-            <h3>Экономия кэша по {s.hourly ? 'часам' : 'дням'}</h3>
+            <h3>{s.hourly ? t('stats.spend.cacheByHour') : t('stats.spend.cacheByDay')}</h3>
             <span className="muted small">
-              за срок {usd(s.total.saving)} · {percent(s.total.savingShare)}
+              {t('stats.spend.forPeriod', { sum: usd(s.total.saving) })} · {percent(s.total.savingShare)}
             </span>
           </div>
           <BarChart
             columns={pairCols}
             series={pairSer}
             stacked={false}
-            aria="Потрачено и сэкономлено кэшем"
+            aria={t('stats.spend.pairAria')}
           />
           <Legend series={pairSer} />
 
           <div className="sp-two">
             <div>
-              <h3 className="sp-h3">Доля проектов</h3>
+              <h3 className="sp-h3">{t('stats.spend.projectShare')}</h3>
               <ShareBars
                 rows={s.projects.map((p) => ({ key: p.pid, label: p.name, cost: p.cost }))}
                 total={s.total.cost}
@@ -422,7 +421,7 @@ export function SpendView() {
               />
             </div>
             <div>
-              <h3 className="sp-h3">Доля моделей</h3>
+              <h3 className="sp-h3">{t('stats.spend.modelShare')}</h3>
               <ShareBars
                 rows={s.models.map((m) => ({ key: m.model, label: m.model, cost: m.cost }))}
                 total={s.total.cost}
@@ -431,17 +430,17 @@ export function SpendView() {
             </div>
           </div>
 
-          <h3 className="sp-h3">По проектам</h3>
+          <h3 className="sp-h3">{t('stats.spend.tableProjects')}</h3>
           <div className="sp-scroll">
             <table className="sp-table small">
               <thead>
                 <tr>
-                  <th>Проект</th>
-                  <th>Потрачено</th>
-                  <th>Экономия кэша</th>
-                  <th title="Экономия ÷ траты без кэша">%</th>
-                  <th>Токенов</th>
-                  <th>Ходов</th>
+                  <th>{t('stats.spend.col.project')}</th>
+                  <th>{t('stats.spend.spent')}</th>
+                  <th>{t('stats.spend.col.cacheSaving')}</th>
+                  <th title={t('stats.spend.col.shareTip')}>%</th>
+                  <th>{t('stats.spend.col.tokens')}</th>
+                  <th>{t('stats.spend.col.turns')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -450,7 +449,7 @@ export function SpendView() {
                     <tr
                       className="sp-row"
                       onClick={() => setOpen(open === p.pid ? null : p.pid)}
-                      title="Задачи, куратор, чаты, служебные"
+                      title={t('stats.spend.rowTip')}
                     >
                       <td>
                         <span className="sp-caret">{open === p.pid ? '▾' : '▸'}</span> {p.name}
@@ -475,7 +474,7 @@ export function SpendView() {
                         >
                           <td>
                             {part.label}
-                            {part.unpricedTurns > 0 && <span className="sp-warn"> · без цены: {formatTokens(part.unpricedTokens)} ток.</span>}
+                            {part.unpricedTurns > 0 && <span className="sp-warn"> · {t('stats.spend.unpricedShort', { tokens: formatTokens(part.unpricedTokens) })}</span>}
                           </td>
                           <td>{usd(part.cost)}</td>
                           <td>{usd(part.saving)}</td>
@@ -490,17 +489,17 @@ export function SpendView() {
             </table>
           </div>
 
-          <h3 className="sp-h3">По моделям</h3>
+          <h3 className="sp-h3">{t('stats.spend.tableModels')}</h3>
           <div className="sp-scroll">
             <table className="sp-table small">
               <thead>
                 <tr>
-                  <th>Модель</th>
-                  <th>Потрачено</th>
-                  <th>Экономия кэша</th>
+                  <th>{t('stats.spend.col.model')}</th>
+                  <th>{t('stats.spend.spent')}</th>
+                  <th>{t('stats.spend.col.cacheSaving')}</th>
                   <th>%</th>
-                  <th>Токенов</th>
-                  <th>Ходов</th>
+                  <th>{t('stats.spend.col.tokens')}</th>
+                  <th>{t('stats.spend.col.turns')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -508,7 +507,7 @@ export function SpendView() {
                   <tr key={m.model}>
                     <td>
                       {m.model}
-                      {m.unpricedTurns > 0 && <span className="sp-warn"> · без цены</span>}
+                      {m.unpricedTurns > 0 && <span className="sp-warn"> · {t('stats.spend.noPrice')}</span>}
                     </td>
                     <td>{m.unpricedTurns === m.turns ? '—' : usd(m.cost)}</td>
                     <td>{m.unsavedTurns === m.turns ? '—' : usd(m.saving)}</td>
@@ -524,14 +523,13 @@ export function SpendView() {
       )}
       {s && (
         <div className="sp-notes muted small">
-          <b>Что не учитывается</b>
+          <b>{t('stats.spend.notCounted')}</b>
           <ul>
             <li>
-              Чаты вне доски и служебные вызовы моделей (сводки, сжатие и снимки памяти, уроки, ревью правил) записываются{' '}
-              {s.otherSince ? `с ${new Date(s.otherSince).toLocaleDateString('ru')}` : 'с этой версии панели'}; раньше их траты нигде не сохранялись.
+              {t('stats.spend.note1', { since: s.otherSince ? t('stats.spend.sinceDate', { date: fmtDate(s.otherSince, { year: 'numeric', month: '2-digit', day: '2-digit' }) }) : t('stats.spend.sinceVersion') })}
             </li>
-            <li>У служебных вызовов CLIProxy не сообщает запись в кэш — их экономия считается только по чтению из кэша.</li>
-            <li>Агенты, запущенные вне панели (свой терминал, IDE, agtx), сюда не попадают. Журнал при разрастании хранит последние {s.keepDays} дней.</li>
+            <li>{t('stats.spend.note2')}</li>
+            <li>{t('stats.spend.note3', { n: s.keepDays })}</li>
           </ul>
         </div>
       )}

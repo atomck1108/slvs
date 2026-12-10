@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import type { ProjectMcpServer } from '../../../../shared/types.ts';
+import { t, tMap } from '../../i18n/index.ts';
 import { EnvFields } from './cardParts.tsx';
 
-const STATUS: Record<ProjectMcpServer['status'], string> = {
-  ok: 'запускается',
-  error: 'не запускается',
-  unknown: 'не проверен',
-  needs_env: 'нет переменных',
-};
+const STATUS: Record<ProjectMcpServer['status'], string> = tMap({
+  ok: 'integrations.mcpRow.status.ok',
+  error: 'integrations.mcpRow.status.error',
+  unknown: 'integrations.mcpRow.status.unknown',
+  needs_env: 'integrations.mcpRow.status.needsEnv',
+});
 
 export function ServerRow({
   server: s,
@@ -31,33 +32,33 @@ export function ServerRow({
       <span className={`source ${s.status === 'ok' ? 'ok' : s.status === 'unknown' ? 'unknown' : 'bad'}`}>
         <span className="source-dot" />
       </span>{' '}
-      <code>{s.name}</code> · {s.transport} · {s.managed ? 'из импорта Bothub (окно MCP Bothub)' : STATUS[s.status]}
-      {s.tools != null && ` · инструментов: ${s.tools}`}
-      {s.command && <div className="muted">Программа: {s.command} {s.args.join(' ')}</div>}
-      {s.url && <div className="muted">Адрес: {s.url}</div>}
+      <code>{s.name}</code> · {s.transport} · {s.managed ? t('integrations.mcpRow.managed') : STATUS[s.status]}
+      {s.tools != null && t('integrations.prodMcp.toolsCount', { n: s.tools })}
+      {s.command && <div className="muted">{t('integrations.prodMcp.program', { command: `${s.command} ${s.args.join(' ')}` })}</div>}
+      {s.url && <div className="muted">{t('integrations.mcpRow.address', { url: s.url })}</div>}
       {s.env.length > 0 && <div className="muted">env: {s.env.map((v) => `${v.name}=${v.value}`).join(' ')}</div>}
       {s.note && <div className="muted">{s.note}</div>}
-      {s.probeError && <div>Ошибка: {s.probeError}</div>}
+      {s.probeError && <div>{t('common.errorWith', { error: s.probeError })}</div>}
       {s.probeStderr && <pre className="mcp-stderr">{s.probeStderr}</pre>}
-      {s.overrideReason && <div className="muted">Одобрен вопреки проверке: {s.overrideReason}</div>}
-      {s.proposedReadonly.length > 0 && <div className="muted">Куратор предлагает «только чтение»: {s.proposedReadonly.join(', ')}</div>}
+      {s.overrideReason && <div className="muted">{t('integrations.mcpRow.overridden', { reason: s.overrideReason })}</div>}
+      {s.proposedReadonly.length > 0 && <div className="muted">{t('integrations.mcpRow.proposed', { names: s.proposedReadonly.join(', ') })}</div>}
       {!s.managed && tools.length > 0 && (
         <div className="mcp-tools">
-          Только чтение:{' '}
-          {tools.map((t) => (
-            <label key={t}>
+          {t('integrations.mcpRow.readOnly')}{' '}
+          {tools.map((tool) => (
+            <label key={tool}>
               <input
                 type="checkbox"
                 disabled={busy}
-                checked={s.readonlyTools.includes(t)}
-                onChange={(e) => onReadonly(e.target.checked ? [...s.readonlyTools, t] : s.readonlyTools.filter((x) => x !== t))}
+                checked={s.readonlyTools.includes(tool)}
+                onChange={(e) => onReadonly(e.target.checked ? [...s.readonlyTools, tool] : s.readonlyTools.filter((x) => x !== tool))}
               />{' '}
-              {t}{' '}
+              {tool}{' '}
             </label>
           ))}
         </div>
       )}
-      {s.managed && s.readonlyTools.length > 0 && <div className="muted">Без карточки: {s.readonlyTools.join(', ')}</div>}
+      {s.managed && s.readonlyTools.length > 0 && <div className="muted">{t('integrations.mcpRow.noCard', { names: s.readonlyTools.join(', ') })}</div>}
       <EnvFields
         names={s.missingEnv}
         values={env}
@@ -72,7 +73,7 @@ export function ServerRow({
               disabled={busy}
               onClick={() => onEnv(env)}
             >
-              Сохранить переменные
+              {t('integrations.mcpRow.saveEnv')}
             </button>
           )}
           <button
@@ -81,7 +82,7 @@ export function ServerRow({
             disabled={busy}
             onClick={onProbe}
           >
-            Проверить
+            {t('integrations.accounts.test')}
           </button>
           <button
             type="button"
@@ -89,7 +90,7 @@ export function ServerRow({
             disabled={busy}
             onClick={onRemove}
           >
-            Убрать
+            {t('integrations.mcpCard.remove')}
           </button>
         </div>
       )}

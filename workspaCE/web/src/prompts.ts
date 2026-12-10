@@ -1,4 +1,5 @@
 import type { ProjectInfo, TaskSummary, WorkTask } from '../../shared/types.ts';
+import { t } from './i18n/index.ts';
 
 export interface QuickAction {
   key: string;
@@ -14,48 +15,48 @@ export function taskActions(task: TaskSummary): QuickAction[] {
   if (!task.note) {
     actions.push({
       key: 'intake',
-      label: 'Взять в работу',
-      hint: 'Разбор, ветки, заметка и «План работ»',
+      label: t('board.prompt.intake.label'),
+      hint: t('board.prompt.intake.hint'),
       // Процесс (ветки, заметка, «План работ», без правок кода) — в промпте чата на сервере
       // (`projects.rs`, INTAKE): кнопка и та же просьба словами делают одно и то же.
-      text: `Возьми в работу задачу #${id}.`,
+      text: t('board.prompt.intake.text', { id }),
     });
   }
   actions.push({
     key: 'status',
-    label: 'Что осталось?',
-    hint: 'Проверить ветки, правки и заметку',
-    text: `Проверь текущее состояние задачи #${id}: ветки, незакоммиченные изменения, заметку и статус в Redmine. Что осталось сделать до готовности? Ничего не меняй.`,
+    label: t('board.prompt.status.label'),
+    hint: t('board.prompt.status.hint'),
+    text: t('board.prompt.status.text', { id }),
   });
   if (task.readiness.next) {
     actions.push({
       key: 'next',
-      label: 'Следующий шаг',
+      label: t('board.prompt.next.label'),
       hint: task.readiness.next,
-      text: `Сделай следующий шаг по задаче #${id}: «${task.readiness.next}».`,
+      text: t('board.prompt.next.text', { id, step: task.readiness.next }),
     });
   }
   if (task.note) {
     actions.push({
       key: 'note',
-      label: 'Обновить заметку',
-      hint: 'Что сделано, коммиты, статус',
-      text: `Обнови заметку задачи #${id} в Obsidian по obsidian-change-log: «Что сделано», «Коммиты», статус и строку в «Плане работ».`,
+      label: t('board.prompt.note.label'),
+      hint: t('board.prompt.note.hint'),
+      text: t('board.prompt.note.text', { id }),
     });
   }
   if (task.branches.length) {
     actions.push(
       {
         key: 'checks',
-        label: 'Проверки',
-        hint: 'typecheck, lint, тесты',
-        text: `Запусти проверки (typecheck, lint, тесты) в репозиториях задачи #${id} и коротко сообщи результат. Без моего согласия ничего не исправляй.`,
+        label: t('board.prompt.checks.label'),
+        hint: t('board.prompt.checks.hint'),
+        text: t('board.prompt.checks.text', { id }),
       },
       {
         key: 'mr',
-        label: 'Описание MR',
-        hint: 'Текст для каждого репозитория',
-        text: `Подготовь описание MR по задаче #${id} для каждого затронутого репозитория: что сделано, как проверить, ссылка на Redmine. Выведи текст, ничего не публикуй.`,
+        label: t('board.prompt.mr.label'),
+        hint: t('board.prompt.mr.hint'),
+        text: t('board.prompt.mr.text', { id }),
       },
     );
   }
@@ -66,12 +67,12 @@ export function taskActions(task: TaskSummary): QuickAction[] {
 
 /** Чем задача названа для Claude: «задача #12 доски», «задача доски agtx …», «issue #12», «баг №3». */
 export function workTaskRef(task: WorkTask): string {
-  if (task.board) return `задачу #${task.board.number} доски проекта «${task.title}»`;
-  if (task.agtx) return `задачу доски agtx «${task.title}» (${task.agtx.id})`;
-  if (task.pr) return `PR #${task.pr.number} «${task.title}»`;
-  if (task.issue) return `issue #${task.issue.number} «${task.title}»`;
-  if (task.bug) return `баг №${task.bug.number} из реестра «${task.title}»`;
-  return `задачу «${task.title}» (заметка ${task.note?.relPath ?? ''})`;
+  if (task.board) return t('board.prompt.ref.board', { n: task.board.number, title: task.title });
+  if (task.agtx) return t('board.prompt.ref.agtx', { title: task.title, id: task.agtx.id });
+  if (task.pr) return t('board.prompt.ref.pr', { n: task.pr.number, title: task.title });
+  if (task.issue) return t('board.prompt.ref.issue', { n: task.issue.number, title: task.title });
+  if (task.bug) return t('board.prompt.ref.bug', { n: task.bug.number, title: task.title });
+  return t('board.prompt.ref.note', { title: task.title, path: task.note?.relPath ?? '' });
 }
 
 export function workTaskActions(project: ProjectInfo, task: WorkTask): QuickAction[] {
@@ -79,49 +80,49 @@ export function workTaskActions(project: ProjectInfo, task: WorkTask): QuickActi
   const actions: QuickAction[] = [
     {
       key: 'analyze',
-      label: 'Разобрать',
-      hint: 'Код, план, риски',
-      text: `Разбери ${ref}: прочитай описание, найди затронутый код и предложи план. Код пока не меняй.`,
+      label: t('board.prompt.analyze.label'),
+      hint: t('board.prompt.analyze.hint'),
+      text: t('board.prompt.analyze.text', { ref }),
     },
   ];
   if (task.bug) {
     actions.push({
       key: 'fix',
-      label: 'Починить баг',
-      hint: 'Воспроизвести, исправить, обновить реестр',
-      text: `Почини ${ref}: воспроизведи, исправь, прогони проверки сервиса и обнови строку бага в реестре (статус и коммит). Без моего согласия не пушь.`,
+      label: t('board.prompt.fix.label'),
+      hint: t('board.prompt.fix.hint'),
+      text: t('board.prompt.fix.text', { ref }),
     });
   }
   // Баги и заметки у проекта с доской уже перенесены на неё; «На доску» — только для issue и PR GitHub.
   if (project.features.board && (task.source === 'issue' || task.source === 'pr') && !task.agtx && !task.board && task.stage !== 'done') {
     actions.push({
       key: 'to-board',
-      label: 'На доску',
-      hint: 'Завести задачу для агента',
-      text: `Заведи ${ref} на доску этого проекта (create_task): понятное описание и критерии готовности. Не запускай её.`,
+      label: t('board.prompt.toBoard.label'),
+      hint: t('board.prompt.toBoard.hint'),
+      text: t('board.prompt.toBoard.text', { ref }),
     });
   }
   if (task.board) {
     actions.push({
       key: 'agent',
-      label: 'Что с агентом?',
-      hint: 'get_task и вывод агента',
-      text: `Посмотри ${ref} (get_task, read_task_output): что делает агент, не ждёт ли он ответа и что делать дальше. Ничего не двигай.`,
+      label: t('board.prompt.agent.label'),
+      hint: t('board.prompt.agent.hint'),
+      text: t('board.prompt.agent.text', { ref }),
     });
   }
   if (task.branches.length) {
     actions.push({
       key: 'checks',
-      label: 'Проверки',
-      hint: 'Как описано в CLAUDE.md',
-      text: `Запусти проверки проекта (как описано в CLAUDE.md) для ветки ${task.branches[0].branch} и коротко сообщи результат. Без моего согласия ничего не исправляй.`,
+      label: t('board.prompt.projChecks.label'),
+      hint: t('board.prompt.projChecks.hint'),
+      text: t('board.prompt.projChecks.text', { branch: task.branches[0].branch }),
     });
     if (project.features.github && !task.pr && !task.board) {
       actions.push({
         key: 'pr',
-        label: 'Описание PR',
-        hint: 'Текст, без публикации',
-        text: `Подготовь описание PR для ${ref}: что сделано, как проверить. Выведи текст, ничего не публикуй.`,
+        label: t('board.prompt.pr.label'),
+        hint: t('board.prompt.pr.hint'),
+        text: t('board.prompt.pr.text', { ref }),
       });
     }
   }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ProjectSettings, SettingsInfo } from '../../../shared/types.ts';
 import { api, errorText, useApi } from '../api.ts';
 import { useBothub, useDesk } from '../desk.ts';
+import { t, tMap } from '../i18n/index.ts';
 import { Field, Toggle } from './SettingsView.tsx';
 import './Budget.css';
 
@@ -29,12 +30,12 @@ interface Settings {
   digest: { enabled: boolean; time: string };
 }
 
-const SRC: Record<string, string> = { anthropic: 'прайс Anthropic', owner: 'владелец' };
+const SRC: Record<string, string> = tMap({ anthropic: 'stats.prices.src.anthropic', owner: 'stats.prices.src.owner' });
 const COLS: { key: 'input' | 'output' | 'cacheRead' | 'cacheWrite'; label: string }[] = [
-  { key: 'input', label: 'Вход' },
-  { key: 'output', label: 'Выход' },
-  { key: 'cacheRead', label: 'Кэш: чтение' },
-  { key: 'cacheWrite', label: 'Кэш: запись' },
+  { key: 'input', get label() { return t('stats.prices.col.input'); } },
+  { key: 'output', get label() { return t('stats.prices.col.output'); } },
+  { key: 'cacheRead', get label() { return t('stats.prices.col.cacheRead'); } },
+  { key: 'cacheWrite', get label() { return t('stats.prices.col.cacheWrite'); } },
 ];
 
 const num = (s: string): number => {
@@ -51,7 +52,7 @@ export function CostSettingsCard() {
   useEffect(() => {
     if (res.data) setS(res.data.settings);
   }, [res.data]);
-  if (!s) return <div className="page-loading">{res.error ?? 'Загружаю цены…'}</div>;
+  if (!s) return <div className="page-loading">{res.error ?? t('stats.prices.loading')}</div>;
 
   const setPrice = (i: number, p: Partial<Price>) => setS({ ...s, prices: s.prices.map((x, j) => (j === i ? { ...x, ...p, source: 'owner' } : x)) });
   const save = async (next: Settings) => {
@@ -59,7 +60,7 @@ export function CostSettingsCard() {
     try {
       const r = await api<{ settings: Settings }>('/api/cost/settings', { method: 'PUT', json: next });
       setS(r.settings);
-      notify('Цены сохранены — расходы пересчитаны', 'ok');
+      notify(t('stats.prices.saved'), 'ok');
     } catch (e) {
       notify(errorText(e), 'error');
     } finally {
@@ -70,21 +71,21 @@ export function CostSettingsCard() {
   return (
     <>
       <section className="card cost-card">
-        <h2>Цены моделей</h2>
+        <h2>{t('stats.prices.title')}</h2>
         <p className="muted small">
-          $ за 1 млн токенов. Модель — точный id (маршрут вроде <code>{bothub ? 'bothub/' : 'cursor/'}</code>, <code>[1m]</code> и дата снимка не мешают) или шаблон со
-          звёздочкой: <code>*sonnet*</code> — всё семейство. Сначала точный id, потом самый узкий шаблон, потом цена по умолчанию. Правка
-          пересчитывает и прошлые ходы{bothub ? '; настоящая стоимость BotHub остаётся «точно»' : ''}.
+          {t('stats.prices.intro1')} <code>{bothub ? 'bothub/' : 'cursor/'}</code>, <code>[1m]</code> {t('stats.prices.intro2')} <code>*sonnet*</code>{' '}
+          {t('stats.prices.intro3')}
+          {bothub ? t('stats.prices.introBothub') : ''}.
         </p>
         <div className="prices-scroll">
           <table className="prices-table">
             <thead>
               <tr>
-                <th>Модель</th>
+                <th>{t('stats.prices.col.model')}</th>
                 {COLS.map((c) => (
                   <th key={c.key}>{c.label}</th>
                 ))}
-                <th>Откуда</th>
+                <th>{t('stats.prices.col.source')}</th>
                 <th />
               </tr>
             </thead>
@@ -94,7 +95,7 @@ export function CostSettingsCard() {
                   <td className="pm">
                     <input
                       value={p.model}
-                      aria-label="Модель"
+                      aria-label={t('stats.prices.col.model')}
                       onChange={(e) => setPrice(i, { model: e.target.value })}
                     />
                   </td>
@@ -117,7 +118,7 @@ export function CostSettingsCard() {
                   <td>
                     <button
                       className="btn ghost small"
-                      title="Убрать"
+                      title={t('stats.prices.remove')}
                       onClick={() => setS({ ...s, prices: s.prices.filter((_, j) => j !== i) })}
                     >
                       ×
@@ -133,29 +134,29 @@ export function CostSettingsCard() {
             className="btn small"
             onClick={() => setS({ ...s, prices: [...s.prices, { model: '', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, source: 'owner' }] })}
           >
-            + Модель
+            {t('stats.prices.addModel')}
           </button>
           <button
             className="btn ghost small"
             onClick={() => res.data && setS({ ...s, prices: res.data.seed })}
           >
-            Цены Anthropic по умолчанию
+            {t('stats.prices.resetSeed')}
           </button>
         </div>
 
-        <h3>По умолчанию — для моделей без цены</h3>
+        <h3>{t('stats.prices.defaultTitle')}</h3>
         <Toggle
           checked={def !== null}
           onChange={(v) => setS({ ...s, defaultPrice: v ? { model: '', input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, source: 'owner' } : null })}
-          label="Считать неизвестные модели по этой цене"
-          hint={bothub ? 'выключено — у них «—» (кроме настоящей стоимости BotHub)' : 'выключено — у них «—»'}
+          label={t('stats.prices.defaultLabel')}
+          hint={bothub ? t('stats.prices.defaultHintBothub') : t('stats.prices.defaultHint')}
         />
         {def && (
           <div className="prices-grid">
             {COLS.map((c) => (
               <Field
                 key={c.key}
-                label={`${c.label}, $`}
+                label={t('stats.prices.colUsd', { col: c.label })}
               >
                 <input
                   type="number"
@@ -169,24 +170,24 @@ export function CostSettingsCard() {
           </div>
         )}
 
-        <h3>Валюта, кэш, отчёт</h3>
+        <h3>{t('stats.prices.currencyTitle')}</h3>
         <div className="prices-grid">
           <Field
-            label="Курс ₽ за $"
-            hint="пусто — только $"
+            label={t('stats.prices.rate')}
+            hint={t('stats.prices.rateHint')}
           >
             <input
               type="number"
               min="0"
               step="0.1"
-              placeholder="не задан"
+              placeholder={t('stats.prices.notSet')}
               value={s.usdRub ?? ''}
               onChange={(e) => setS({ ...s, usdRub: e.target.value.trim() ? num(e.target.value) : null })}
             />
           </Field>
           <Field
-            label="Кэш промптов: порог, %"
-            hint="ниже — предупреждение"
+            label={t('stats.prices.threshold')}
+            hint={t('stats.prices.thresholdHint')}
           >
             <input
               type="number"
@@ -197,8 +198,8 @@ export function CostSettingsCard() {
             />
           </Field>
           <Field
-            label="Не раньше ходов"
-            hint="и по последним N"
+            label={t('stats.prices.minTurns')}
+            hint={t('stats.prices.minTurnsHint')}
           >
             <input
               type="number"
@@ -208,8 +209,8 @@ export function CostSettingsCard() {
             />
           </Field>
           <Field
-            label="Окно, ходов"
-            hint="последние ходы сессии"
+            label={t('stats.prices.window')}
+            hint={t('stats.prices.windowHint')}
           >
             <input
               type="number"
@@ -219,8 +220,8 @@ export function CostSettingsCard() {
             />
           </Field>
           <Field
-            label="Отчёт за сутки в"
-            hint="местное время"
+            label={t('stats.prices.digestAt')}
+            hint={t('stats.prices.digestAtHint')}
           >
             <input
               type="time"
@@ -232,8 +233,8 @@ export function CostSettingsCard() {
         <Toggle
           checked={s.digest.enabled}
           onChange={(v) => setS({ ...s, digest: { ...s.digest, enabled: v } })}
-          label="Присылать отчёт за сутки"
-          hint="карточка в «Ждут решения» и push на телефон; история — на странице «Лимиты»"
+          label={t('stats.prices.digestSend')}
+          hint={t('stats.prices.digestSendHint')}
         />
         <div className="row-actions">
           <button
@@ -241,7 +242,7 @@ export function CostSettingsCard() {
             disabled={busy}
             onClick={() => void save(s)}
           >
-            Сохранить
+            {t('common.save')}
           </button>
         </div>
       </section>
@@ -280,7 +281,7 @@ export function ProjectBudgetCard({ project, onSaved }: { project: ProjectSettin
         curatorMayRaiseBudget: num(pct) > 0 && num(times) > 0 ? { pct: num(pct), times: Math.round(num(times)) } : false,
       };
       onSaved(await api<SettingsInfo>(`/api/settings/projects/${project.id}`, { method: 'PUT', json: { budget } }));
-      notify('Бюджет задач сохранён', 'ok');
+      notify(t('stats.prices.budgetSaved'), 'ok');
     } catch (e) {
       notify(errorText(e), 'error');
     } finally {
@@ -289,26 +290,25 @@ export function ProjectBudgetCard({ project, onSaved }: { project: ProjectSettin
   };
   return (
     <section className="card">
-      <h2>Бюджет задач</h2>
+      <h2>{t('stats.prices.budgetTitle')}</h2>
       <p className="muted small">
-        Расход задачи — по «Ценам моделей». На пороге заметки куратор и агент узнают остаток; на пороге паузы задача встаёт между ходами, вам —
-        карточка «продолжить / остановить». Без бюджета ничего не происходит.
+        {t('stats.prices.budgetIntro')}
       </p>
       <div className="prices-grid">
         <Field
-          label="Бюджет новой задачи, $"
-          hint="пусто — без бюджета"
+          label={t('stats.prices.newTaskBudget')}
+          hint={t('stats.prices.newTaskBudgetHint')}
         >
           <input
             type="number"
             min="0"
             step="0.5"
-            placeholder="без бюджета"
+            placeholder={t('stats.budget.noBudget')}
             value={def}
             onChange={(e) => setDef(e.target.value)}
           />
         </Field>
-        <Field label="Заметка на, %">
+        <Field label={t('stats.prices.notePct')}>
           <input
             type="number"
             min="1"
@@ -316,7 +316,7 @@ export function ProjectBudgetCard({ project, onSaved }: { project: ProjectSettin
             onChange={(e) => setWarn(e.target.value)}
           />
         </Field>
-        <Field label="Пауза на, %">
+        <Field label={t('stats.prices.pausePct')}>
           <input
             type="number"
             min="1"
@@ -325,8 +325,8 @@ export function ProjectBudgetCard({ project, onSaved }: { project: ProjectSettin
           />
         </Field>
         <Field
-          label="Куратор поднимает сам до +%"
-          hint="0 — только владелец"
+          label={t('stats.prices.raisePct')}
+          hint={t('stats.prices.raisePctHint')}
         >
           <input
             type="number"
@@ -335,7 +335,7 @@ export function ProjectBudgetCard({ project, onSaved }: { project: ProjectSettin
             onChange={(e) => setPct(e.target.value)}
           />
         </Field>
-        <Field label="…раз на задачу">
+        <Field label={t('stats.prices.raiseTimes')}>
           <input
             type="number"
             min="0"
@@ -350,7 +350,7 @@ export function ProjectBudgetCard({ project, onSaved }: { project: ProjectSettin
           disabled={busy}
           onClick={() => void save()}
         >
-          Сохранить
+          {t('common.save')}
         </button>
       </div>
     </section>

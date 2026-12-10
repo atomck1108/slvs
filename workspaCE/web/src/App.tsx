@@ -24,8 +24,15 @@ import { useToasts } from './app/useToasts.ts';
 import { useChatRouting } from './app/useChatRouting.ts';
 import { Topbar } from './app/Topbar.tsx';
 import { Pages } from './app/Pages.tsx';
+import { shouldOpenWizard, WIZARD_HASH, type OnboardingState } from './onboardingText.ts';
+import { t, useLang } from './i18n/index.ts';
+
+/** Префикс заголовка чата задачи, который ставит сервер. */
+const TASK_TITLE_PREFIX = /^(Задача|Task) · /; // i18n-ok: prefix of the server chat title
 
 export function App() {
+  // Смена языка перерисовывает всё окно (компоненты под memo подписаны сами).
+  useLang();
   const route = useHashRoute();
   const routeRef = useRef(route);
   routeRef.current = route;
@@ -43,6 +50,16 @@ export function App() {
   useDraftSweep();
 
   const status = useApi<AppStatus>('/api/status');
+  // Мастер первого запуска: на чистом профиле открывается сам, один раз за загрузку страницы.
+  const onboarding = useApi<OnboardingState>('/api/onboarding');
+  const wizardChecked = useRef(false);
+  useEffect(() => {
+    if (wizardChecked.current || !onboarding.data) return;
+    if (client.data?.remote && !client.data.device) return;
+    wizardChecked.current = true;
+    if (shouldOpenWizard(onboarding.data)) location.replace(WIZARD_HASH);
+  }, [onboarding.data, client.data]);
+  const onboardingDone = useCallback(() => void onboarding.reload(true), [onboarding.reload]);
   const tasks = useApi<{ tasks: TaskSummary[]; redmineError: string | null }>(isRedmine ? '/api/tasks' : null, tick);
   const repos = useApi<RepoInfo[]>(isRedmine ? '/api/repos' : null, tick);
   // Задачи своей доски без Redmine — в списке «Задачи» проекта с Redmine (иначе их там не найти).
@@ -172,18 +189,18 @@ export function App() {
         {finished && (
           <ChatReader
             key={finished.stored.sdkSessionId}
-            chat={{ ...finished.stored, title: `#${finished.number} · ${finished.stored.title.replace(/^Задача · /, '')}` }}
+            chat={{ ...finished.stored, title: `#${finished.number} · ${finished.stored.title.replace(TASK_TITLE_PREFIX, '')}` }}
             onClose={() => setFinished(null)}
             actions={(close) => (
               <button
                 className="btn"
-                title="Поднять агента задачи с этим разговором: worktree заводится заново"
+                title={t('chat.app.continueTitle')}
                 onClick={() => {
                   close();
                   continueFinished(finished);
                 }}
               >
-                Продолжить разговор
+                {t('chat.app.continue')}
               </button>
             )}
             onCurator={
@@ -253,6 +270,7 @@ export function App() {
             openChatFor={openChatFor}
             onRetry={() => void refreshAll()}
             onCoordinator={onCoordinator}
+            onOnboardingDone={onboardingDone}
             onLimitsRefresh={() => {
               void limits.reload(true);
               setUsageTick((t) => t + 1);
@@ -264,7 +282,7 @@ export function App() {
               className="claude-resize"
               role="separator"
               aria-orientation="vertical"
-              title="Потяните, чтобы поменять ширину чата (двойной щелчок — по умолчанию)"
+              title={t('chat.app.resizeTitle')}
               onPointerDown={startResize}
               onDoubleClick={resetWidth}
             />
