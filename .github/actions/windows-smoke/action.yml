@@ -83,7 +83,8 @@ runs:
         "GET /api/status: ok"
         $setup = Invoke-RestMethod http://127.0.0.1:4399/api/setup -TimeoutSec 60
         $setup.tools | Format-Table key, found, version, path -AutoSize | Out-String -Width 200
-        $missing = @($setup.tools | Where-Object { -not $_.found } | ForEach-Object { $_.key })
+        # Необязательные (gh, uv, node) мастер не ставит и в `missing` не считает.
+        $missing = @($setup.tools | Where-Object { -not $_.found -and -not $_.optional } | ForEach-Object { $_.key })
         Stop-Process -Id $srv.Id -Force
         if ($missing.Count) { throw "мастер не нашёл: $($missing -join ', ')" }
 
