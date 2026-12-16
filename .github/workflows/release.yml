@@ -455,13 +455,15 @@ jobs:
         env:
           TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
           TAP: ${{ github.repository_owner }}/homebrew-slvs
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [ -n "$TAP_DEPLOY_KEY" ] || { echo "::error::Нет секрета TAP_DEPLOY_KEY (ключ развёртывания $TAP с записью)"; exit 1; }
           key="$RUNNER_TEMP/tap_key"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s\n' "$TAP_DEPLOY_KEY" > "$key")
-          curl -fsSL https://api.github.com/meta | python3 -c 'import json,sys; print("\n".join("github.com " + k for k in json.load(sys.stdin)["ssh_keys"]))' > "$RUNNER_TEMP/known_hosts"
+          # С токеном: анонимный /meta на общих раннерах упирается в лимит (403).
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/meta | python3 -c 'import json,sys; print("\n".join("github.com " + k for k in json.load(sys.stdin)["ssh_keys"]))' > "$RUNNER_TEMP/known_hosts"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
           git clone -q --depth=20 "git@github.com:$TAP.git" "$RUNNER_TEMP/tap-git"
           cp -R "$RUNNER_TEMP/tap/." "$RUNNER_TEMP/tap-git/"

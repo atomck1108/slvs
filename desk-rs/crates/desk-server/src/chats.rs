@@ -115,7 +115,7 @@ impl Chats {
 
 /// Текст сообщения владельца (не результат инструмента, не служебная вставка CLI).
 fn user_prompt(entry: &Value) -> bool {
-    if entry["isMeta"].as_bool() == Some(true) || entry["isSidechain"].as_bool() == Some(true) {
+    if ["isMeta", "isSidechain", "isCompactSummary"].iter().any(|k| entry[*k].as_bool() == Some(true)) {
         return false;
     }
     let content = &entry["message"]["content"];

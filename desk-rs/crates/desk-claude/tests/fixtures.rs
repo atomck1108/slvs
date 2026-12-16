@@ -133,7 +133,8 @@ fn history_from_real_transcripts() {
 fn history_branches_meta_and_unfinished_tools() {
     let lines = [
         json!({ "type": "user", "uuid": "u1", "parentUuid": null, "timestamp": "2026-01-01T00:00:00.000Z", "message": { "role": "user", "content": "<desk-context>ctx</desk-context>\n\nсделай\n[Вложение: a.png — /nowhere/a.png]" } }),
-        json!({ "type": "user", "uuid": "m1", "parentUuid": "u1", "isMeta": true, "message": { "role": "user", "content": "мета" } }),
+        json!({ "type": "user", "uuid": "cs", "parentUuid": "u1", "isCompactSummary": true, "isVisibleInTranscriptOnly": true, "message": { "role": "user", "content": "This session is being continued from a previous conversation" } }),
+        json!({ "type": "user", "uuid": "m1", "parentUuid": "cs", "isMeta": true, "message": { "role": "user", "content": "мета" } }),
         json!({ "type": "assistant", "uuid": "a1", "parentUuid": "m1", "message": { "id": "M", "content": [{ "type": "thinking", "thinking": "  думаю  " }, { "type": "tool_use", "id": "t1", "name": "Read", "input": { "file_path": "/x" } }] } }),
         json!({ "type": "assistant", "uuid": "a2", "parentUuid": "a1", "message": { "id": "M", "content": [{ "type": "tool_use", "id": "t2", "name": "Grep", "input": {} }] } }),
         // результат первого вызова — отдельной веткой от a1
@@ -167,6 +168,34 @@ fn history_branches_meta_and_unfinished_tools() {
             "tool:Bash:Error:Нет результата (сессия прервана)",
         ]
     );
+}
+
+/// Как пишет CLI при сжатии: граница — корень, последние сообщения переносятся за сводку
+/// (preservedSegment). История — весь разговор, и до сжатия тоже, без сводки.
+#[test]
+fn history_continues_through_compaction() {
+    let user = |uuid: &str, parent: Option<&str>, text: &str| json!({ "type": "user", "uuid": uuid, "parentUuid": parent, "message": { "role": "user", "content": text } });
+    let reply = |uuid: &str, parent: &str, text: &str| json!({ "type": "assistant", "uuid": uuid, "parentUuid": parent, "message": { "id": uuid, "content": [{ "type": "text", "text": text }] } });
+    let lines = [
+        user("u0", None, "13-е"),
+        reply("a0", "u0", "ответ 13-го"),
+        user("u1", Some("a0"), "14-е"),
+        reply("a1", "u1", "ответ 14-го"),
+        json!({ "type": "system", "subtype": "compact_boundary", "uuid": "b", "parentUuid": null, "logicalParentUuid": "a1",
+            "compactMetadata": { "trigger": "auto", "preservedSegment": { "headUuid": "u1", "anchorUuid": "cs", "tailUuid": "a1" } } }),
+        json!({ "type": "user", "uuid": "cs", "parentUuid": "b", "isCompactSummary": true, "message": { "role": "user", "content": "This session is being continued" } }),
+        user("u2", Some("cs"), "16-е"),
+        reply("a2", "u2", "ответ 16-го"),
+    ];
+    let text = lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n") + "\n";
+    let texts: Vec<String> = history_from_jsonl(&text, None)
+        .iter()
+        .filter_map(|i| match i {
+            ChatItem::User { text, .. } | ChatItem::Assistant { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["13-е", "ответ 13-го", "14-е", "ответ 14-го", "16-е", "ответ 16-го"]);
 }
 
 #[test]

@@ -183,7 +183,8 @@ fn parse_entry(line: &str) -> Option<Entry> {
     Some(Entry {
         parent: text(&v, "parentUuid"),
         sidechain: v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false),
-        meta: v.get("isMeta").and_then(Value::as_bool).unwrap_or(false),
+        // Сводка после сжатия контекста («This session is being continued…») — служебная, как isMeta.
+        meta: ["isMeta", "isCompactSummary"].iter().any(|k| v.get(*k).and_then(Value::as_bool) == Some(true)),
         team: v.get("teamName").is_some_and(|t| !t.is_null()),
         timestamp: text(&v, "timestamp"),
         uuid,
@@ -200,9 +201,17 @@ fn parse_entries(text: &str) -> Vec<Entry> {
 }
 
 /// Переподвешивает сохранённый при сжатии кусок (`compact_boundary.compactMetadata.preservedSegment`).
+/// Сама граница сжатия у CLI — корень (`parentUuid: null`), а до сохранённого куска в цепочке
+/// идёт весь разговор до сжатия: границу подвешиваем к прежнему родителю `head`, иначе история
+/// обрывалась на последнем сжатии. Повторный вызов ничего не меняет: у границы уже есть родитель.
 fn relink_compaction(entries: &mut [Entry]) {
-    let segments: Vec<(String, String, String)> = entries.iter().filter_map(|e| e.preserved.as_deref().cloned()).collect();
-    for (head, anchor, tail) in segments {
+    let segments: Vec<(String, (String, String, String))> =
+        entries.iter().filter_map(|e| Some((e.uuid.clone(), e.preserved.as_deref()?.clone()))).collect();
+    for (boundary, (head, anchor, tail)) in segments {
+        let before = entries.iter().find(|e| e.uuid == head).and_then(|e| e.parent.clone()).filter(|p| *p != anchor);
+        if let Some(b) = entries.iter_mut().find(|e| e.uuid == boundary && e.parent.is_none()) {
+            b.parent = before;
+        }
         for e in entries.iter_mut() {
             if e.uuid == head {
                 e.parent = Some(anchor.clone());

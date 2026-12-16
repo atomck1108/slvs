@@ -37,11 +37,7 @@ export interface TelegramStatus {
   settings: TelegramSettingsData;
   /** `default` — включён ли вид, пока владелец его не переключал. */
   kinds: { id: string; label: string; default: boolean }[];
-  /** Отправки за сутки по видам: `card`, `report`, `curator`, `reply`, `update`. */
-  sentDay: Record<string, number>;
 }
-
-const SENT_KINDS = ['card', 'report', 'curator', 'reply', 'update'] as const;
 
 export function TelegramSettings() {
   const [tick, setTick] = useState(0);
@@ -108,8 +104,6 @@ export function TelegramSettings() {
     setTick((x) => x + 1);
   };
   const dirty = JSON.stringify(draft) !== JSON.stringify(s.settings);
-  const sent = SENT_KINDS.filter((k) => (s.sentDay?.[k] ?? 0) > 0).map((k) => `${t(`integrations.telegram.sent.${k}`)} ${s.sentDay[k]}`);
-  const sentLine = s.paired ? t('integrations.telegram.sentDay', { list: sent.length ? sent.join(', ') : t('integrations.telegram.sentNone') }) : null;
   const setKind = (id: string, on: boolean) => setDraft({ ...draft, kinds: { ...draft.kinds, [id]: on } });
 
   return (
@@ -235,7 +229,6 @@ export function TelegramSettings() {
           </button>
           {note && <span className="small muted">{note}</span>}
         </div>
-        {sentLine && <p className="muted small">{sentLine}</p>}
         {s.lastError && <div className="banner warn small">{t('integrations.telegram.lastError', { error: s.lastError })}</div>}
       </section>
 
@@ -281,24 +274,6 @@ export function TelegramSettings() {
             }
           />
           {t('integrations.telegram.quiet')}
-        </label>
-        <label className="settings-toggle small">
-          <input
-            type="checkbox"
-            checked={draft.holdWhenPresent}
-            onChange={(e) => setDraft({ ...draft, holdWhenPresent: e.target.checked })}
-          />
-          {t('integrations.telegram.holdWhenPresent')}
-        </label>
-        <label className="field">
-          <span>{t('integrations.telegram.delay')}</span>
-          <input
-            type="number"
-            min={0}
-            max={120}
-            value={draft.delayMin}
-            onChange={(e) => setDraft({ ...draft, delayMin: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) })}
-          />
         </label>
         {draft.quiet && (
           <div className="settings-inline telegram-quiet">
