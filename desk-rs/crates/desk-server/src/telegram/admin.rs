@@ -25,7 +25,9 @@ impl Telegram {
             })),
             "open": st.sent.len(),
             "settings": st.settings,
-            "kinds": KINDS.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
+            "kinds": KINDS.iter().map(|(id, label)| json!({ "id": id, "label": label, "default": kind_default(id) })).collect::<Vec<_>>(),
+            "sentDay": self.sent_day(),
+            "ownerPresent": self.owner_present(),
         })
     }
 

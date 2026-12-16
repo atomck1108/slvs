@@ -134,6 +134,8 @@ export const chat = dict(
     'chat.bars.turnBroken': 'Ход оборвался посреди вызова инструмента — разговор цел.',
     'chat.bars.continue': 'Продолжить',
     'chat.bars.reviving': 'Сессия куратора закрылась — переподключаю, сообщение уйдёт ему…',
+    'chat.tail.waking': 'Поднимаю куратора… Прошлый разговор — выше; сообщение можно писать, уйдёт, когда он проснётся.',
+    'chat.tail.idle': 'Куратор не запущен. Выше — прошлый разговор; сообщение поднимет куратора и продолжит его.',
     'chat.bars.reconnecting': 'Связь с сервером потеряна — переподключаю…',
 
     'chat.empty.curator': 'Куратор проекта',
@@ -631,6 +633,8 @@ export const chat = dict(
     'chat.bars.turnBroken': 'The turn broke off in the middle of a tool call — the conversation is intact.',
     'chat.bars.continue': 'Continue',
     'chat.bars.reviving': 'The curator session closed — reconnecting, the message will go to it…',
+    'chat.tail.waking': 'Starting the curator… The previous conversation is above; you can type — the message goes once it is up.',
+    'chat.tail.idle': 'The curator is not running. The previous conversation is above; a message starts the curator and continues it.',
     'chat.bars.reconnecting': 'Connection to the server lost — reconnecting…',
 
     'chat.empty.curator': 'Project curator',

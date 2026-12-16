@@ -28,7 +28,7 @@ mod view;
 pub use agent::{mirror_owner, owner_picked_model, prepare_start, read_output, send_to_task, sweep};
 pub use launch::{
     continue_phase, ensure_task_session, freeze_task, next_queued, recover, restart_text, resume_after_restart, schedule, set_priority, take_task, RECOVER_PHASE,
-    RESTART_PHASE, RESTART_REASON,
+    RESTART_PERMIT_REASON, RESTART_PHASE, RESTART_REASON,
 };
 pub use merge::{diff, open_pr};
 pub use transitions::{auto_advance, auto_on, cancel_task, delete_task, move_task, reset_task_chat};

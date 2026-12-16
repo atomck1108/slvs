@@ -7,36 +7,47 @@ use anyhow::anyhow;
 use crate::claude_api::{OutgoingMessage, SessionState};
 use crate::Desk;
 
-use super::super::{prompts, store};
+use super::super::memory::Agent;
+use super::super::wake::Wake;
+use super::super::{prompts, store, wake_subs};
 use super::{alive, ensure_curator};
 
-/// Заметка куратору о задаче.
-pub async fn curator_note(desk: &Arc<Desk>, pid: &str, task_id: &str, what: &str, wake: bool) {
+/// Заметка куратору о задаче. `wake` — класс события ([`Wake`]; `true` — `Now`, `false` — `Info`).
+pub async fn curator_note(desk: &Arc<Desk>, pid: &str, task_id: &str, what: &str, wake: impl Into<Wake>) {
     curator_note_files(desk, pid, task_id, what, wake, &[]).await;
 }
 
 /// Заметка куратору с файлами агента: картинки — блоками image модели и превью в ленте куратора.
-pub async fn curator_note_files(desk: &Arc<Desk>, pid: &str, task_id: &str, what: &str, wake: bool, files: &[String]) {
+pub async fn curator_note_files(desk: &Arc<Desk>, pid: &str, task_id: &str, what: &str, wake: impl Into<Wake>, files: &[String]) {
+    let kind = wake.into();
     let Ok(t) = desk.board.task(pid, task_id) else { return };
     desk.board.log(pid, task_id, "note", what);
+    // Пункты, подписанные неявно (ждут задач «#N ●»), — до отметок этого события.
+    let before = desk.board.memory.with(pid, &Agent::Curator, |m| wake_subs::implicit_steps(&m.plan));
     // Журнал доски в записях куратора и отметки «#N ✓/●» в пунктах его плана.
     let notes = super::super::memory::board_event(desk, pid, task_id, what);
-    super::super::memory::notify_plan(desk, pid, &super::super::memory::Agent::Curator, &notes).await;
-    post_curator_files(desk, pid, &prompts::note(&t, what), wake, files).await;
+    super::super::memory::notify_plan(desk, pid, &Agent::Curator, &notes).await;
+    // Подписки куратора (`wake_on`) и последняя готовая задача ждущего пункта будят его.
+    let hits = wake_subs::on_task_event(desk, pid, task_id, kind, &before);
+    let mut text = prompts::note(&t, what);
+    if !hits.is_empty() {
+        text.push_str(&format!(" [разбудило: {}]", hits.join("; ")));
+    }
+    post_curator_kind(desk, pid, &text, kind, !hits.is_empty(), files).await;
 }
 
 /// Сообщение куратору: будит его (между ходами — очередь сессии), если можно; иначе — заметка в
 /// ленте и во входящих (`get_notifications`).
 pub async fn post_curator(desk: &Arc<Desk>, pid: &str, text: &str, wake: bool) {
-    post_curator_files(desk, pid, text, wake, &[]).await;
+    post_curator_kind(desk, pid, text, wake.into(), false, &[]).await;
 }
 
-pub async fn post_curator_files(desk: &Arc<Desk>, pid: &str, text: &str, wake: bool, files: &[String]) {
-    // События доски копятся и уходят куратору одним сообщением (`wake.rs`).
-    if super::super::wake::take(desk, pid, text, wake, files) {
-        return;
+/// `subscribed` — событие совпало с подпиской куратора: будит, даже если само информационное.
+pub async fn post_curator_kind(desk: &Arc<Desk>, pid: &str, text: &str, kind: Wake, subscribed: bool, files: &[String]) {
+    // Фильтр пробуждений; события, которые будят, копятся и уходят куратору одним сообщением (`wake.rs`).
+    if let Some(wake) = super::super::wake::take(desk, pid, text, kind, subscribed, files) {
+        deliver_curator(desk, pid, text, wake, files).await;
     }
-    deliver_curator(desk, pid, text, wake, files).await;
 }
 
 /// Доставить сообщение куратору сейчас (без очереди событий).

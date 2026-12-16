@@ -8,19 +8,19 @@ import { Icon } from '../Icon.tsx';
 import { ChatItemView } from './ChatItemView.tsx';
 import { type Answer, TimeStamp } from './basics.tsx';
 import { ReadThumbs } from './media.tsx';
+import { OpenDetails, useOpen } from './openState.tsx';
 import { StatusIcon, ToolItem, ToolBody } from './tools.tsx';
 
 /**
  * Подряд идущие вызовы инструментов одной строкой: «Выполнено 4 команды, прочитано 2 файла».
  * Клик раскрывает список кратких подписей, клик по подписи — полный ввод и вывод.
- * Группа с ошибкой раскрыта сразу (пока её не свернули руками).
+ * Свёрнута по умолчанию (и с ошибкой — её видно по значку); раскрытая пользователем не сворачивается сама.
  */
 export const ToolGroup = memo(
   function ToolGroup({ unit, answer }: { unit: Extract<ChatUnit, { kind: 'tools' }>; answer: Answer }) {
     useLang();
     const st = groupStatus(unit.tools);
-    const [open, setOpen] = useState<boolean | null>(null);
-    const expanded = open ?? st === 'error';
+    const [expanded, toggle] = useOpen(unit.id);
     const headline = groupHeadline(unit.tools);
     const current = st === 'running' && unit.tools.length > 1 ? unit.tools.filter((t) => t.status === 'running').pop() : undefined;
     const timing = toolsTiming(unit.tools);
@@ -30,7 +30,7 @@ export const ToolGroup = memo(
       <div className={`tool-group ${st}`}>
         <button
           className="tool-group-head"
-          onClick={() => setOpen(!expanded)}
+          onClick={toggle}
           aria-expanded={expanded}
           title={t(expanded ? 'chat.group.collapse' : 'chat.group.expand', { n: unit.tools.length })}
         >
@@ -97,8 +97,8 @@ export const SubagentCard = memo(
     useLang();
     const { call, items } = unit;
     const state = subagentState(call, items);
-    const [open, setOpen] = useState(false);
-    const live = state === 'running' || state === 'background';
+    const [open, toggle] = useOpen(unit.id);
+    const live =state === 'running' || state === 'background';
     const now = useNow(live ? 1000 : 0);
     const ms = subagentDurationMs(call, now);
     const { description, type, prompt } = subagentTitle(call);
@@ -110,7 +110,7 @@ export const SubagentCard = memo(
       <div className={`subagent ${state}`}>
         <button
           className="subagent-head"
-          onClick={() => setOpen(!open)}
+          onClick={toggle}
           aria-expanded={open}
           title={t(open ? 'chat.subagent.collapse' : 'chat.subagent.expand')}
         >
@@ -138,10 +138,13 @@ export const SubagentCard = memo(
         {open && (
           <div className="subagent-body">
             {prompt && (
-              <details className="subagent-prompt">
-                <summary>{t('chat.subagent.task')}</summary>
+              <OpenDetails
+                id={`${unit.id}:prompt`}
+                className="subagent-prompt"
+                summary={t('chat.subagent.task')}
+              >
                 <div>{prompt}</div>
-              </details>
+              </OpenDetails>
             )}
             {unit.units.length > 0 ? (
               <ChatUnits

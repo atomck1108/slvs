@@ -170,7 +170,12 @@ async fn run_tool(desk: &Arc<Desk>, pid: &str, agent: &Agent, by: &str, name: &s
             }
             let m = store.get(pid, agent);
             // План целиком — в блоке каждого хода и в plan_get; здесь только строка.
-            return Ok(json!({ "state": store.state(pid, agent), "updatedAt": m.state_updated_at, "updatedBy": m.state_updated_by, "plan": m.plan.line() }));
+            let mut v = json!({ "state": store.state(pid, agent), "updatedAt": m.state_updated_at, "updatedBy": m.state_updated_by, "plan": m.plan.line() });
+            // Подписки и будильники куратора (`wake_on`, `wake_at`).
+            if *agent == Agent::Curator && (!m.auto.subs.is_empty() || !m.auto.alarms.is_empty()) {
+                v["wake"] = super::super::wake_subs::listing(&m.auto);
+            }
+            return Ok(v);
         }
         "update_state" => {
             let section = str_arg(a, "section").ok_or_else(|| anyhow!("Parameter section is required"))?;

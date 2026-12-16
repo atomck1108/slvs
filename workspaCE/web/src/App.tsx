@@ -18,6 +18,7 @@ import { usePairing } from './app/usePairing.ts';
 import { useProjects } from './app/useProjects.ts';
 import { useDeskTicks } from './app/useDeskTicks.ts';
 import { useDraftSweep } from './app/useDraftSweep.ts';
+import { useOwnerPresence } from './app/useOwnerPresence.ts';
 import { usePhoneHistory } from './app/usePhoneHistory.ts';
 import { useClaudeWidth } from './app/useClaudeWidth.ts';
 import { useToasts } from './app/useToasts.ts';
@@ -48,6 +49,7 @@ export function App() {
   const { projects, project, isRedmine } = useProjects(route);
   const { tick, setTick, sessionsTick, usageTick, setUsageTick, updateTick, updateManualTick, diskTick } = useDeskTicks(routeRef);
   useDraftSweep();
+  useOwnerPresence();
 
   const status = useApi<AppStatus>('/api/status');
   // Мастер первого запуска: на чистом профиле открывается сам, один раз за загрузку страницы.

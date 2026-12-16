@@ -69,6 +69,7 @@ pub mod redmine_actions;
 pub mod render_mode;
 pub mod security_scan;
 pub mod server;
+pub mod secret_files;
 pub mod shared_files;
 pub mod tailscale;
 pub mod task_cost;

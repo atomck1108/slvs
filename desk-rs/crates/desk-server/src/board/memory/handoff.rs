@@ -230,6 +230,13 @@ pub fn prepare_for(desk: &Desk, pid: &str, agent: &Agent, msg: OutgoingMessage) 
             tracing::info!("доска {pid}: передача дел {agent:?}: {}", reasons.join("; "));
         }
     }
+    // Тихие события доски (`wake.rs`, режим actionable) — пачкой в ход куратора.
+    if *agent == Agent::Curator {
+        if let Some(block) = super::super::wake::inbox_block(&super::super::wake::take_inbox(desk, pid)) {
+            head.push_str(&block);
+            head.push_str("\n\n");
+        }
+    }
     let plan = desk.board.memory.get(pid, agent).plan;
     // Сильной модели агента задачи (`prompt_tier.rs`) правило разбора сообщений не повторяется каждый раз.
     let block = plan.block(agent);

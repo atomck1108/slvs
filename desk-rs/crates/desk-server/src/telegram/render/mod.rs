@@ -49,10 +49,6 @@ use Part::{Code, Line, Long};
 pub enum Act {
     /// Решение карточки: `allow`, `deny`, `allow_always` — как у кнопок панели.
     Decide(String, String),
-    /// Опасное: первое нажатие «Разрешить» — спросить «Точно разрешить?».
-    Confirm(String),
-    /// «Отмена» подтверждения.
-    Cancel(String),
     /// Вопрос карточки «Нужны решения»: разрешить или отклонить.
     Answer(String, String),
     /// Вопрос, на который отвечают текстом: попросить ответ сообщением.
@@ -76,7 +72,7 @@ pub struct Rendered {
     pub rows: Vec<Vec<(String, Act)>>,
 }
 
-/// Опасные запросы из Telegram: со вторым нажатием (по умолчанию) или только «Отклонить».
+/// Опасные запросы из Telegram: «Разрешить» одним нажатием (по умолчанию) или только «Отклонить».
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DangerMode {

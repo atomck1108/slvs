@@ -87,6 +87,10 @@ pub(crate) fn session_setup(desk: &Desk, project_id: &str) -> Result<crate::clau
         Ok(file) => {
             setup.mcp_configs.push(file);
             setup.allowed_tools.extend(crate::shared_files::TOOLS.map(String::from));
+            // Секретный файл: только карточка владельцу, значения модель не видит — без запроса разрешения.
+            setup.allowed_tools.push(format!("mcp__slvs__{}", crate::secret_files::TOOL));
+            let line = crate::secret_files::PROMPT_LINE;
+            setup.append = if setup.append.is_empty() { line.into() } else { format!("{}\n{line}", setup.append) };
             // Своя доска: обычный чат (задача Redmine у Bothub, задача проекта) видит её и заводит
             // задачи в Backlog (`board/mcp.rs`, `chat_tools`); у куратора и агентов — свой MCP.
             if desk.config().project(project_id).is_some_and(|p| p.redmine) {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useOpen } from './openState.tsx';
 import type { ChatItem } from '../../../../shared/types.ts';
 import { shortPath, useDesk } from '../../desk.ts';
 import { inputNote, toolBrief, type GroupStatus } from '../../toolBrief.ts';
@@ -99,13 +99,13 @@ export function StatusIcon({ status }: { status: GroupStatus | 'denied' }) {
 /** Вызов инструмента. `compact` — краткая подпись («Прочитан файл app.tsx») вместо имени и сырого ввода. */
 export function ToolItem({ item, compact = false }: { item: Extract<ChatItem, { kind: 'tool' }>; compact?: boolean }) {
   const { status } = useDesk();
-  const [open, setOpen] = useState(false);
+  const [open, toggle] = useOpen(item.id);
   const summary = compact ? '' : toolSummary(item.name, item.input, (p) => shortPath(p, status));
   return (
     <div className={`tool ${item.status}${compact ? ' compact' : ''}`}>
       <button
         className="tool-head"
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         aria-expanded={open}
       >
         <StatusIcon status={item.status} />

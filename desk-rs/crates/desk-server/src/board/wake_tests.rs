@@ -1,5 +1,6 @@
 //! Пробуждение куратора событиями доски: ночной случай, сбор событий в одно сообщение, тишина без
-//! событий, запасной таймер.
+//! событий, запасной таймер; режим actionable — информационное во входящие и пачкой к ходу,
+//! подписки `wake_on` и неявная подписка ждущего пункта.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,7 +53,8 @@ async fn wait_until(mut ok: impl FnMut() -> bool, ms: u64) -> bool {
 #[tokio::test]
 async fn long_agent_finishing_at_night_wakes_curator() {
     let e = env(3600);
-    project_settings(&e, json!({ "curatorWake": { "debounceSeconds": 1, "fallbackMinutes": 0 } }));
+    // Режим all — прежнее поведение: «ход закончен» на автопути будит сам.
+    project_settings(&e, json!({ "curatorWake": { "debounceSeconds": 1, "fallbackMinutes": 0, "mode": "all" } }));
     let d = e.desk.clone();
     let cur = session::ensure_curator(&d, "mega", None).await.unwrap();
     let t = engine::create_task(&d, "mega", new_task("долгая")).await.unwrap();
@@ -89,7 +91,7 @@ async fn long_agent_finishing_at_night_wakes_curator() {
 #[tokio::test]
 async fn events_are_debounced_and_quiet_board_does_not_wake() {
     let e = env(1);
-    project_settings(&e, json!({ "curatorWake": { "debounceSeconds": 1, "fallbackMinutes": 0 } }));
+    project_settings(&e, json!({ "curatorWake": { "debounceSeconds": 1, "fallbackMinutes": 0, "mode": "all" } }));
     let d = e.desk.clone();
     let cur = session::ensure_curator(&d, "mega", None).await.unwrap();
     let a = engine::create_task(&d, "mega", new_task("первая")).await.unwrap();
@@ -146,10 +148,86 @@ async fn fallback_timer_wakes_stalled_curator_only() {
     assert!(why.as_deref().is_some_and(|r| r.contains("ни один агент")), "{why:?} {:?}", d.board.memory.get("mega", &Agent::Curator).plan);
     assert!(wait_until(|| !events_sent(&e, &cur.id).is_empty(), 4000).await);
     assert!(events_sent(&e, &cur.id)[0].contains("запасная проверка"));
+    // Пункт отдан задаче (#1 ●), но ждёт вопроса владельцу (влить MR): не застой.
+    tool(&d, "plan_update", json!({ "id": 1, "text": "Довести задачу #1 ● до слияния", "status": "waiting", "waiting_for": "owner", "question": "Влить MR?" })).await.unwrap();
+    autopilot::on_turn_end(&d, "mega", "жду тебя", 1, 0, true);
+    assert_eq!(autopilot::stall_reason(&d, "mega"), None);
     // На паузе запасной таймер молчит.
     let n = e.fake.sent_to(&cur.id).len();
     autopilot::set_paused(&d, "mega", true);
     autopilot::on_turn_end(&d, "mega", "жду", 1, 0, true);
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(e.fake.sent_to(&cur.id).len(), n);
+}
+
+/// Режим actionable (по умолчанию): «ход закончен» на автопути при ждущем плане не будит, а ложится
+/// во входящие и приходит пачкой с ближайшим ходом; вопрос агента будит, как раньше.
+#[tokio::test]
+async fn actionable_mode_holds_quiet_events_for_next_turn() {
+    let e = env(3600);
+    project_settings(&e, json!({ "curatorWake": { "debounceSeconds": 1, "fallbackMinutes": 0 } }));
+    let d = e.desk.clone();
+    let cur = session::ensure_curator(&d, "mega", None).await.unwrap();
+    let t = engine::create_task(&d, "mega", new_task("долгая")).await.unwrap();
+    engine::move_task(&d, "mega", &t.id, "move_to_planning", true).await.unwrap();
+    settle().await;
+    let s = sid(&e, &t.id);
+    tool(&d, "plan_set", json!({ "steps": ["Довести долгую задачу до слияния"] })).await.unwrap();
+    tool(&d, "plan_step", json!({ "id": 1, "status": "waiting", "note": "ждём агента #1" })).await.unwrap();
+    autopilot::on_turn_end(&d, "mega", "жду агента", 1, 0, true);
+    let before = e.fake.sent_to(&cur.id).len();
+    // План готов → Running (сама): автопуть, без хода куратора.
+    e.fake.finish_turn(&s, "план: шаги");
+    wait_task(&e, &t.id, |t| t.status == "running").await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(e.fake.sent_to(&cur.id).len(), before, "тихие события не будят: {:?}", &e.fake.sent_to(&cur.id)[before..]);
+    let inbox: Vec<String> = d.board.get("mega").curator.inbox.iter().map(|n| n.text.clone()).collect();
+    assert!(inbox.iter().any(|n| n.contains("ход закончен")) && inbox.iter().any(|n| n.contains("Running (сама)")), "{inbox:?}");
+    // Вопрос агента будит, и тихое приходит с ним пачкой; входящие пусты.
+    session::curator_note(&d, "mega", &t.id, "вопрос агента: какой порт?", true).await;
+    assert!(wait_until(|| e.fake.sent_to(&cur.id).len() > before, 3000).await);
+    let m = e.fake.sent_to(&cur.id).last().unwrap().clone();
+    assert!(m.contains("какой порт?") && m.contains("Quiet board events") && m.contains("Running (сама)"), "{m}");
+    assert!(d.board.get("mega").curator.inbox.is_empty());
+}
+
+/// Подписка wake_on: отчёт #N будит куратора (без подписки — нет) и снимается; последняя готовая
+/// задача ждущего пункта с «#N ●» будит его без подписки.
+#[tokio::test]
+async fn subscription_and_waiting_step_wake_curator() {
+    let e = env(3600);
+    project_settings(&e, json!({ "curatorWake": { "debounceSeconds": 1, "fallbackMinutes": 0 } }));
+    let d = e.desk.clone();
+    let cur = session::ensure_curator(&d, "mega", None).await.unwrap();
+    let a = engine::create_task(&d, "mega", new_task("первая")).await.unwrap();
+    let b = engine::create_task(&d, "mega", new_task("вторая")).await.unwrap();
+    let report = |id: String, text: &'static str| {
+        let d = d.clone();
+        async move { session::curator_note_files(&d, "mega", &id, text, super::wake::Wake::Report, &[]).await }
+    };
+    // Без подписки отчёт не будит.
+    report(a.id.clone(), "отчёт агента: четверть").await;
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert!(events_sent(&e, &cur.id).is_empty());
+    let r = tool(&d, "wake_on", json!({ "task": "#1", "on": "report", "why": "проверить половину" })).await.unwrap();
+    assert!(r["added"].as_str().unwrap().contains("#1: отчёт"), "{r}");
+    assert_eq!(tool(&d, "get_state", json!({})).await.unwrap()["wake"]["subscriptions"].as_array().unwrap().len(), 1);
+    report(a.id.clone(), "отчёт агента: половина").await;
+    assert!(wait_until(|| !events_sent(&e, &cur.id).is_empty(), 3000).await, "{:?}", e.fake.sent_to(&cur.id));
+    let m = events_sent(&e, &cur.id).remove(0);
+    assert!(m.contains("половина") && m.contains("разбудило") && m.contains("четверть"), "{m}");
+    assert!(d.board.memory.get("mega", &Agent::Curator).auto.subs.is_empty(), "подписка снята");
+    // Ждущий пункт с двумя задачами: первая в Done — тихо, вторая — будит.
+    tool(&d, "plan_set", json!({ "steps": ["Две задачи #1 ● #2 ●"] })).await.unwrap();
+    tool(&d, "plan_step", json!({ "id": 1, "status": "waiting" })).await.unwrap();
+    autopilot::on_turn_end(&d, "mega", "жду", 1, 0, true);
+    let n = events_sent(&e, &cur.id).len();
+    d.board.update_task("mega", &a.id, |t| t.status = "done".into()).unwrap();
+    session::curator_note(&d, "mega", &a.id, "влита и в Done", false).await;
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert_eq!(events_sent(&e, &cur.id).len(), n, "{:?}", events_sent(&e, &cur.id));
+    d.board.update_task("mega", &b.id, |t| t.status = "done".into()).unwrap();
+    session::curator_note(&d, "mega", &b.id, "влита и в Done", false).await;
+    assert!(wait_until(|| events_sent(&e, &cur.id).len() > n, 3000).await, "{:?}", e.fake.sent_to(&cur.id));
+    assert!(events_sent(&e, &cur.id).last().unwrap().contains("все задачи готовы"));
 }

@@ -126,6 +126,7 @@ pub fn task_prompt(ctx: &ProjectCtx, t: &Task, base: &str, instructions: &str, s
     });
     s.push_str("\nPhases arrive as messages in this same session: Planning — plan only (directions go to plan_set); Running — the work; Review — self-check and summary.");
     s.push_str("\nCommunication (tools mcp__slvs__): ask_curator — a question to the curator (the answer comes as a message, or at once with wait_secs); report — news and summary to the curator (screenshots and files go in files; the curator sees them as images and shows the owner); list_peers, message_peer, read_peer_output — only with tasks the curator allowed.");
+    s.push_str(&format!("\n{}", crate::secret_files::PROMPT_LINE));
     s.push_str(&format!("\n{}", crate::task_progress::SELF_ESTIMATE_INSTRUCTION));
     s.push_str(&super::memory::plan_rules(super::memory::TASK_CAP));
     s.push_str(&format!("\n{CALL_ECONOMY}"));
@@ -159,7 +160,7 @@ fn task_prompt_short(ctx: &ProjectCtx, t: &Task, base: &str, instructions: &str,
         base,
         t.repo.as_deref().unwrap_or("?"),
     ));
-    s.push_str("\nBoard tools (mcp__slvs__): plan_set/plan_update/plan_step/plan_insert — your agenda of up to 5 milestones, shown at the top of every message; get_state/update_state — notes that survive compaction and model switches; ask_curator and report — the curator, who relays to the owner; list_peers, message_peer, read_peer_output — only with tasks the curator allowed.");
+    s.push_str("\nBoard tools (mcp__slvs__): plan_set/plan_update/plan_step/plan_insert — your agenda of up to 5 milestones, shown at the top of every message; get_state/update_state — notes that survive compaction and model switches; ask_curator and report — the curator, who relays to the owner; list_peers, message_peer, read_peer_output — only with tasks the curator allowed; request_secret_file — a secret into a file via the owner's hidden form (never ask for secrets in chat).");
     s.push_str(&format!("\n{}", crate::task_progress::SELF_ESTIMATE_INSTRUCTION));
     s.push_str(if ctx.work.mr_links {
         "\nGit: commit to the task branch only; no push, merge or branch switch — the panel merges and opens PRs per the project policy."
@@ -201,7 +202,8 @@ Every task pays a queue wait, its own context, planning, review and merge gates 
 {estimate}Write acceptance criteria for every task — the acceptance parameter of create_task: «готово, когда…» (verifiable: what works, which checks are green, what the owner sees). The agent builds its plan and its review on them, and the panel its independent review before merge.\n\
 Pass the owner's files from this chat (paths under «Вложения:») and project files to tasks in attachments — the panel copies them to the agent (the agent sees images as images). Put data and decisions in the description or in send_to_task.\n\
 You see screenshots and files from agent reports (report, ask_curator) in the note; when they matter to the owner (a result, an error on screen, a question), show them with show_image(path of that same file, caption) or share_file: no copy needed, the panel shows the existing file.\n\
-Telegram (send_telegram): for when the owner is away from the panel and there is an important result, a blocker or a question for them, not for board events or every step. Messages «[из Telegram] …» are the owner's replies from Telegram: the final text of that turn goes back to Telegram by itself, so it needs no send_telegram.\n\
+A secret that must land in a file (.env, key file, config): request_secret_file(path, fields) — the owner types the values into a hidden form, the panel writes the file; never ask for secrets in chat.\n\
+Telegram (send_telegram): for when the owner is away from the panel and there is an important result, a blocker or a question for them, not for board events or every step. Messages «[из Telegram] …» are the owner's replies from Telegram: the final text of that turn goes back to Telegram by itself, so it needs no send_telegram. While the owner is at the panel send_telegram is not delivered (sent: false): say it in the chat reply; owner_asked: true only when the owner explicitly asked for a Telegram message.\n\
 Notes «[доска]» in the chat are written by the panel: an agent finished a phase, asked, stalled or crashed. React: answer the agent (send_to_task), advance the task (move_task) or briefly report to the owner.\n\
 Agents talk only to you; to each other only after allow_talk.\n\
 Note «агент просит разрешение (запрос <id>)»: ordinary work inside the task worktree and /tmp is already allowed without you, so what reaches you is usually outside it or unclear. Decide with answer_permission: allow ordinary task work, deny with a reason when the agent goes where it should not (other projects, the main tree instead of the worktree), escalate when the owner is needed — for ОПАСНО (sudo, deleting outside the project, rewriting git history, keys) whenever in doubt. Publishing under git ask (push, PR/MR) goes to the owner directly.\n\
@@ -210,7 +212,7 @@ A task has a number (#12): the owner refers to tasks by it; in tools you may wri
 {merge}\n\
 Retell agents' results to the owner briefly.{plan}\n\
 Ask the owner about a plan item as text in the chat and mark that item: plan_update(id, status: \"waiting\", waiting_for: \"owner\", question: the question) — continue the other items it does not block; the answer will land in the item. AskUserQuestion — only when you cannot go on at all without an answer.\n\
-Active mode: while the plan has open items and the model is available, the panel wakes you after each turn («[S.L.V.S.] Continue with the plan»). When all open items wait for others, mark them waiting (an item handed to tasks — with marks #N ●), and the panel waits: board events (reports, phases, finished tasks) arrive in one message and wake you. An item waiting for an external CI run (GitHub Actions): plan_step(id, waiting, ci_run: the run URL) — the panel watches the run and posts its result; no own `gh run watch` loop.\n{economy}{know}{style}",
+Active mode: while the plan has open items and the model is available, the panel wakes you after each turn («[S.L.V.S.] Continue with the plan»). When all open items wait for others, mark them waiting (an item handed to tasks — with marks #N ●), and the panel waits for board events. An item waiting for an external CI run (GitHub Actions): plan_step(id, waiting, ci_run: the run URL) — the panel watches the run and posts its result; no own `gh run watch` loop. Only events that need you wake you (questions, permissions, failures, returns, merge conflicts, CI); quiet ones (auto phase moves, merged → Done, reports) come in one batch with your next turn. To be woken by one: wake_on(task: #N, on: done | report | <status>) or wake_on(step: id); an item waiting with #N ● wakes you when its last task is done. Reminder or «remind me at 10»: wake_at(at | in_minutes, reason), repeating — every / daily.\n{economy}{know}{style}",
         name = ctx.name,
         estimate = crate::ext::CURATOR_ESTIMATE,
         plan = super::memory::plan_rules(super::memory::CURATOR_CAP),

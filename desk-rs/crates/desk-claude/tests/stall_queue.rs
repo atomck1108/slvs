@@ -165,6 +165,23 @@ async fn message_during_turn_goes_to_cli_immediately() {
     env.manager.close(&state.id);
 }
 
+/// CLI сам начинает ход без сообщения (досчиталась фоновая команда): сессия снова «работает»
+/// до итога — по статусу считает счётчик занятых в шапке.
+#[tokio::test]
+async fn turn_started_by_cli_itself_is_running() {
+    let env = Env::new();
+    let state = env.create().await;
+    let mut rx = env.manager.subscribe_channel(&state.id).unwrap();
+    env.manager.send(&state.id, "selfturn 300", None, &[]).unwrap();
+    until_state(&mut rx, "first idle", |s| s.status == SessionStatus::Idle && s.turn.is_none()).await;
+    let st = until_state(&mut rx, "self turn", |s| s.status == SessionStatus::Running).await;
+    assert!(st.turn.is_some(), "{st:?}");
+    until_item(&mut rx, "reply", |i| matches!(i, ChatItem::Assistant { streaming: false, text, .. } if text == "фон готов")).await;
+    until_state(&mut rx, "idle again", |s| s.status == SessionStatus::Idle && s.turn.is_none()).await;
+    assert!(log_text(&env, &state.id).contains("ход начат CLI сам"));
+    env.manager.close(&state.id);
+}
+
 #[tokio::test]
 async fn rejected_images_are_reported_and_remembered() {
     let env = Env::new();

@@ -86,8 +86,9 @@ pub fn watch_task(desk: &Arc<Desk>, pid: &str, task_id: &str, session_id: &str) 
                             continue;
                         }
                         let what = title.unwrap_or_else(|| format!("разрешить {tool_name}?"));
-                        set_phase(&desk, &pid, &task_id, "blocked", Some(what.clone()));
-                        curator_note(&desk, &pid, &task_id, &format!("ждёт решения владельца: {what}"), false).await;
+                        let why = format!("{}{what}", super::super::permits::WAIT_OWNER);
+                        set_phase(&desk, &pid, &task_id, "blocked", Some(why.clone()));
+                        curator_note(&desk, &pid, &task_id, &why, super::super::wake::Wake::Act).await;
                     }
                     ChatItem::Result { .. } if super::super::context::take_compacting(&sid) => {
                         // Итог `/compact` панели: не фаза (автопуть, отчёт, прогресс и защита от петли

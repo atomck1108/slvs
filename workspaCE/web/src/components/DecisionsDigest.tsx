@@ -29,11 +29,13 @@ export function DigestQuestions({ digest }: { digest: string }) {
     void load();
   }, [load]);
 
-  const answer = async (q: OwnerQuestion, decision?: 'allow' | 'deny') => {
+  const answer = async (q: OwnerQuestion, decision?: 'allow' | 'deny' | 'dismiss') => {
     setBusy(q.id);
     setError(null);
     try {
-      await api(`/api/decisions/${encodeURIComponent(q.id)}/answer`, { json: { text: drafts[q.id] ?? '', decision, by: 'ui' } });
+      const id = encodeURIComponent(q.id);
+      if (decision === 'dismiss') await api(`/api/decisions/${id}/dismiss`, { method: 'POST' });
+      else await api(`/api/decisions/${id}/answer`, { json: { text: drafts[q.id] ?? '', decision, by: 'ui' } });
       await load();
     } catch (e) {
       setError(errorText(e));
@@ -84,13 +86,23 @@ export function DigestQuestions({ digest }: { digest: string }) {
                   </button>
                 </>
               ) : (
-                <button
-                  className="btn primary small"
-                  disabled={busy === q.id || !(drafts[q.id] ?? '').trim()}
-                  onClick={() => void answer(q)}
-                >
-                  {t('stats.decisions.reply')}
-                </button>
+                <>
+                  <button
+                    className="btn primary small"
+                    disabled={busy === q.id || !(drafts[q.id] ?? '').trim()}
+                    onClick={() => void answer(q)}
+                  >
+                    {t('stats.decisions.reply')}
+                  </button>
+                  <button
+                    className="btn ghost small"
+                    disabled={busy === q.id}
+                    title={t('stats.decisions.dismissHint')}
+                    onClick={() => void answer(q, 'dismiss')}
+                  >
+                    {t('stats.decisions.dismiss')}
+                  </button>
+                </>
               )}
             </div>
           )}

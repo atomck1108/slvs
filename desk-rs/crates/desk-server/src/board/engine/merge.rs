@@ -125,7 +125,7 @@ pub(in super::super) async fn auto_merge(desk: &Arc<Desk>, ctx: &ProjectCtx, t: 
                 session::curator_note(desk, &ctx.id, &t.id, &format!("не вливается ({e:#}) — встала, нужен ты или владелец"), true).await;
                 return;
             }
-            session::curator_note(desk, &ctx.id, &t.id, &format!("слияние не прошло ({e:#}) → агенту на исправление, попытка {attempts}"), false).await;
+            session::curator_note(desk, &ctx.id, &t.id, &format!("слияние не прошло ({e:#}) → агенту на исправление, попытка {attempts}"), super::super::wake::Wake::Act).await;
             let extra = format!(
                 "Слияние ветки задачи в {base} не прошло: {e:#}\nВлей {base} в свою ветку (`git merge {base}` в своём worktree), разреши конфликты, закоммить всё, прогони проверки и снова доведи задачу до Review.{}",
                 super::super::qa::on_return(desk, &ctx.id, &t.id, super::super::metrics::RET_MERGE, &text).await

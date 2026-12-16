@@ -13,6 +13,7 @@ import { PermissionItem } from './Permission.tsx';
 import { ReplyTextContext } from './replyText.ts';
 import { type Answer, TypingDots, TimeStamp } from './basics.tsx';
 import { Thumb, SharedMediaView, ReadThumbs } from './media.tsx';
+import { OpenDetails } from './openState.tsx';
 import { ToolItem } from './tools.tsx';
 
 /** Пока ответ печатается, markdown разбирается заново не чаще раза в STREAM_RENDER_MS (весь текст каждый раз). */
@@ -327,10 +328,13 @@ export const ChatItemView = memo(function ChatItemView({
       );
     case 'thinking':
       return (
-        <details className="thinking">
-          <summary>{t('chat.item.thinking')}</summary>
+        <OpenDetails
+          id={item.id}
+          className="thinking"
+          summary={t('chat.item.thinking')}
+        >
           <div className="small">{item.text}</div>
-        </details>
+        </OpenDetails>
       );
     case 'tool': {
       const media = sharedMedia(item);

@@ -2532,6 +2532,7 @@ async fn chat_sessions_get_slvs_mcp_with_show_tools_only() {
     let chat_file = setup.mcp_configs.iter().find(|f| f.ends_with("mega-chat.json")).cloned().expect("MCP slvs у чата");
     assert!(setup.allowed_tools.iter().any(|t| t == "mcp__slvs__show_image"));
     assert!(setup.append.contains("show_image"));
+    assert!(setup.allowed_tools.iter().any(|t| t == "mcp__slvs__request_secret_file") && setup.append.contains("request_secret_file"));
     let file: Value = serde_json::from_str(&std::fs::read_to_string(&chat_file).unwrap()).unwrap();
     let token = file["mcpServers"]["slvs"]["headers"]["Authorization"].as_str().unwrap().strip_prefix("Bearer ").unwrap().to_string();
     let who = d.board.caller(&token).unwrap();
@@ -2543,7 +2544,7 @@ async fn chat_sessions_get_slvs_mcp_with_show_tools_only() {
     // Своя доска у проекта: чат её видит и делает с задачами то же, что кнопки (без удаления; `actions.rs`).
     assert_eq!(
         names,
-        vec!["show_image", "share_file", "list_tasks", "get_task", "create_task", "start_task", "move_task", "open_pr", "cancel_task", "set_priority", "freeze_task"]
+        vec!["show_image", "share_file", "request_secret_file", "list_tasks", "get_task", "create_task", "start_task", "move_task", "open_pr", "cancel_task", "set_priority", "freeze_task"]
     );
     assert!(call(d, &who, "list_tasks", json!({})).await.is_ok());
     assert!(call(d, &who, "move_task", json!({ "task_id": "x", "action": "move_to_planning" })).await.is_err(), "нет такой задачи");

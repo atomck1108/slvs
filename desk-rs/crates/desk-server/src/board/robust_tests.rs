@@ -396,13 +396,29 @@ async fn batch_window_collects_questions_into_one_card_and_one_push() {
     assert_eq!(d.board.decisions.pushes.load(Ordering::SeqCst), 1, "один push на пачку");
     assert_eq!(crate::approvals::push_new_payload(&ds[0])["actions"][0]["action"], "open");
     assert_eq!(d.board.decisions.of_digest(&ds[0].id).len(), 3);
-    // Срочное — сразу, своей карточкой, мимо окна.
+    // Срочное — сразу, мимо окна; неотвеченное из прежней карточки проекта переезжает в новую, прежняя закрывается.
+    let first = ds[0].id.clone();
     decisions::submit(&d, q(Target::Task { task: "t3".into() }, "бюджет исчерпан — остановлена"), true).unwrap();
     for _ in 0..20 {
         settle().await;
     }
-    assert_eq!(digests(&e).len(), 2);
+    let ds = digests(&e);
+    assert_eq!(ds.len(), 1, "у проекта одна карточка");
+    assert_ne!(ds[0].id, first);
+    assert_eq!(ds[0].tool_name, "Нужны решения (4)");
+    assert_eq!(d.board.decisions.of_digest(&ds[0].id).len(), 4);
+    assert!(d.board.decisions.of_digest(&first).is_empty());
+    assert_eq!(d.approvals.get(&first).unwrap().state, crate::approvals::ApprovalState::Answered);
     assert_eq!(d.board.decisions.pushes.load(Ordering::SeqCst), 2);
+    // Закрыть без ответа: вопрос никуда не уходит и тем же текстом больше не всплывает; разрешение так не закрыть.
+    let qs = d.board.decisions.of_digest(&ds[0].id);
+    let plan = qs.iter().find(|x| matches!(x.target, Target::Plan { .. })).unwrap();
+    let permit = qs.iter().find(|x| matches!(x.target, Target::Permit { .. })).unwrap();
+    assert!(decisions::dismiss(&d, &permit.id, "ui").is_err());
+    decisions::dismiss(&d, &plan.id, "ui").unwrap();
+    assert!(d.board.decisions.get(&plan.id).unwrap().answered.is_some());
+    assert!(decisions::submit(&d, q(Target::Plan { item: 1 }, "Какой домен? (уточнил)"), false).is_none());
+    assert!(decisions::submit(&d, q(Target::Plan { item: 1 }, "Какой домен для API?"), false).is_some());
 }
 
 #[tokio::test]
@@ -481,6 +497,96 @@ async fn question_answered_elsewhere_leaves_the_card() {
     super::permits::forget(&d, "r5");
     assert!(d.board.decisions.open().is_empty());
     assert_eq!(d.approvals.get(&card.id).unwrap().state, ApprovalState::Answered);
+}
+
+/// Перезапуск панели: новый `Desk` на тех же данных (доска, план куратора, `decisions.json`), как при старте
+/// (`server.rs`: `recover`, затем `restore_after_restart`).
+async fn restart(e: &Env, after_restart: bool) -> (std::sync::Arc<crate::Desk>, std::sync::Arc<super::tests::Fake>) {
+    for _ in 0..3 {
+        settle().await;
+    }
+    assert!(e.desk.board.flush(std::time::Duration::from_secs(5)), "доска записана");
+    let mut cfg = (*e.desk.config()).clone();
+    cfg.resume.after_restart = after_restart;
+    let d = crate::Desk::new(e.desk.paths.clone(), cfg, e.desk.env.clone());
+    let fake = std::sync::Arc::new(super::tests::Fake::default());
+    d.set_claude(fake.clone());
+    engine::recover(&d);
+    decisions::restore_after_restart(&d).await;
+    (d, fake)
+}
+
+#[tokio::test]
+async fn owner_questions_survive_restart_dismissed_and_stale_do_not() {
+    let e = env_d(120);
+    let d = e.desk.clone();
+    d.board.memory.update("mega", &Agent::Curator, |m| {
+        for (id, q) in [(1, "Какой домен?"), (2, "Какой цвет кнопки?"), (3, "Уже не важно?")] {
+            m.plan.steps.push(Step { id, text: format!("Пункт {id}"), status: "waiting".into(), waiting_for: Some("owner".into()), question: Some(q.into()), ..Default::default() });
+        }
+        m.plan.next_id = 4;
+    });
+    decisions::sync_plan(&d, "mega");
+    // Четыре задачи у владельца: первая стоит на запросе разрешения (процесс CLI умрёт с панелью),
+    // вторая ждёт ответа, третья потом ушла в Done, четвёртую владелец закроет без ответа.
+    let mut ids = Vec::new();
+    for n in 1..=4 {
+        let t = engine::create_task(&d, "mega", new_task(&format!("задача {n}"))).await.unwrap();
+        engine::move_task(&d, "mega", &t.id, "move_to_running", true).await.unwrap();
+        ids.push(t.id);
+    }
+    settle().await;
+    for id in &ids[1..] {
+        engine::move_task(&d, "mega", id, "escalate_to_user", false).await.unwrap();
+    }
+    d.board.update_task("mega", &ids[0], |t| {
+        t.phase_status = Some("blocked".into());
+        t.blocked_reason = Some(format!("{}Bash: make lint", super::permits::WAIT_CURATOR));
+    })
+    .unwrap();
+    d.board.update_task("mega", &ids[2], |t| t.status = "done".into()).unwrap();
+    let card = decisions::flush(&d, "mega", None).await.unwrap();
+    let qs = d.board.decisions.of_digest(&card.id);
+    let id_of = |key: &str| qs.iter().find(|q| q.key() == key).unwrap().id.clone();
+    decisions::dismiss(&d, &id_of("plan:mega:2"), "ui").unwrap();
+    decisions::dismiss(&d, &id_of(&format!("task:mega:{}", ids[3])), "ui").unwrap();
+    // Пункт 3 больше не ждёт владельца.
+    d.board.memory.update("mega", &Agent::Curator, |m| m.plan.steps[2].status = "done".into());
+
+    let (d2, fake2) = restart(&e, true).await;
+    let mut open: Vec<String> = d2.board.decisions.open().iter().map(|q| q.key()).collect();
+    open.sort();
+    assert_eq!(open, vec!["plan:mega:1".to_string(), format!("task:mega:{}", ids[1])], "ждёт владельца сейчас — и только это");
+    let cards: Vec<_> = d2.approvals.pending().into_iter().filter(|a| a.kind == ApprovalKind::Digest).collect();
+    assert_eq!(cards.len(), 1, "одна карточка на проект");
+    assert_eq!(cards[0].tool_name, "Нужны решения (2)");
+    assert_eq!(d2.board.decisions.pushes.load(Ordering::SeqCst), 0, "о вопросах уже уведомляли — без push");
+    // Задача на разрешении: ход прерван перезапуском — продолжение поднимет агента, он спросит снова.
+    let tp = d2.board.task("mega", &ids[0]).unwrap();
+    assert_eq!(tp.phase_status.as_deref(), Some("exited"));
+    assert!(tp.blocked_reason.as_deref().unwrap().starts_with(engine::RESTART_PERMIT_REASON), "{:?}", tp.blocked_reason);
+    let acts = crate::resume::plan(&d2, None, chrono::Utc::now());
+    assert!(acts.contains(&crate::resume::Action::Task { project: "mega".into(), task: ids[0].clone() }), "{acts:?}");
+    // Ответы — туда же, куда до перезапуска.
+    let q_of = |key: &str| d2.board.decisions.open().into_iter().find(|q| q.key() == key).unwrap().id;
+    let r = decisions::answer(&d2, &q_of("plan:mega:1"), "example.org", None, "ui").await.unwrap();
+    assert_eq!(r["routed"], "plan");
+    assert_eq!(d2.board.memory.get("mega", &Agent::Curator).plan.steps[0].answer.as_deref(), Some("example.org"));
+    let r = decisions::answer(&d2, &q_of(&format!("task:mega:{}", ids[1])), "Да, удаляй", None, "ui").await.unwrap();
+    assert_eq!(r["routed"], "task");
+    assert!(fake2.sent.lock().unwrap().iter().any(|(_, m)| m.ends_with("Да, удаляй")), "ответ — агенту задачи");
+
+    // Ещё перезапуск, продолжение выключено: закрытое без ответа и отвеченное не всплывают,
+    // а задача на разрешении — пунктом, ответ на который её продолжит.
+    let (d3, fake3) = restart(&e, false).await;
+    let open = d3.board.decisions.open();
+    let keys: Vec<String> = open.iter().map(|q| q.key()).collect();
+    assert_eq!(keys, vec![format!("task:mega:{}", ids[0])], "отвеченное (пункт 1, задача 2) не всплывает");
+    let qp = open.iter().find(|q| q.key() == format!("task:mega:{}", ids[0])).unwrap();
+    assert!(qp.text.contains("запросе разрешения") && qp.text.contains("make lint"), "{}", qp.text);
+    let r = decisions::answer(&d3, &qp.id, "продолжай", None, "ui").await.unwrap();
+    assert_eq!(r["routed"], "task");
+    assert!(fake3.sent.lock().unwrap().iter().any(|(_, m)| m.ends_with("продолжай")));
 }
 
 // ---------- карточки правил на телефоне ----------

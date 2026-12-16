@@ -27,6 +27,17 @@ use crate::Desk;
 use super::session::{self, curator_note};
 use super::{BoardConfig, ProjectCtx};
 
+/// Причина `blocked` задачи, чей агент ждёт разрешения владельца: «ждёт решения владельца: <что>».
+pub const WAIT_OWNER: &str = "ждёт решения владельца: ";
+/// То же, пока запрос у куратора.
+pub const WAIT_CURATOR: &str = "ждёт куратора: ";
+
+/// Задача стоит на запросе разрешения: что запрошено. После перезапуска панели процесса CLI, который
+/// ждал ответа, нет — `engine::recover` переводит такие задачи в «прервана перезапуском».
+pub fn waiting_permit(blocked_reason: &str) -> Option<&str> {
+    blocked_reason.strip_prefix(WAIT_OWNER).or_else(|| blocked_reason.strip_prefix(WAIT_CURATOR))
+}
+
 /// Кому решать запрос.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -85,9 +96,9 @@ pub async fn on_new(desk: &Arc<Desk>, request: ApprovalRequest, project_name: St
         Route::Owner => {
             // Заметку «ждёт владельца» у проектов без маршрута пишет наблюдатель задачи (`watch_task`).
             if let (Some(t), true) = (&task, ctx.as_ref().is_some_and(|c| enabled(&desk.config().board, c))) {
-                let what = format!("ждёт решения владельца: {}", request.what);
+                let what = format!("{WAIT_OWNER}{}", request.what);
                 session::set_phase(desk, &request.project_id, t, "blocked", Some(what.clone()));
-                curator_note(desk, &request.project_id, t, &what, false).await;
+                curator_note(desk, &request.project_id, t, &what, super::wake::Wake::Act).await;
             }
             crate::approvals::on_new(desk, request, project_name).await;
         }
@@ -105,7 +116,7 @@ pub async fn on_new(desk: &Arc<Desk>, request: ApprovalRequest, project_name: St
                 Pending { project: pid.clone(), task: task.clone(), request, project_name, since: Instant::now() },
             );
             desk.board.log(&pid, &task, "permit", &format!("разрешение {id} → куратору: {what}"));
-            session::set_phase(desk, &pid, &task, "blocked", Some(format!("ждёт куратора: {what}")));
+            session::set_phase(desk, &pid, &task, "blocked", Some(format!("{WAIT_CURATOR}{what}")));
             session::changed(desk, &pid);
             curator_note(desk, &pid, &task, &note, true).await;
             let (d, timeout) = (desk.clone(), desk.config().board.permit_timeout);
@@ -155,9 +166,9 @@ async fn escalate(desk: &Arc<Desk>, mut p: Pending, why: &str) {
     // Владелец видит в уведомлении, почему запрос у него: «куратор отдал владельцу: <причина>».
     p.request.escalated = Some(why.to_string());
     desk.board.log(&p.project, &p.task, "permit", &format!("разрешение {} → владельцу: {why}", p.request.request_id));
-    session::set_phase(desk, &p.project, &p.task, "blocked", Some(format!("ждёт решения владельца: {what}")));
+    session::set_phase(desk, &p.project, &p.task, "blocked", Some(format!("{WAIT_OWNER}{what}")));
     session::changed(desk, &p.project);
-    curator_note(desk, &p.project, &p.task, &format!("запрос {} ({what}) ушёл владельцу: {why}", p.request.request_id), false).await;
+    curator_note(desk, &p.project, &p.task, &format!("запрос {} ({what}) ушёл владельцу: {why}", p.request.request_id), super::wake::Wake::Act).await;
     // Не срочное — в карточку «Нужны решения» вместе с другими вопросами (`decisions.rs`).
     if super::decisions::permit_escalated(desk, &p.task, &p.request, &p.project_name) {
         return;

@@ -1,5 +1,5 @@
 //! Telegram против поддельного Bot API (локальный axum): привязка, чужие, карточки и кнопки,
-//! подтверждение опасного, решение в панели, текстовый ответ, 429, токен нигде не виден; карточка
+//! опасное одним нажатием, решение в панели, текстовый ответ, 429, токен нигде не виден; карточка
 //! новой версии: одна на версию, «Обновить» без второго процесса, итог, «Позже», `/update`.
 
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -142,6 +142,11 @@ impl std::io::Write for LogBuf {
     }
 }
 
+/// Настройки без задержки карточек (тесты ждут их сразу).
+fn instant() -> super::Settings {
+    super::Settings { delay_min: 0, ..Default::default() }
+}
+
 async fn start(paired: bool) -> T {
     // Журнал этого потока (тесты — на одном потоке tokio): проверка, что токен в него не попал.
     let logs = Arc::new(Mutex::new(Vec::new()));
@@ -158,6 +163,7 @@ async fn start(paired: bool) -> T {
     tg.set_api(&format!("http://{addr}"), 1, Duration::from_millis(150));
     super::spawn(&e.desk);
     tg.set_token(TOKEN).unwrap();
+    tg.set_settings(instant());
     let t = T { e, fake, base: format!("http://{addr}"), logs, _log_guard: guard };
     if paired {
         let code = tg.start_pairing().unwrap();
@@ -288,26 +294,18 @@ async fn permission_card_tap_resolves_with_by_telegram() {
 }
 
 #[tokio::test]
-async fn danger_needs_second_tap() {
+async fn danger_allowed_with_one_tap() {
     let t = start(true).await;
     let a = add(&t, req("d1", "git push --force origin main", true));
     wait(|| card_text(&t, "🔴 Опасное действие"), "опасная карточка").await;
     assert!(card_text(&t, "опасное действие — решает только владелец"));
-    t.fake.tap(OWNER, &button(&t, "Разрешить…"));
-    wait(|| edited(&t, "Точно разрешить?").is_some(), "подтверждение").await;
-    assert_eq!(t.e.desk.approvals.get(&a.id).unwrap().state, ApprovalState::Pending, "одного нажатия мало");
-    assert!(t.e.fake.answers.lock().unwrap().is_empty());
-    // «Отмена» возвращает кнопки, второе «Да» без первого не разрешает.
-    t.fake.tap(OWNER, &button(&t, "Отмена"));
-    wait(|| t.fake.calls("editMessageText").last().is_some_and(|b| !b["text"].as_str().unwrap().contains("Точно")), "отмена").await;
-    t.fake.tap(OWNER, &button(&t, "Разрешить…"));
-    wait(|| t.fake.calls("editMessageText").last().is_some_and(|b| b["text"].as_str().unwrap().contains("Точно")), "снова подтверждение").await;
-    t.fake.tap(OWNER, &button(&t, "Да, точно разрешить"));
-    wait(|| t.e.desk.approvals.get(&a.id).unwrap().state == ApprovalState::Allowed, "разрешено").await;
+    t.fake.tap(OWNER, &button(&t, "Разрешить"));
+    wait(|| t.e.desk.approvals.get(&a.id).unwrap().state == ApprovalState::Allowed, "разрешено одним нажатием").await;
     assert_eq!(t.e.desk.approvals.get(&a.id).unwrap().by.as_deref(), Some("telegram"));
+    assert!(edited(&t, "Точно").is_none(), "без второго вопроса");
     // Режим «только в панели»: кнопки «Разрешить» нет вовсе.
     let tg = t.e.desk.telegram.clone();
-    tg.set_settings(super::Settings { danger: super::DangerMode::Off, ..Default::default() });
+    tg.set_settings(super::Settings { danger: super::DangerMode::Off, ..instant() });
     add(&t, req("d2", "sudo rm -rf /opt/x", true));
     wait(|| card_text(&t, "sudo rm"), "вторая опасная").await;
     let msg = t.fake.calls("sendMessage").into_iter().find(|b| b["text"].as_str().unwrap().contains("sudo rm")).unwrap();
@@ -326,7 +324,7 @@ async fn resolved_elsewhere_edits_message() {
     wait(|| edited(&t, "✗ Отклонено (в панели)").is_some(), "правка после панели").await;
     // Выключенный вид не приходит.
     let tg = t.e.desk.telegram.clone();
-    let mut s = super::Settings::default();
+    let mut s = instant();
     s.kinds.insert("tool".into(), false);
     tg.set_settings(s);
     add(&t, req("r2", "make docs", false));
@@ -338,6 +336,10 @@ async fn resolved_elsewhere_edits_message() {
 async fn free_text_reply_answers_decisions_question() {
     let t = start(true).await;
     let d = t.e.desk.clone();
+    // «Нужны решения» по умолчанию выключены — включить.
+    let mut s = instant();
+    s.kinds.insert("digest".into(), true);
+    d.telegram.set_settings(s);
     d.board.memory.update("mega", &Agent::Curator, |m| {
         m.plan.steps.push(Step { id: 1, text: "Выбрать домен".into(), status: "waiting".into(), waiting_for: Some("owner".into()), question: Some("Какой домен?".into()), ..Default::default() });
         m.plan.next_id = 2;
@@ -573,7 +575,7 @@ async fn update_command_and_later() {
 
 #[test]
 fn quiet_hours() {
-    let mut s = super::Settings::default();
+    let mut s = instant();
     assert!(!s.quiet_at(3 * 60));
     s.quiet = Some(super::Quiet { from: "23:00".into(), to: "08:00".into() });
     assert!(s.quiet_at(23 * 60 + 30) && s.quiet_at(3 * 60) && !s.quiet_at(8 * 60) && !s.quiet_at(12 * 60));
@@ -622,7 +624,7 @@ async fn send_telegram_prefix_quiet_hours_files_and_long_text() {
     // Тихие часы — сейчас: сообщения без звука.
     let now = chrono::Local::now();
     let hm = |d: chrono::DateTime<chrono::Local>| d.format("%H:%M").to_string();
-    tg.set_settings(super::Settings { quiet: Some(super::Quiet { from: hm(now - chrono::Duration::hours(1)), to: hm(now + chrono::Duration::hours(1)) }), ..Default::default() });
+    tg.set_settings(super::Settings { quiet: Some(super::Quiet { from: hm(now - chrono::Duration::hours(1)), to: hm(now + chrono::Duration::hours(1)) }), ..instant() });
     let r = send_telegram(&t, json!({ "text": "**Итог**: готово `make` ключ sk-live-1234567890abcdefgh" })).await.unwrap();
     let m = t.fake.calls("sendMessage").into_iter().find(|b| b["text"].as_str().unwrap_or("").contains("Куратор · Mega")).expect("сообщение куратора");
     assert_eq!(m["chat_id"], OWNER);
@@ -731,4 +733,34 @@ async fn curator_turn_from_telegram_replies() {
     let reply_id = t.e.desk.telegram.st.lock().unwrap().outbox.last().map(|o| o.message_id).unwrap();
     t.fake.message(OWNER, "спасибо", Some(reply_id));
     wait(|| to_curator(&t, "[из Telegram] спасибо").is_some(), "второй реплай").await;
+}
+
+/// Владелец в панели: новая карточка ждёт, решённая в панели так и не приходит; ушёл — приходит.
+/// `send_telegram` куратора не уходит, кроме явной просьбы и хода, начатого из Telegram.
+#[tokio::test]
+async fn owner_at_panel_holds_cards_and_curator_messages() {
+    let t = start(true).await;
+    let tg = t.e.desk.telegram.clone();
+    tg.owner_ping();
+    let a = add(&t, req("h1", "make held", false));
+    add(&t, req("h2", "make later", false));
+    tg.reconcile(&t.e.desk).await;
+    assert!(!card_text(&t, "make held") && !card_text(&t, "make later"), "владелец в панели — не шлём");
+    let r = crate::approvals::decide_as(&t.e.desk, &a.id, Decision::Deny, "ui".into()).await;
+    assert!(r.status().is_success());
+    let r = send_telegram(&t, json!({ "text": "итог в панели" })).await.unwrap();
+    assert_eq!(r["sent"], false, "{r}");
+    assert!(!card_text(&t, "итог в панели"));
+    send_telegram(&t, json!({ "text": "просил сам", "owner_asked": true })).await.unwrap();
+    assert!(card_text(&t, "просил сам"));
+    // Ход из Telegram: его сообщения уходят и при владельце в панели.
+    t.e.desk.telegram.tg_turns.lock().unwrap().insert("mega".into());
+    send_telegram(&t, json!({ "text": "ход из телеграма" })).await.unwrap();
+    assert!(card_text(&t, "ход из телеграма"));
+    // Ушёл (пинг старый) — нерешённая уходит, решённая — нет.
+    tg.owner_active_at.store(1, std::sync::atomic::Ordering::SeqCst);
+    tg.reconcile(&t.e.desk).await;
+    assert!(card_text(&t, "make later") && !card_text(&t, "make held"));
+    let day = tg.status_json()["sentDay"].clone();
+    assert_eq!((day["card"].as_u64(), day["curator"].as_u64()), (Some(1), Some(2)), "{day}");
 }

@@ -3,10 +3,12 @@
 //! сообщением «продолжай по плану» (с блоком плана, `memory.rs`), если есть пункт, по которому он
 //! может продолжать сам (не `waiting` и не отданный идущим задачам «#N ●»).
 //!
-//! Иначе куратор спит до события доски (`wake.rs`: отчёт, вопрос, фаза, задача готова или упала,
-//! разрешение ушло владельцу…) — оно будит его одним сообщением (`event_wake`). Запасной таймер
+//! Иначе куратор спит до события доски, которое требует его (`wake.rs`: вопрос, разрешение, сбой,
+//! возврат…), совпавшего с подпиской, или до своего будильника (`wake_subs.rs`) — оно будит его одним
+//! сообщением (`event_wake`, `alarm_wake`). Запасной таймер
 //! (`curatorWake.fallbackMinutes`, 10 мин) проверяет тишину: доска изменилась мимо заметок, задача
-//! закончила фазу и ждёт куратора, а пункт ждёт агента, которого нет, — разбудить.
+//! закончила фазу и ждёт куратора, а пункт ждёт агента, которого нет (и на него нет подписки или
+//! будильника), — разбудить.
 //!
 //! Не будит: на паузе (владелец), ход спросил владельца или ждёт разрешения, все открытые пункты
 //! ждут других (`waiting`), сработала защита от петли, модель недоступна (ждёт переключения или
@@ -83,6 +85,14 @@ pub struct AutoState {
     pub stopped: Option<String>,
     /// Почему сейчас не будит (ожидание, не стоп).
     pub waiting: Option<String>,
+    /// Подписки куратора на события задач и пунктов (`wake_on`, `wake_subs.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub subs: Vec<super::wake_subs::Sub>,
+    /// Будильники куратора (`wake_at`): переживают перезапуск, паузу и стоп.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alarms: Vec<super::wake_subs::Alarm>,
+    /// Последний выданный номер подписки или будильника.
+    pub wake_seq: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -165,6 +175,8 @@ pub fn on_turn_end(desk: &Arc<Desk>, pid: &str, last_text: &str, tools: usize, t
         schedule(desk, pid);
     }
     arm_fallback(desk, pid);
+    // Будильник, пришедший во время хода, — после него.
+    super::wake_subs::kick_alarms(desk, pid);
 }
 
 /// Владелец написал куратору: ожидающее пробуждение отменяется, стоп и счёт в час снимаются.
@@ -195,6 +207,7 @@ pub fn set_paused(desk: &Arc<Desk>, pid: &str, paused: bool) {
     if !paused {
         schedule(desk, pid);
         arm_fallback(desk, pid);
+        super::wake_subs::kick_alarms(desk, pid);
     }
 }
 
@@ -227,13 +240,35 @@ pub fn wants_events(desk: &Desk, pid: &str) -> bool {
     !m.auto.paused && m.auto.stopped.is_none() && !m.plan.active().is_empty()
 }
 
-/// Можно ли будить куратора сейчас; `Ok` — текст текущего пункта.
-pub async fn check(desk: &Arc<Desk>, pid: &str, s: &SessionState) -> Result<String, Block> {
-    check_mode(desk, pid, s, false).await
+/// Будить ли куратора подпиской или будильником: как [`wants_events`], но и при пустом плане.
+pub fn wants_forced(desk: &Desk, pid: &str) -> bool {
+    if desk.config().board.auto.continue_secs == 0 || !desk.config().board.memory.enabled {
+        return false;
+    }
+    let m = desk.board.memory.get(pid, &Agent::Curator);
+    !m.auto.paused && m.auto.stopped.is_none()
 }
 
-/// `event` — будит событие доски: хватает открытых пунктов (в том числе ждущих), «нет работы» — не стоп.
-async fn check_mode(desk: &Arc<Desk>, pid: &str, s: &SessionState, event: bool) -> Result<String, Block> {
+/// Чем будится куратор: по плану, событием доски, подпиской или будильником.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CheckMode {
+    /// «Продолжай по плану»: нужен пункт для самого куратора.
+    Plan,
+    /// Событие доски: хватает открытых пунктов, в том числе ждущих.
+    Event,
+    /// Подписка или будильник: куратор сам просил разбудить — план и вопрос владельцу не мешают.
+    Forced,
+}
+
+/// Можно ли будить куратора сейчас; `Ok` — текст текущего пункта.
+pub async fn check(desk: &Arc<Desk>, pid: &str, s: &SessionState) -> Result<String, Block> {
+    check_mode(desk, pid, s, CheckMode::Plan).await
+}
+
+/// `Event` — будит событие доски: хватает открытых пунктов (в том числе ждущих), «нет работы» — не стоп;
+/// `Forced` — подписка или будильник: открытые пункты и вопрос владельцу не нужны.
+async fn check_mode(desk: &Arc<Desk>, pid: &str, s: &SessionState, mode: CheckMode) -> Result<String, Block> {
+    let event = mode != CheckMode::Plan;
     let cfg = &desk.config().board.auto;
     if cfg.continue_secs == 0 || !desk.config().board.memory.enabled {
         return Err(Block::Wait("активный режим выключен".into()));
@@ -257,12 +292,12 @@ async fn check_mode(desk: &Arc<Desk>, pid: &str, s: &SessionState, event: bool) 
     let plan = &m.plan;
     // Вопрос владельцу останавливает только свой пункт (waiting); вопрос, не привязанный к пункту, —
     // ждём ответа (иначе неизвестно, что он блокирует).
-    if m.auto.asked_owner && memory::owner_questions(plan).is_empty() {
+    if mode != CheckMode::Forced && m.auto.asked_owner && memory::owner_questions(plan).is_empty() {
         return Err(Block::Wait("ждёт ответа владельца на вопрос (не привязан к пункту плана)".into()));
     }
     let cur = match actionable(plan).cloned() {
         Some(c) => Some(c),
-        None if event && !plan.active().is_empty() => None,
+        None if event && (mode == CheckMode::Forced || !plan.active().is_empty()) => None,
         None => {
             let waits: Vec<String> = plan
                 .steps
@@ -322,25 +357,61 @@ pub fn schedule(desk: &Arc<Desk>, pid: &str) {
 
 /// Разбудить куратора по плану сейчас. `Ok(true)` — сообщение ушло.
 pub async fn try_wake(desk: &Arc<Desk>, pid: &str) -> Result<bool, Block> {
-    wake_with(desk, pid, None).await
+    wake_with(desk, pid, Kick::Plan).await
 }
 
 /// Разбудить куратора событиями доски (одним сообщением). Пределы и защита — те же, что у
 /// пробуждения по плану; хватает открытых пунктов, даже если все ждут (событие и есть то, чего ждали).
 pub async fn event_wake(desk: &Arc<Desk>, pid: &str, events: &[String]) -> Result<bool, Block> {
-    wake_with(desk, pid, Some(events)).await
+    event_wake_mode(desk, pid, events, false).await
+}
+
+/// `forced` — среди событий есть совпавшее с подпиской куратора: будит и при пустом плане.
+pub async fn event_wake_mode(desk: &Arc<Desk>, pid: &str, events: &[String], forced: bool) -> Result<bool, Block> {
+    wake_with(desk, pid, Kick::Events { lines: events, forced }).await
+}
+
+/// Будильники куратора (`wake_at`): ход с причинами. Пределы — те же; план не нужен.
+pub async fn alarm_wake(desk: &Arc<Desk>, pid: &str, reasons: &[String]) -> Result<bool, Block> {
+    wake_with(desk, pid, Kick::Alarm(reasons)).await
+}
+
+/// Чем будится куратор.
+#[derive(Clone, Copy)]
+enum Kick<'a> {
+    Plan,
+    Events { lines: &'a [String], forced: bool },
+    Alarm(&'a [String]),
 }
 
 const PLAN_RULE: &str = "Need the owner's answer — do not stop: plan_update(id, status: waiting, waiting_for: owner, question: the question) and take the next unblocked item; waiting for an agent — waiting with a note; done — done and take the next one.";
 
-async fn wake_with(desk: &Arc<Desk>, pid: &str, events: Option<&[String]>) -> Result<bool, Block> {
+async fn wake_with(desk: &Arc<Desk>, pid: &str, kick: Kick<'_>) -> Result<bool, Block> {
     let cur = desk.board.get(pid).curator.clone();
     let Some(s) = super::session::alive(desk, cur.session_id.as_deref()) else { return Err(Block::Wait("куратор не запущен".into())) };
-    match check_mode(desk, pid, &s, events.is_some()).await {
+    let mode = match kick {
+        Kick::Plan => CheckMode::Plan,
+        Kick::Events { forced: false, .. } => CheckMode::Event,
+        Kick::Events { forced: true, .. } | Kick::Alarm(_) => CheckMode::Forced,
+    };
+    let events = matches!(kick, Kick::Events { .. } | Kick::Alarm(_));
+    match check_mode(desk, pid, &s, mode).await {
         Ok(step) => {
-            let (text, shown) = match events {
-                None => (format!("[S.L.V.S.] Continue with the plan: current item {step}. {PLAN_RULE}"), format!("▶ продолжаю по плану: {step}")),
-                Some(ev) => {
+            // Тихие события (`wake.rs`, режим actionable) — пачкой в этот ход.
+            let quiet = if matches!(kick, Kick::Events { .. }) { super::wake::take_inbox(desk, pid) } else { vec![] };
+            let (text, shown) = match kick {
+                Kick::Plan => (format!("[S.L.V.S.] Continue with the plan: current item {step}. {PLAN_RULE}"), format!("▶ продолжаю по плану: {step}")),
+                Kick::Alarm(reasons) => {
+                    let next = if step.is_empty() { String::new() } else { format!(" Next in the plan: item {step}.") };
+                    (format!("[S.L.V.S.] Your alarm (wake_at) went off:\n{}\n\nDo what you set it for.{next} {PLAN_RULE}", reasons.join("\n")), format!("⏰ будильник: {}", store::clip(&reasons.join("; "), 120)))
+                }
+                Kick::Events { lines: ev, .. } => {
+                    let mut ev = ev.to_vec();
+                    for q in &quiet {
+                        if !ev.iter().any(|l| store::clip(l, 500) == *q) {
+                            ev.push(q.clone());
+                        }
+                    }
                     let next = if step.is_empty() { "Plan items are waiting — mark what changed (plan_update) and advance the tasks.".to_string() } else { format!("Next in the plan: item {step}.") };
                     (
                         format!("[S.L.V.S.] Board events since the last turn:\n{}\n\nHandle them: answer agents (send_to_task), advance tasks (move_task), mark plan items. {next} {PLAN_RULE}", ev.join("\n")),
@@ -352,7 +423,7 @@ async fn wake_with(desk: &Arc<Desk>, pid: &str, events: Option<&[String]>) -> Re
             if desk.claude().send(&s.id, msg).await.is_err() {
                 return Err(Block::Wait("сообщение не ушло".into()));
             }
-            desk.board.metrics.wake(pid, if events.is_some() { super::metrics::WAKE_EVENT } else { super::metrics::WAKE_AUTO });
+            desk.board.metrics.wake(pid, if matches!(kick, Kick::Events { .. }) { super::metrics::WAKE_EVENT } else { super::metrics::WAKE_AUTO });
             desk.board.memory.update(pid, &Agent::Curator, |m| {
                 if m.auto.day != today() {
                     m.auto.day = today();
@@ -371,7 +442,7 @@ async fn wake_with(desk: &Arc<Desk>, pid: &str, events: Option<&[String]>) -> Re
             Ok(true)
         }
         Err(Block::Wait(r)) => {
-            if events.is_none() {
+            if !events {
                 desk.board.memory.update(pid, &Agent::Curator, |m| m.auto.waiting = Some(r.clone()));
             }
             Err(Block::Wait(r))
@@ -438,7 +509,11 @@ pub fn stall_reason(desk: &Desk, pid: &str) -> Option<String> {
     // Пункт ждёт агента, а агенты не работают (фаза кончилась и ждёт решения, сессия закрылась…).
     // Ждёт владельца только пункт с вопросом ему; `waiting` без вопроса при простое агентов — застой.
     // Пункт, ждущий идущий запуск CI, — не застой: за запуском следит панель (`ci_watch.rs`).
-    let waits_agent = m.plan.steps.iter().filter(|s| !s.waits_ci()).any(|s| (s.waiting() && !(s.waiting_for.as_deref() == Some("owner") && s.question.is_some())) || delegated(s));
+    // Пункт под подпиской куратора или с будильником (`wake_subs.rs`) — разбудит подписка, не застой.
+    // Пункт с вопросом владельцу ждёт его, даже если в тексте есть «#N ●» (задача отдана и ждёт
+    // слияния владельцем): иначе таймер будил куратора каждые 10 минут ради «жду тебя».
+    let waits_owner = |s: &memory::Step| s.waiting() && s.waiting_for.as_deref() == Some("owner") && s.question.is_some();
+    let waits_agent = m.plan.steps.iter().filter(|s| !s.waits_ci() && !super::wake_subs::covers(&m.auto, s) && !waits_owner(s)).any(|s| s.waiting() || delegated(s));
     let b = desk.board.get(pid);
     let busy = b.tasks.iter().any(|t| matches!(t.status.as_str(), "planning" | "running" | "review") && matches!(t.phase_status.as_deref(), Some("working") | Some("queued") | Some("blocked")));
     (waits_agent && !busy).then(|| "пункты ждут агентов, но ни один агент не работает".into())

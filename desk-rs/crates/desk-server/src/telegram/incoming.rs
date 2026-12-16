@@ -41,25 +41,10 @@ impl Telegram {
         };
         let danger_mode = self.st.lock().unwrap().settings.danger;
         match act {
-            Act::Confirm(id) => {
-                self.confirming.lock().unwrap().insert(id);
-                "Подтвердите: «Да, точно разрешить»".into()
-            }
-            Act::Cancel(id) => {
-                self.confirming.lock().unwrap().remove(&id);
-                "Отменено".into()
-            }
             Act::Decide(id, d) => {
                 let danger = desk.approvals.get(&id).is_some_and(|a| a.kind == ApprovalKind::Tool && a.danger);
-                if danger && d != "deny" {
-                    if danger_mode == DangerMode::Off {
-                        return "Опасное разрешают только в панели".into();
-                    }
-                    // Второе нажатие обязательно: без «Разрешить…» перед ним — сначала спросить.
-                    if !self.confirming.lock().unwrap().remove(&id) {
-                        self.confirming.lock().unwrap().insert(id);
-                        return "Подтвердите: «Да, точно разрешить»".into();
-                    }
+                if danger && d != "deny" && danger_mode == DangerMode::Off {
+                    return "Опасное разрешают только в панели".into();
                 }
                 let Ok(decision) = serde_json::from_value::<Decision>(json!(d)) else { return "Неизвестное действие".into() };
                 let resp = crate::approvals::decide_as(desk, &id, decision, "telegram".into()).await;

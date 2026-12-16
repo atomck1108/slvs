@@ -13,16 +13,21 @@ impl Telegram {
         let secrets = self.known(desk);
         let known: Vec<&str> = secrets.iter().map(String::as_str).collect();
         let pending = desk.approvals.pending();
-        let silent = settings.quiet_now();
+        let quiet = settings.quiet_now();
+        let present = self.owner_present();
+        let now = now_millis();
         for a in &pending {
             let sent = self.st.lock().unwrap().sent.iter().find(|s| s.id == a.id).cloned();
-            if sent.is_none() && !settings.kind_on(a.kind) {
+            // Новую — только когда не решили за задержку и владельца нет в панели (`noise`).
+            if sent.is_none() && (!settings.kind_on(a.kind) || !noise::release(noise::created_ms(&a.created_at), now, &settings, present)) {
                 continue;
             }
+            // Отчёт за сутки — всегда без звука.
+            let report = a.kind == ApprovalKind::Report;
+            let silent = quiet || report;
             let qs = if a.kind == ApprovalKind::Digest { desk.board.decisions.of_digest(&a.id) } else { vec![] };
-            let confirming = self.confirming.lock().unwrap().contains(&a.id);
             let picks = self.picks.lock().unwrap().get(&a.id).cloned().unwrap_or_default();
-            let r = render::render(a, &qs, &picks, confirming, settings.danger, &settings.panel_url, &known);
+            let r = render::render(a, &qs, &picks, settings.danger, &settings.panel_url, &known);
             let hash = hash_of(&r);
             let markup = self.markup(&a.id, &r.rows);
             match sent {
@@ -39,6 +44,7 @@ impl Telegram {
                     Ok(mid) => {
                         self.st.lock().unwrap().sent.push(Sent { id: a.id.clone(), message_id: mid, text: r.text.clone(), hash, html: true });
                         self.save();
+                        self.note_send(if report { "report" } else { "card" }, &a.project_id, silent);
                         let mut s = self.status.lock().unwrap();
                         s.connected = true;
                         s.last_error = None;

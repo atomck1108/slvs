@@ -17,7 +17,8 @@
 //!   запись `git config`, push в main при политике `ask`, ключи и настройки оболочки и системы.
 //!
 //! Уровень проекта «всё, кроме опасного» (`autonomy: "all"`, [`Trusted::with_doubtful`]): `Ask` тоже
-//! проходит без карточки, к владельцу идёт только `Danger` (и публикация при политике git `ask`).
+//! проходит без карточки, к владельцу идёт только `Danger` и публикация при политике git `ask` —
+//! PR/MR, push агента задачи доски и push не в явно названную рабочую ветку ([`Trusted::allows`]).
 //!
 //! Вопросы пользователю (`AskUserQuestion`) и одобрение плана (`ExitPlanMode`) — всегда карточкой.
 //! Запреты `disallowed_tools` (force-push, `reset --hard`) действуют в CLI до этого места, и этот режим
@@ -67,6 +68,46 @@ fn publishes(command: &str) -> bool {
         Regex::new(r"(?:^|[\s;&|(`$])(?:git(?:\s+-\S+(?:\s+[^-\s;&|]\S*)?)*\s+push|gh\s+pr\s+(?:create|merge)|glab\s+mr\s+(?:create|merge))\b").unwrap()
     })
     .is_match(command)
+}
+
+fn pr_or_mr() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?:^|[\s;&|(`$])(?:gh\s+pr\s+(?:create|merge)|glab\s+mr\s+(?:create|merge))\b").unwrap())
+}
+
+/// Аргументы каждого `git push` до конца его части команды.
+fn push_args() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?:^|[\s;&|(`$])git(?:\s+-\S+(?:\s+[^-\s;&|]\S*)?)*\s+push\b([^;&|)`\n]*)").unwrap())
+}
+
+/// `git push` в явно названную рабочую ветку: удалённый репозиторий и хотя бы одна ветка, все — не
+/// общие (main, master, develop, release…), не `HEAD` без `:ветки`, не `refs/…` (теги); без тегов,
+/// `--all`, удаления и ключей со значением.
+fn feature_push(args: &str) -> bool {
+    let words: Vec<&str> = args.split_whitespace().map(|w| w.trim_matches(|c| c == '"' || c == '\'')).filter(|w| !w.contains(['>', '<'])).collect();
+    if words.iter().any(|w| {
+        matches!(*w, "--tags" | "--follow-tags" | "--all" | "--mirror" | "--delete" | "-d" | "--prune" | "-o" | "--push-option" | "--repo" | "--receive-pack" | "--exec")
+            || w.starts_with("--force")
+            || w.starts_with("--repo=")
+            || w.starts_with("--push-option=")
+    }) {
+        return false;
+    }
+    let refs: Vec<&str> = words.iter().copied().filter(|w| !w.starts_with('-')).skip(1).collect();
+    !refs.is_empty()
+        && refs.iter().all(|r| {
+            let target = r.rsplit(':').next().unwrap_or("");
+            let target = target.strip_prefix("refs/heads/").unwrap_or(target);
+            !target.is_empty()
+                && target != "HEAD"
+                && !r.starts_with('+')
+                && !target.starts_with("refs/")
+                && !target.contains('$')
+                && !matches!(target, "main" | "master" | "develop" | "dev" | "development" | "trunk" | "staging" | "stage" | "production" | "prod" | "release")
+                && !target.starts_with("release/")
+                && !target.starts_with("release-")
+        })
 }
 
 /// Папки, где «всё можно»: папки проекта плюс временные и кэши сборки.
@@ -162,9 +203,23 @@ impl Trusted {
         match self.verdict(tool, input) {
             Allow => true,
             // Публикация при политике git `ask` (push, PR/MR) спрашивает и на этом уровне.
-            Ask => self.doubtful && (self.git_merge || !input.get("command").and_then(Value::as_str).is_some_and(publishes)),
+            Ask => self.doubtful && (self.git_merge || !input.get("command").and_then(Value::as_str).is_some_and(|c| self.asks_to_publish(c))),
             Danger => false,
         }
+    }
+
+    /// Публикация, о которой при политике git `ask` спрашивают и на уровне «всё, кроме опасного»:
+    /// PR/MR; у агента задачи доски (есть основное дерево только для чтения) — любой push, публикует
+    /// панель; у куратора и чата — push не в явно названную рабочую ветку (без ветки, `HEAD`, теги,
+    /// main/master/develop/release…). Push своей ветки (`git push -u origin HEAD:feat/x`) — мелочь.
+    fn asks_to_publish(&self, command: &str) -> bool {
+        if !publishes(command) {
+            return false;
+        }
+        if !self.read_only.is_empty() || pr_or_mr().is_match(command) {
+            return true;
+        }
+        push_args().captures_iter(command).any(|c| !feature_push(&c[1]))
     }
 
     /// Решение по вызову (без учёта того, включён ли режим: его спрашивает [`Trusted::allows`]).
@@ -225,16 +280,22 @@ impl Trusted {
 
     /// Можно ли читать (`write: false`) или писать по этому пути.
     fn place(&self, p: &Path, write: bool) -> Verdict {
-        if secret(p, &self.home) || (write && protected(p, &self.home)) {
+        if self.hidden(p, write) || (write && protected(p, &self.home)) {
             return Danger;
         }
-        if self.writable(p) {
+        if self.writable(p) || (!write && !self.hidden(p, false) && slvs_readable(p, &self.home)) {
             return Allow;
         }
         if !write && (self.read_only.iter().any(|r| p.starts_with(r)) || readable_dirs(&self.home).iter().any(|r| p.starts_with(r))) {
             return Allow;
         }
         Ask
+    }
+
+    /// Ключи и данные панели: ни читать, ни писать без владельца. Куратор и чат (не агент задачи доски)
+    /// читают без вопроса метрики, доски, журналы и список проектов панели — ключей там нет.
+    fn hidden(&self, p: &Path, write: bool) -> bool {
+        secret(p, &self.home) && (write || !self.read_only.is_empty() || !slvs_readable(p, &self.home))
     }
 
     fn writable(&self, p: &Path) -> bool {
@@ -315,7 +376,7 @@ impl Trusted {
         let w = unwrap_command(&args.join(" "));
         let Some(first) = w.first() else { return verdict };
         // Ключи и пароли не читает и не копирует ни одна команда.
-        if w[1..].iter().filter(|a| a.contains('/') || a.starts_with('~')).any(|a| self.resolve(a, dir.as_deref()).is_some_and(|p| secret(&p, &self.home))) {
+        if w[1..].iter().filter(|a| a.contains('/') || a.starts_with('~')).any(|a| self.resolve(a, dir.as_deref()).is_some_and(|p| self.hidden(&p, false))) {
             return Danger;
         }
         let cmd = basename(first.trim_matches(|c| c == '"' || c == '\''));
@@ -955,6 +1016,12 @@ fn cache_dirs(home: &Path) -> Vec<PathBuf> {
 fn slvs_open(p: &Path, home: &Path) -> bool {
     let base = home.join(".config/slvs");
     ["cache", "uploads", "worktrees"].iter().any(|d| p.starts_with(base.join(d)))
+}
+
+/// Данные панели без ключей: метрики, доски, журналы, расход, список проектов (`~/.config/slvs/…`).
+fn slvs_readable(p: &Path, home: &Path) -> bool {
+    let base = home.join(".config/slvs");
+    ["metrics", "boards", "logs", "usage", "projects.json"].iter().any(|d| p.starts_with(base.join(d)))
 }
 
 /// Читать без вопроса: тулчейны и настройки агента (кроме ключей — см. [`secret`]).

@@ -19,8 +19,9 @@ export interface Approval {
   /** tool — можно ответить кнопкой; question и plan — только в панели; rule — предложение «Разрешать всегда»;
    * digest — «Нужны решения (N)»: вопросы владельцу пачкой, ответ на каждый — в карточке (`/api/decisions`);
    * budget — задача потратила бюджет; report — отчёт за сутки (`board/digest.rs`);
-   * redmine — куратор или чат подготовил запись в Redmine (статус, новая задача): «Подтвердить / Изменить / Отмена». */
-  kind: 'tool' | 'question' | 'plan' | 'rule' | 'digest' | 'budget' | 'report' | 'redmine';
+   * redmine — куратор или чат подготовил запись в Redmine (статус, новая задача): «Подтвердить / Изменить / Отмена»;
+   * secret — секретный файл: значения владелец вводит в форме (`/api/secret-files/<id>`), модель их не видит. */
+  kind: 'tool' | 'question' | 'plan' | 'rule' | 'digest' | 'budget' | 'report' | 'redmine' | 'secret';
   summary: string;
   /** Хэш-маршрут к сессии: `#/p/<проект>/t/<задача>?session=<id>`. */
   url: string;
@@ -32,6 +33,43 @@ export interface Approval {
   canRemember?: boolean;
   /** Что запомнит «Разрешать всегда»: части команды Bash или имя инструмента. */
   rememberLabel?: string[];
+}
+
+/** Поле формы секретного файла. */
+export interface SecretField {
+  name: string;
+  label?: string;
+  hint?: string;
+  multiline: boolean;
+}
+
+/** Запрос секретного файла и предупреждения на сейчас (`GET /api/secret-files/<id>`); значений тут нет. */
+export interface SecretFileView {
+  request: {
+    id: string;
+    projectId: string;
+    origin: string;
+    path: string;
+    fields: SecretField[];
+    format: 'env' | 'json' | 'raw';
+    note: string;
+    createdAt: string;
+  };
+  projectName: string;
+  exists: boolean;
+  outsideHome: boolean;
+  git: { inRepo: boolean; ignored: boolean; tracked: boolean };
+}
+
+/** Итог «Сохранить» (`POST /api/secret-files/<id>/save`): только имена и размер. */
+export interface SecretFileResult {
+  status: 'written';
+  path: string;
+  written: string[];
+  kept: string[];
+  skipped: string[];
+  bytes: number;
+  excluded: boolean;
 }
 
 /** Вопрос владельцу из карточки «Нужны решения» (`GET /api/decisions?digest=<id>`). */

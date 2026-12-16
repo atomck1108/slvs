@@ -297,6 +297,8 @@ pub const RECOVER_PHASE: &str = "recover";
 
 /// Начало причины у задачи, чей ход прервал перезапуск панели.
 pub const RESTART_REASON: &str = "панель перезапущена — ход прерван";
+/// То же, когда агент ждал разрешения (начинается с [`RESTART_REASON`]: продолжение то же).
+pub const RESTART_PERMIT_REASON: &str = "панель перезапущена — ход прерван на запросе разрешения";
 
 /// Сообщение агенту после перезапуска: продолжать этап с того места и напоминание этапа.
 pub fn restart_text(phase: &str, status: &str, phase_prompt: &str) -> String {
@@ -372,6 +374,15 @@ pub fn recover(desk: &Desk) {
                 if matches!(t.phase_status.as_deref(), Some("working" | super::super::quality::CHECKING)) {
                     t.phase_status = Some("exited".into());
                     t.blocked_reason = Some(format!("{RESTART_REASON}; «Вернуть в работу» или сообщение продолжат"));
+                    continue;
+                }
+                // Ждал разрешения: процесс CLI с запросом умер, ответить некуда. Ход прерван — продолжение
+                // (`resume.rs`) поднимет разговор, и агент спросит снова.
+                let what = t.blocked_reason.as_deref().filter(|_| t.phase_status.as_deref() == Some("blocked")).and_then(super::super::permits::waiting_permit).map(String::from);
+                if let Some(what) = what.filter(|_| matches!(t.status.as_str(), "planning" | "running" | "review")) {
+                    t.phase_status = Some("exited".into());
+                    t.blocked_reason = Some(format!("{RESTART_PERMIT_REASON} ({}); «Вернуть в работу» или сообщение продолжат, агент спросит снова", store::clip(&what, 200)));
+                    t.updated_at = store::now();
                 }
             }
         });

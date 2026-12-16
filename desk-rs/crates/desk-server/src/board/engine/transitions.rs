@@ -49,7 +49,7 @@ pub async fn move_task(desk: &Arc<Desk>, pid: &str, id: &str, action: &str, owne
             ("escalate_to_user", _) => {
                 desk.board.update_task(pid, id, |t| {
                     t.phase_status = Some("blocked".into());
-                    t.blocked_reason = Some("нужен владелец".into());
+                    t.blocked_reason = Some(super::super::decisions::OWNER_REASON.into());
                 })?;
                 super::super::decisions::task_escalated(desk, pid, id);
                 changed(desk, pid);
@@ -235,9 +235,11 @@ pub async fn auto_advance(desk: Arc<Desk>, pid: String, id: String, report: Stri
     if t.frozen || t.agtx.is_some() || t.phase_status.as_deref() != Some("ready") || t.pending_phase.is_some() {
         return;
     }
+    // Автопереход — информационное событие; «встала» — требует куратора (`wake.rs`).
     let note = |what: String| {
         let (desk, pid, id) = (desk.clone(), pid.clone(), id.clone());
-        async move { session::curator_note(&desk, &pid, &id, &what, false).await }
+        let kind = if what.contains("встала") { super::super::wake::Wake::Act } else { super::super::wake::Wake::Info };
+        async move { session::curator_note(&desk, &pid, &id, &what, kind).await }
     };
     // Сильная модель (`prompt_tier.rs`) заканчивает Running вердиктом сама: отдельного хода Review
     // нет, единственная проверка готовности — ворота панели (независимое ревью по критериям).

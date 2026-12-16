@@ -507,11 +507,33 @@ fn doubtful_level_allows_all_but_danger() {
     }
     assert!(!tr.allows("AskUserQuestion", &inp(json!({}))));
     assert!(!tr.allows("ExitPlanMode", &inp(json!({}))));
-    // Публикация при политике `ask` — карточкой и на этом уровне.
+    // Публикация при политике `ask` — карточкой и на этом уровне: PR/MR и push не в явную рабочую ветку.
     let ask = ask_project().with_doubtful(true);
-    for c in ["git push origin feature", "gh pr create --fill", "glab mr create", "cd /home/u/work/site && git -C . push"] {
+    for c in [
+        "gh pr create --fill",
+        "glab mr create",
+        "cd /home/u/work/site && git -C . push",
+        "git push",
+        "git push origin HEAD",
+        "git push origin develop",
+        "git push -u origin HEAD:release/1.2",
+        "git push --tags origin feat/x",
+        "git push origin feat/x && git push origin develop",
+        "git push origin feat/x; gh pr create --fill",
+    ] {
         assert!(!ask.allows("Bash", &inp(json!({ "command": c }))), "публикация: {c}");
     }
+    // Push своей ветки у куратора и чата — мелочь, без карточки.
+    for c in [
+        "git push origin feature",
+        "git push -q -u origin HEAD:feat/x 2>&1 | tail -3",
+        "cd /home/u/work/site && W=$(git worktree list | grep dd14f7fb | awk '{print $1}'); cd \"$W\" && git status --short | head -3; git fetch -q origin && git merge-tree --write-tree origin/develop HEAD >/dev/null && echo MERGE_CLEAN; git push -q -u origin HEAD:feat/agent-realtime-transcription 2>&1 | grep -v \"^remote: *$\" | tail -3",
+    ] {
+        assert!(ask.allows("Bash", &inp(json!({ "command": c }))), "своя ветка: {c}");
+    }
+    // У агента задачи доски push публикует панель — всё равно карточкой.
+    let task = slvs_task().with_doubtful(true);
+    assert!(!task.allows("Bash", &inp(json!({"command": "git push origin feat/x"}))));
     assert!(ask.allows("Bash", &inp(json!({"command": "npm install -g typescript"}))));
     // Без папок проекта режим выключен и на этом уровне.
     assert!(!Trusted::new(&[], PathBuf::from(HOME)).with_doubtful(true).allows("Bash", &inp(json!({"command": "npm install -g x"}))));
@@ -718,4 +740,20 @@ fn explain(tr: &Trusted, cmd: &str) {
             println!("    {v:?} $( {} )", inner.chars().take(160).collect::<String>());
         }
     }
+}
+
+/// Данные панели: куратор читает метрики, доски и список проектов без вопроса; ключи, запись и
+/// чтение агентом задачи доски — только владелец.
+#[test]
+fn curator_reads_panel_data_but_not_keys() {
+    let cur = curator();
+    for c in ["cat ~/.config/slvs/metrics/slvs.jsonl", "cd ~/.config/slvs/metrics && grep -h wake slvs.jsonl | tail -2", "python3 -m json.tool /home/u/.config/slvs/projects.json"] {
+        assert_eq!(verdict_of(&cur, c), Allow, "читать: {c}");
+    }
+    assert_eq!(cur.verdict("Read", &inp(json!({"file_path": "/home/u/.config/slvs/boards/slvs.json"}))), Allow);
+    for c in ["cat ~/.config/slvs/keys.env", "cat ~/.config/slvs/telegram.json", "echo x > ~/.config/slvs/boards/slvs.json", "cp ~/.config/slvs/boards/slvs.json /tmp/b.json"] {
+        assert_eq!(verdict_of(&cur, c), Danger, "владельцу: {c}");
+    }
+    assert_eq!(cur.verdict("Edit", &inp(json!({"file_path": "/home/u/.config/slvs/projects.json"}))), Danger);
+    assert_eq!(verdict_of(&slvs_task(), "cat ~/.config/slvs/metrics/slvs.jsonl"), Danger);
 }

@@ -240,7 +240,7 @@ pub async fn gate_auto(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str) -> bool {
 /// Проверку прервало исчезновение рабочей папки: в журнал и куратору, без возврата и без движения задачи.
 async fn lost_note(desk: &Arc<Desk>, pid: &str, id: &str, why: &str) {
     desk.board.log(pid, id, "gate", &format!("{why} — не возврат, код задачи ни при чём"));
-    session::curator_note(desk, pid, id, &format!("{why}. Это не провал кода и не возврат: задача стоит, где была; ворота можно прогнать заново (move_to_done_and_merge)."), false).await;
+    session::curator_note(desk, pid, id, &format!("{why}. Это не провал кода и не возврат: задача стоит, где была; ворота можно прогнать заново (move_to_done_and_merge)."), super::super::wake::Wake::Act).await;
 }
 
 /// Куратор вливает задачу сам (`move_to_done_and_merge`): те же ворота. `Some` — не вливать, ответ куратору.

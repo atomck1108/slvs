@@ -113,6 +113,26 @@ export function endedSuccessor(active: SessionState[] | undefined, state: Sessio
   return active?.find((s) => (s.sdkSessionId === endedSdk || s.rolledFrom === endedSdk) && s.id !== selected && s.status !== 'closed' && s.status !== 'error');
 }
 
+/**
+ * Чат куратора без живой ленты: процесса нет (перезапуск панели, подъём ещё идёт, сессию закрыли) или
+ * снимок поднятой сессии ещё не пришёл. Вместо пустого нового чата — хвост сохранённого разговора
+ * куратора; возвращает его sdk, null — показывать обычную ленту или пустой чат.
+ */
+export function curatorTail(o: {
+  board: BoardChats | undefined;
+  selected: string | null;
+  /** Лента открытой сессии пришла (снимок) или сервер этой сессии не знает. */
+  feedReady: boolean;
+  /** Сессия, которую панель только что подняла для куратора (список чатов о ней ещё не знает). */
+  woken: string | null;
+}): string | null {
+  const sdk = o.board?.curator.sdkSessionId ?? null;
+  if (!sdk) return null;
+  if (!o.selected) return sdk;
+  const curator = o.selected === o.board?.curator.sessionId || o.selected === o.woken;
+  return curator && !o.feedReady ? sdk : null;
+}
+
 /** Последний разговор по задаче — продолжить его, а не начинать новый. */
 export function latestStored(stored: StoredSession[] | undefined): StoredSession | undefined {
   return [...(stored ?? [])].sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))[0];

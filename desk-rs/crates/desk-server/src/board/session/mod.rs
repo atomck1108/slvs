@@ -13,7 +13,7 @@ pub use curator::{
 };
 pub(crate) use curator::{release_curator, remember_closed};
 pub use curator_watch::{lacks_board_mcp, may_restart_for_mcp};
-pub use notes::{curator_note, curator_note_files, deliver_curator, owner_message, owner_to_curator, post_curator, post_curator_files};
+pub use notes::{curator_note, curator_note_files, deliver_curator, owner_message, owner_to_curator, post_curator, post_curator_kind};
 pub use task_start::{own_model, start_task_session};
 pub(in crate::board) use watch::set_phase;
 pub use watch::watch_task;

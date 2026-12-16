@@ -1,7 +1,7 @@
 // Чей чат открыт и выбор сессии без React. `yarn test`.
 import assert from 'node:assert/strict';
 import type { BoardChats, ChatItem, SessionState, StoredSession } from '../../../../shared/types.ts';
-import { boardPick, canContinue, chatRoles, clearTitle, endWho, endedSuccessor, headTitle, latestStored, plainPick, type RolesInput } from './chatRoles.ts';
+import { boardPick, canContinue, chatRoles, clearTitle, curatorTail, endWho, endedSuccessor, headTitle, latestStored, plainPick, type RolesInput } from './chatRoles.ts';
 
 const st = (id: string, o: Partial<SessionState> = {}): SessionState =>
   ({ id, sdkSessionId: `sdk-${id}`, projectId: 'p', taskKey: null, coordinator: false, title: '', status: 'idle', permissionMode: null, model: null, cwd: '/', costUsd: 0, createdAt: '', mcp: [], error: null, ...o }) as SessionState;
@@ -141,3 +141,20 @@ const base: RolesInput = { projectId: 'p', taskKey: null, taskLabel: null, board
 }
 
 console.log('chatRoles: ok');
+
+// Чат куратора без живой ленты — хвост сохранённого разговора, а не пустой новый чат.
+{
+  const dead = board({ sessionId: null });
+  // Перезапуск панели: процесса нет, подъём идёт или не начат.
+  assert.equal(curatorTail({ board: dead, selected: null, feedReady: false, woken: null }), 'sdk-cur');
+  // Подняли: снимка новой сессии ещё нет (список чатов о ней не знает) — хвост остаётся, без пустого кадра.
+  assert.equal(curatorTail({ board: dead, selected: 'w', feedReady: false, woken: 'w' }), 'sdk-cur');
+  assert.equal(curatorTail({ board: dead, selected: 'w', feedReady: true, woken: 'w' }), null);
+  // Живой куратор, снимок в пути — тоже хвост; пришёл — живая лента.
+  assert.equal(curatorTail({ board: board(), selected: 'cur', feedReady: false, woken: null }), 'sdk-cur');
+  assert.equal(curatorTail({ board: board(), selected: 'cur', feedReady: true, woken: null }), null);
+  // Чужой чат (задача, старый разговор), разговора у куратора нет, чат не доски — не трогаем.
+  assert.equal(curatorTail({ board: board(), selected: 't-42', feedReady: false, woken: null }), null);
+  assert.equal(curatorTail({ board: board({ sessionId: null, sdkSessionId: null }), selected: null, feedReady: false, woken: null }), null);
+  assert.equal(curatorTail({ board: undefined, selected: null, feedReady: false, woken: null }), null);
+}

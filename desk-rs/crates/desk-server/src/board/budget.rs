@@ -240,7 +240,7 @@ fn pause(desk: &Arc<Desk>, pid: &str, t: &Task, budget: f64, spent: f64, raise: 
     }
     let (d, p, id) = (desk.clone(), pid.to_string(), t.id.clone());
     if let Ok(rt) = tokio::runtime::Handle::try_current() {
-        rt.spawn(async move { super::session::curator_note(&d, &p, &id, &format!("{what}. Не размораживай: бюджет поднимает владелец (или ты — set_budget в пределах настройки проекта)."), false).await });
+        rt.spawn(async move { super::session::curator_note(&d, &p, &id, &format!("{what}. Не размораживай: бюджет поднимает владелец (или ты — set_budget в пределах настройки проекта)."), super::wake::Wake::Act).await });
     }
 }
 

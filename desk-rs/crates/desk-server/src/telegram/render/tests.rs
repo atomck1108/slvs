@@ -56,7 +56,7 @@ fn redmine_card_uses_push_buttons() {
     };
     let mut a = Approval::from_request(&req, "Bothub".into());
     a.kind = ApprovalKind::Redmine;
-    let r = render(&a, &[], &Picks::new(), false, DangerMode::Confirm, "", &[]);
+    let r = render(&a, &[], &Picks::new(), DangerMode::Confirm, "", &[]);
     assert!(r.text.contains("Сменить статус #123"), "{}", r.text);
     let labels: Vec<&str> = r.rows[0].iter().map(|(l, _)| l.as_str()).collect();
     assert_eq!(labels, ["Подтвердить", "Отмена"]);
@@ -79,7 +79,7 @@ fn tool_card_offers_allow_always() {
         ..Default::default()
     };
     let a = Approval::from_request(&req, "S.L.V.S.".into());
-    let r = render(&a, &[], &Picks::new(), false, DangerMode::Confirm, "", &[]);
+    let r = render(&a, &[], &Picks::new(), DangerMode::Confirm, "", &[]);
     let labels: Vec<Vec<&str>> = r.rows.iter().map(|row| row.iter().map(|(l, _)| l.as_str()).collect()).collect();
     assert_eq!(labels, [vec!["Разрешить", "Отклонить"], vec!["Разрешать всегда"]]);
     assert_eq!(r.rows[1][0].1, Act::Decide("aa1".into(), "allow_always".into()));
@@ -88,11 +88,11 @@ fn tool_card_offers_allow_always() {
     assert_eq!(push["actions"][2]["action"], "allow_always");
 
     let plain = Approval::from_request(&crate::claude_api::ApprovalRequest { can_remember: false, remember_label: vec![], ..req.clone() }, "S.L.V.S.".into());
-    let r = render(&plain, &[], &Picks::new(), false, DangerMode::Confirm, "", &[]);
+    let r = render(&plain, &[], &Picks::new(), DangerMode::Confirm, "", &[]);
     assert_eq!(r.rows.len(), 1, "{:?}", r.rows);
     let danger = Approval::from_request(&crate::claude_api::ApprovalRequest { dangerous: true, ..req }, "S.L.V.S.".into());
     assert!(!danger.can_remember);
-    let r = render(&danger, &[], &Picks::new(), false, DangerMode::Confirm, "", &[]);
+    let r = render(&danger, &[], &Picks::new(), DangerMode::Confirm, "", &[]);
     assert!(r.rows.iter().flatten().all(|(_, act)| !matches!(act, Act::Decide(_, d) if d == "allow_always")), "{:?}", r.rows);
 }
 
@@ -115,7 +115,7 @@ fn tool(id: &str, tool: &str, input: serde_json::Value) -> Approval {
 }
 
 fn show(a: &Approval) -> Rendered {
-    render(a, &[], &Picks::new(), false, DangerMode::Confirm, "", &[])
+    render(a, &[], &Picks::new(), DangerMode::Confirm, "", &[])
 }
 
 /// Длинная команда — в блоке кода в пределах лимита, обрезка по слову и с пометкой.
@@ -188,18 +188,15 @@ fn edit_write_fetch_show_the_point() {
     assert!(m.contains("Просит: mcp__web__fetch_url — вызвать mcp__web__fetch_url") && m.contains("\"url\": \"https://example.org\""), "{m}");
 }
 
-/// Опасное: кнопки и подтверждение — как прежде.
+/// Опасное: «Разрешить» одним нажатием; в режиме «только в панели» — только «Отклонить».
 #[test]
-fn danger_buttons_unchanged() {
+fn danger_buttons_one_tap() {
     let mut a = tool("d1", "Bash", serde_json::json!({ "command": "git push --force" }));
     a.danger = true;
     let labels = |r: &Rendered| r.rows.iter().flatten().map(|(l, _)| l.clone()).collect::<Vec<_>>();
-    assert_eq!(labels(&show(&a)), ["Разрешить…", "Отклонить"]);
-    assert_eq!(show(&a).rows[0][0].1, Act::Confirm("d1".into()));
-    let c = render(&a, &[], &Picks::new(), true, DangerMode::Confirm, "", &[]);
-    assert_eq!(labels(&c), ["Да, точно разрешить", "Отмена"]);
-    assert!(c.text.contains("Точно разрешить?"));
-    assert_eq!(labels(&render(&a, &[], &Picks::new(), false, DangerMode::Off, "", &[])), ["Отклонить"]);
+    assert_eq!(labels(&show(&a)), ["Разрешить", "Отклонить"]);
+    assert_eq!(show(&a).rows[0][0].1, Act::Decide("d1".into(), "allow".into()));
+    assert_eq!(labels(&render(&a, &[], &Picks::new(), DangerMode::Off, "", &[])), ["Отклонить"]);
 }
 
 /// Вопрос агента: все вопросы, варианты с описаниями, кнопки; выбор отмечен; ответы — когда отвечены все.
@@ -213,7 +210,7 @@ fn agent_questions_in_full() {
     a.kind = ApprovalKind::Question;
     let mut picks = Picks::new();
     picks.insert(1, vec!["Edit".into()]);
-    let r = render(&a, &[], &picks, false, DangerMode::Confirm, "", &[]);
+    let r = render(&a, &[], &picks, DangerMode::Confirm, "", &[]);
     let v = visible(&r.text);
     for s in ["Вопросов: 2", "1. [Хранилище] Где хранить историю уведомлений?", "• telegram.json — рядом с токеном", "• Отдельный файл — jsonl", "• Не хранить", "2. Какие виды слать?", "(можно выбрать несколько)", "✓ Edit", "• Bash"] {
         assert!(v.contains(s), "нет «{s}»: {v}");
@@ -243,7 +240,7 @@ fn secrets_masked_and_html_escaped() {
     d.kind = ApprovalKind::Digest;
     let text = format!("{} конец", "длинный вопрос ".repeat(40));
     let q = crate::board::decisions::Question::new("slvs", "S.L.V.S.", Target::Task { task: "t1".into() }, "#3 Поле", text.clone());
-    let v = visible(&render(&d, &[q], &Picks::new(), false, DangerMode::Confirm, "", &[]).text);
+    let v = visible(&render(&d, &[q], &Picks::new(), DangerMode::Confirm, "", &[]).text);
     assert!(v.contains(text.trim()), "{v}");
 }
 

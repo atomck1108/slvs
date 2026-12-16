@@ -7,6 +7,13 @@
 //! (`autopilot::answer`), сообщением агенту задачи (`send_to_task`) или решением запроса
 //! разрешения (CLI агента). Срочное — опасные разрешения, публикация в git, остановка по бюджету —
 //! идёт сразу, мимо окна ([`submit`] с `urgent`; опасное и публикация сюда вообще не попадают).
+//!
+//! Перезапуск панели: вопросы заново собираются из того, что лежит на диске ([`restore_after_restart`]) —
+//! пункты плана куратора, ждущие владельца, и задачи, отданные владельцу, — одной карточкой на проект
+//! без push; закрытые владельцем без ответа хранятся в `DATA_DIR/decisions.json` и не всплывают.
+//! Устаревшее (задача удалена или в Done, пункт больше не ждёт) не поднимается: его нет в источнике.
+//! Запросы разрешений с умершим процессом CLI не поднимаются — задача продолжается и спрашивает снова
+//! (`engine::recover`, `resume.rs`).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,6 +37,9 @@ use super::store;
 
 /// Ключ записи проекта: `{ "batchSeconds": 120 }`; читается на лету.
 pub const LIVE_KEY: &str = "decisions";
+
+/// Закрытые без ответа (`DATA_DIR/decisions.json`): `{ "dismissed": { ключ: текст } }`.
+pub const FILE: &str = "decisions.json";
 
 /// Окно по умолчанию, с.
 pub const DEFAULT_WINDOW_SECS: u64 = 120;
@@ -106,6 +116,10 @@ pub struct Decisions {
     seq: AtomicU64,
     /// Сколько push разослано карточками (одна карточка — один push).
     pub pushes: AtomicU64,
+    /// Закрытые владельцем без ответа: ключ → текст. Тот же вопрос тем же текстом больше не всплывает.
+    dismissed: Mutex<std::collections::HashMap<String, String>>,
+    /// `dismissed` изменился и ещё не записан.
+    dismissed_dirty: std::sync::atomic::AtomicBool,
 }
 
 /// Сколько держать отвеченные вопросы (опоздавший ответ получает «уже отвечено»).
@@ -133,6 +147,17 @@ impl Decisions {
     fn add(&self, mut q: Question) -> Option<Question> {
         let mut items = self.items.lock().unwrap();
         let key = q.key();
+        {
+            let mut dismissed = self.dismissed.lock().unwrap();
+            match dismissed.get(&key) {
+                Some(t) if *t == q.text => return None,
+                Some(_) => {
+                    dismissed.remove(&key);
+                    self.dismissed_dirty.store(true, Ordering::SeqCst);
+                }
+                None => {}
+            }
+        }
         if let Some(old) = items.iter_mut().find(|x| x.answered.is_none() && x.key() == key) {
             old.text = q.text;
             return None;
@@ -148,14 +173,23 @@ impl Decisions {
         Some(q)
     }
 
-    /// Вопросы проекта, накопленные окном, — в новую карточку.
-    fn take_window(&self, pid: &str, only: Option<&str>) -> (String, Vec<Question>) {
+    /// Вопросы проекта, накопленные окном, — в новую карточку. Неотвеченные вопросы прежних открытых
+    /// карточек проекта (`merge`) переезжают в неё же: у проекта одна карточка, а не по карточке на окно.
+    /// Нет новых вопросов — ничего не трогает.
+    fn take_window(&self, pid: &str, only: Option<&str>, merge: &[String]) -> (String, Vec<Question>) {
         let id = self.next(&format!("decide-{}", crate::uploads::safe_segment(pid)));
         let mut items = self.items.lock().unwrap();
+        let fresh = |q: &Question| q.project_id == pid && q.digest.is_none() && q.answered.is_none() && only.is_none_or(|o| o == q.id);
+        if !items.iter().any(fresh) {
+            return (id, Vec::new());
+        }
         let mut out = Vec::new();
-        for q in items.iter_mut().filter(|q| q.project_id == pid && q.digest.is_none() && q.answered.is_none() && only.is_none_or(|o| o == q.id)) {
-            q.digest = Some(id.clone());
-            out.push(q.clone());
+        for q in items.iter_mut() {
+            let old = q.project_id == pid && q.answered.is_none() && q.digest.as_ref().is_some_and(|d| merge.contains(d));
+            if old || fresh(q) {
+                q.digest = Some(id.clone());
+                out.push(q.clone());
+            }
         }
         (id, out)
     }
@@ -180,6 +214,17 @@ impl Decisions {
         }
     }
 
+    /// Записать закрытые без ответа, если они менялись.
+    fn save_dismissed(&self, data_dir: &std::path::Path) {
+        if !self.dismissed_dirty.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let body = json!({ "dismissed": *self.dismissed.lock().unwrap() });
+        if let Err(e) = crate::util::write_atomic(&data_dir.join(FILE), serde_json::to_vec_pretty(&body).unwrap_or_default()) {
+            tracing::warn!("{FILE} не записан: {e}");
+        }
+    }
+
     /// Все вопросы карточки отвечены.
     fn digest_done(&self, digest: &str) -> bool {
         self.items.lock().unwrap().iter().filter(|q| q.digest.as_deref() == Some(digest)).all(|q| q.answered.is_some())
@@ -200,7 +245,9 @@ fn project_name(desk: &Desk, pid: &str) -> String {
 /// Новый вопрос владельцу: в окно проекта; срочный (или окно 0) — сразу своей карточкой.
 pub fn submit(desk: &Arc<Desk>, q: Question, urgent: bool) -> Option<Question> {
     let pid = q.project_id.clone();
-    let q = desk.board.decisions.add(Question { urgent, ..q })?;
+    let q = desk.board.decisions.add(Question { urgent, ..q });
+    desk.board.decisions.save_dismissed(&desk.paths.data_dir);
+    let q = q?;
     let win = window(desk, &pid);
     if urgent || win.is_zero() {
         let d = desk.clone();
@@ -225,9 +272,21 @@ fn digest_lines(qs: &[Question]) -> String {
 
 /// Окно закрылось: накопленное — одной карточкой «Нужны решения (N)» и одним push.
 pub async fn flush(desk: &Arc<Desk>, pid: &str, only: Option<&str>) -> Option<Approval> {
-    let (id, qs) = desk.board.decisions.take_window(pid, only);
+    flush_with(desk, pid, only, true).await
+}
+
+/// [`flush`]; `push: false` — карточка без уведомления (вопросы, о которых уже уведомляли до перезапуска).
+async fn flush_with(desk: &Arc<Desk>, pid: &str, only: Option<&str>, push: bool) -> Option<Approval> {
+    let earlier: Vec<String> = desk.approvals.pending().into_iter().filter(|a| a.kind == ApprovalKind::Digest && a.project_id == pid).map(|a| a.id).collect();
+    let (id, qs) = desk.board.decisions.take_window(pid, only, &earlier);
     if qs.is_empty() {
         return None;
+    }
+    // Прежние карточки проекта: их вопросы уже в новой — закрыть, чтобы не висели лишними.
+    for old in &earlier {
+        if let crate::approvals::Claim::Won(a) = desk.approvals.resolve(old, ApprovalState::Answered, "merged") {
+            crate::approvals::push_resolved(desk, a);
+        }
     }
     let name = project_name(desk, pid);
     let req = ApprovalRequest {
@@ -254,6 +313,9 @@ pub async fn flush(desk: &Arc<Desk>, pid: &str, only: Option<&str>) -> Option<Ap
         if let Target::Permit { task, .. } | Target::Task { task } | Target::Protected { task, .. } = &q.target {
             desk.board.log(pid, task, "owner-ask", &format!("вопрос владельцу ушёл карточкой «{}»: {}", a.tool_name, store::clip(&q.text, 300)));
         }
+    }
+    if !push {
+        return Some(a);
     }
     desk.board.decisions.pushes.fetch_add(1, Ordering::SeqCst);
     if desk.config().approvals.phone {
@@ -303,10 +365,79 @@ pub fn sync_plan(desk: &Arc<Desk>, pid: &str) {
 /// Задача отдана владельцу (`escalate_to_user`): вопрос — последний вопрос агента или причина.
 pub fn task_escalated(desk: &Arc<Desk>, pid: &str, id: &str) {
     let Ok(t) = desk.board.task(pid, id) else { return };
+    submit(desk, task_question(pid, &project_name(desk, pid), &t), false);
+}
+
+/// Начало причины `blocked` у задачи, отданной владельцу (`escalate_to_user`, `actions::ask_owner`).
+pub const OWNER_REASON: &str = "нужен владелец";
+
+fn task_question(pid: &str, name: &str, t: &store::Task) -> Question {
     let asked = t.history.iter().rev().find(|h| h.kind == "ask").map(|h| h.text.clone());
-    let text = asked.or(t.blocked_reason.clone()).unwrap_or_else(|| "нужен владелец".into());
-    let q = Question::new(pid, &project_name(desk, pid), Target::Task { task: id.into() }, format!("#{} {}", t.number, store::clip(&t.title, 80)), store::clip(&text, 1500));
-    submit(desk, q, false);
+    let text = asked.or(t.blocked_reason.clone()).unwrap_or_else(|| OWNER_REASON.into());
+    Question::new(pid, name, Target::Task { task: t.id.clone() }, format!("#{} {}", t.number, store::clip(&t.title, 80)), store::clip(&text, 1500))
+}
+
+/// Вопрос по задаче, которая сейчас ждёт владельца (после перезапуска): отданная владельцу или — когда
+/// продолжение после перезапуска выключено — прерванная на запросе разрешения (`engine::recover`).
+/// Задачи в Done, в Backlog, из agtx и уже идущие — не ждут.
+fn waiting_task_question(desk: &Desk, pid: &str, name: &str, t: &store::Task) -> Option<Question> {
+    if t.agtx.is_some() || !matches!(t.status.as_str(), "planning" | "running" | "review") {
+        return None;
+    }
+    let reason = t.blocked_reason.as_deref().unwrap_or("");
+    match t.phase_status.as_deref() {
+        Some("blocked") if reason.starts_with(OWNER_REASON) => Some(task_question(pid, name, t)),
+        Some("exited") if !desk.config().resume.after_restart && reason.starts_with(super::engine::RESTART_PERMIT_REASON) => Some(Question::new(
+            pid,
+            name,
+            Target::Task { task: t.id.clone() },
+            format!("#{} {}", t.number, store::clip(&t.title, 80)),
+            format!("Агент стоял на запросе разрешения, панель перезапустилась — запрос пропал. Ответьте (например «продолжай»): задача продолжится, и агент спросит снова.\n{}", store::clip(reason, 400)),
+        )),
+        _ => None,
+    }
+}
+
+/// После перезапуска панели: закрытые без ответа — из `decisions.json`; вопросы — заново из плана
+/// куратора и доски (что ждёт владельца сейчас), одной карточкой на проект без push. Ответ уходит
+/// туда же, куда ушёл бы до перезапуска: цели вопросов те же.
+pub async fn restore_after_restart(desk: &Arc<Desk>) {
+    let dec = &desk.board.decisions;
+    let saved: std::collections::HashMap<String, String> = std::fs::read_to_string(desk.paths.data_dir.join(FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| serde_json::from_value(v["dismissed"].clone()).ok())
+        .unwrap_or_default();
+    *dec.dismissed.lock().unwrap() = saved;
+    let mut waiting = HashSet::new();
+    for pid in desk.config().project_ids() {
+        let name = project_name(desk, &pid);
+        let mut qs = Vec::new();
+        let plan = desk.board.memory.get(&pid, &super::memory::Agent::Curator).plan;
+        for s in super::memory::owner_questions(&plan) {
+            qs.push(Question::new(&pid, &name, Target::Plan { item: s.id }, format!("Пункт [{}] плана: {}", s.id, store::clip(&s.text, 80)), s.question.clone().unwrap_or_default()));
+        }
+        if desk.board.stored(&pid) {
+            qs.extend(desk.board.get(&pid).tasks.iter().filter_map(|t| waiting_task_question(desk, &pid, &name, t)));
+        }
+        let mut added = false;
+        for q in qs {
+            waiting.insert(q.key());
+            added |= dec.add(q).is_some();
+        }
+        if added {
+            flush_with(desk, &pid, None, false).await;
+        }
+    }
+    // Закрытое без ответа, что больше не ждёт, помнить незачем: файл не растёт.
+    let mut d = dec.dismissed.lock().unwrap();
+    let before = d.len();
+    d.retain(|k, _| waiting.contains(k));
+    if d.len() != before {
+        dec.dismissed_dirty.store(true, Ordering::SeqCst);
+    }
+    drop(d);
+    dec.save_dismissed(&desk.paths.data_dir);
 }
 
 /// Текст вопроса о разрешении: зачем (описание Bash), команда целиком или суть вызова, почему у владельца.
@@ -340,6 +471,28 @@ pub fn permit_escalated(desk: &Arc<Desk>, task: &str, req: &ApprovalRequest, pro
     );
     submit(desk, q, false);
     true
+}
+
+/// Владелец закрыл вопрос без ответа: никуда не уходит (ни в план, ни агенту), карточка закрывается,
+/// когда в ней не осталось открытых. Разрешения так не закрыть — агент ждал бы ответа вечно.
+pub fn dismiss(desk: &Arc<Desk>, qid: &str, by: &str) -> anyhow::Result<Value> {
+    let q = desk.board.decisions.get(qid).ok_or_else(|| anyhow::anyhow!("Вопроса нет (панель перезапускалась?)"))?;
+    if matches!(q.target, Target::Permit { .. } | Target::Protected { .. }) {
+        anyhow::bail!("Разрешение закрывается кнопками «Разрешить» или «Отклонить»");
+    }
+    let Some(q) = desk.board.decisions.settle(qid, "закрыто без ответа") else {
+        return Ok(json!({ "ok": true, "already": true }));
+    };
+    desk.board.decisions.dismissed.lock().unwrap().insert(q.key(), q.text.clone());
+    desk.board.decisions.dismissed_dirty.store(true, Ordering::SeqCst);
+    desk.board.decisions.save_dismissed(&desk.paths.data_dir);
+    if let Target::Task { task } = &q.target {
+        desk.board.log(&q.project_id, task, "owner-ask", "владелец закрыл вопрос без ответа");
+    }
+    if let Some(a) = close_digest(desk, q.digest.as_deref(), by) {
+        crate::approvals::push_resolved(desk, a);
+    }
+    Ok(json!({ "ok": true, "already": false }))
 }
 
 /// Ответ владельца на вопрос: туда, откуда вопрос.
@@ -455,6 +608,16 @@ async fn route_answer(State(desk): State<AppState>, Extension(remote): Extension
     Ok(Json(v).into_response())
 }
 
+/// `POST /api/decisions/:qid/dismiss` — закрыть без ответа.
+async fn route_dismiss(State(desk): State<AppState>, Extension(remote): Extension<Remote>, UrlPath(qid): UrlPath<String>) -> Result<Response, ApiError> {
+    let by = if remote.0 { "phone" } else { "ui" };
+    let v = dismiss(&desk, &qid, by).map_err(|e| ApiError::new(400, format!("{e:#}")))?;
+    Ok(Json(v).into_response())
+}
+
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/decisions", get(route_list)).route("/api/decisions/{qid}/answer", post(route_answer))
+    Router::new()
+        .route("/api/decisions", get(route_list))
+        .route("/api/decisions/{qid}/answer", post(route_answer))
+        .route("/api/decisions/{qid}/dismiss", post(route_dismiss))
 }

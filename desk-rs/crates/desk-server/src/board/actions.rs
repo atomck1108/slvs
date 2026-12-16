@@ -70,7 +70,7 @@ pub fn normalize(action: &str) -> String {
 fn ask_owner(desk: &Arc<Desk>, pid: &str, id: &str, who: Who, what: &str) -> anyhow::Result<Value> {
     desk.board.update_task(pid, id, |t| {
         t.phase_status = Some("blocked".into());
-        t.blocked_reason = Some(format!("нужен владелец: {what}"));
+        t.blocked_reason = Some(format!("{}: {what}", super::decisions::OWNER_REASON));
     })?;
     desk.board.log(pid, id, "escalate", &format!("{}: {what} — решает владелец", who.label()));
     super::decisions::task_escalated(desk, pid, id);

@@ -5,14 +5,19 @@ use super::*;
 impl DeskSession {
 
     /// Ход закончился, а модель снова пишет: CLI отвечает отдельным ходом на сообщения, вставленные
-    /// в прошлый ход слишком поздно. Ход открывается заново с ними — статус, полоса зависания и
-    /// «сменить модель и повторить» видят его как обычный.
+    /// в прошлый ход слишком поздно, или сам начинает ход — досчиталась фоновая команда, вернулся
+    /// фоновый субагент. Ход открывается заново — статус «работает» (счётчик в шапке), полоса
+    /// зависания и «сменить модель и повторить» видят его как обычный.
     pub(super) fn reopen_late_turn(&self, inner: &mut Inner) {
-        if inner.turn.is_some() || inner.late_inputs.is_empty() || Self::finished(inner) {
+        if inner.turn.is_some() || Self::finished(inner) {
             return;
         }
         let inputs = std::mem::take(&mut inner.late_inputs);
-        self.log("turn", &format!("ход продолжен: CLI отвечает на сообщения, отправленные посреди прошлого хода ({})", inputs.len()));
+        if inputs.is_empty() {
+            self.log("turn", "ход начат CLI сам (фоновая задача или субагент)");
+        } else {
+            self.log("turn", &format!("ход продолжен: CLI отвечает на сообщения, отправленные посреди прошлого хода ({})", inputs.len()));
+        }
         inner.turn = Some(TurnTrack {
             started: Instant::now(),
             first_event: None,

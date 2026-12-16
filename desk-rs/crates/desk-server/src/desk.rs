@@ -88,6 +88,8 @@ pub struct Desk {
     pub telegram: Arc<crate::telegram::Telegram>,
     /// Токены внешних агентов для MCP доски (`board/external.rs`).
     pub external: crate::board::external::External,
+    /// Секретные файлы через форму владельца (`secret_files.rs`): ожидающие запросы, без значений.
+    pub secret_files: crate::secret_files::SecretFiles,
 }
 
 impl Desk {
@@ -184,6 +186,7 @@ impl Desk {
             restart: crate::resume::RestartState::default(),
             telegram: crate::telegram::Telegram::load(&paths.data_dir, &*env),
             external: crate::board::external::External::load(&paths.data_dir),
+            secret_files: Default::default(),
             bus,
             paths,
             config: RwLock::new(Arc::new(config)),

@@ -190,11 +190,19 @@ pub async fn build(b: &Value, home: &Path, taken: &[String]) -> Result<NewProjec
     };
 
     let Some(kind) = kind else {
-        let path = text("path").ok_or_else(|| err(400, "Укажите папку проекта"))?;
+        // Папка не указана — `~/Projects/<id>` из названия; указанной нет — создаётся.
+        let path = match text("path") {
+            Some(p) => p,
+            None => {
+                let name = text("name").ok_or_else(|| err(400, "Укажите папку или название проекта"))?;
+                format!("~/Projects/{}", given_id.clone().unwrap_or_else(|| free_id(&name, taken)))
+            }
+        };
         let dir = PathBuf::from(config::resolve_path(&path, home));
-        if !dir.is_dir() {
-            return Err(err(400, format!("Папки нет: {}", dir.display())));
+        if dir.exists() && !dir.is_dir() {
+            return Err(err(400, format!("Это файл, а не папка: {}", dir.display())));
         }
+        std::fs::create_dir_all(&dir).map_err(|e| err(400, format!("Не создать папку {}: {e}", dir.display())))?;
         let path = config::path_string(&dir);
         let name = base_name(&path);
         let repo = if dir.join(".git").exists() {
@@ -310,9 +318,14 @@ mod tests {
         assert_eq!(repo["path"], dir.to_str().unwrap());
         assert_eq!(repo["host"], "github");
         assert_eq!(repo["url"], "https://github.com/acme/widgets");
-        // Папки нет — понятная ошибка; без git репозиториев нет.
-        let e = build(&json!({ "source": "folder", "path": "/нет/такой" }), tmp.path(), &[]).await.err().unwrap();
-        assert!(e.message().contains("Папки нет"), "{}", e.message());
+        // Папки нет — создаётся; без пути — `~/Projects/<id из названия>`; без git репозиториев нет.
+        let missing = tmp.path().join("новая/папка");
+        build(&json!({ "source": "folder", "path": missing.to_str().unwrap() }), tmp.path(), &[]).await.unwrap();
+        assert!(missing.is_dir());
+        let p = build(&json!({ "source": "folder", "name": "Мой проект" }), tmp.path(), &[]).await.unwrap();
+        assert_eq!(p.entry["id"], "moi-proekt");
+        assert!(tmp.path().join("Projects/moi-proekt").is_dir(), "{}", p.entry);
+        assert!(build(&json!({ "source": "folder" }), tmp.path(), &[]).await.is_err());
         let plain = tmp.path().join("plain");
         std::fs::create_dir_all(&plain).unwrap();
         let p = build(&json!({ "source": "folder", "path": plain.to_str().unwrap(), "name": "Простой" }), tmp.path(), &["plain".into()]).await.unwrap();

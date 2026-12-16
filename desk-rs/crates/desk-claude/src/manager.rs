@@ -236,14 +236,12 @@ impl SessionManager {
 
     /// Новая сессия или продолжение прошлой. Уже открытая сессия с тем же `resume` возвращается как есть.
     pub async fn create(&self, req: CreateSession) -> anyhow::Result<SessionState> {
-        let _guard = if req.resume.is_some() { Some(self.resume_lock.lock().await) } else { None };
-        if let Some(resume) = &req.resume {
-            // Одна и та же сессия не должна крутиться в двух процессах — в том числе когда CLI после
-            // `--resume` выдал новый id, а «продолжить» пришло по старому.
-            let running = self.sessions.lock().unwrap().values().find(|s| s.continues(resume)).map(|s| s.state());
-            if let Some(running) = running {
-                return Ok(running);
-            }
+        let started = std::time::Instant::now();
+        // Одна и та же сессия не должна крутиться в двух процессах — в том числе когда CLI после
+        // `--resume` выдал новый id, а «продолжить» пришло по старому. Проверка — до чтения
+        // транскрипта и ещё раз под замком перед запуском.
+        if let Some(running) = req.resume.as_deref().and_then(|r| self.running_with(r)) {
+            return Ok(running);
         }
         let stored = req.resume.as_deref().and_then(|r| self.shared.store.find(r));
         let coordinator = req.coordinator.or(stored.as_ref().and_then(|s| s.coordinator)).unwrap_or(false);
@@ -285,6 +283,15 @@ impl SessionManager {
                 rolled_why = Some(why);
             }
         }
+        // Замок — только на проверку и запуск: чтение и размер транскрипта (сотни мс на большом
+        // разговоре) у разных разговоров идут параллельно, кураторы проектов при старте панели не
+        // ждут друг друга.
+        let waited = std::time::Instant::now();
+        let _guard = if resume.is_some() || rolled_from.is_some() { Some(self.resume_lock.lock().await) } else { None };
+        let waited = waited.elapsed();
+        if let Some(running) = resume.as_deref().or(rolled_from.as_deref()).and_then(|r| self.running_with(r)) {
+            return Ok(running);
+        }
         let session = DeskSession::start(
             self.shared.clone(),
             SessionOptions {
@@ -306,7 +313,16 @@ impl SessionManager {
         let state = session.state();
         self.sessions.lock().unwrap().insert(session.id().to_string(), session);
         self.bus(ManagerEvent::SessionsChanged);
+        let took = started.elapsed();
+        if took > std::time::Duration::from_millis(500) {
+            tracing::info!("сессия {}: создана за {} мс (из них ждала замок продолжения {} мс)", state.id, took.as_millis(), waited.as_millis());
+        }
         Ok(state)
+    }
+
+    /// Живая сессия, продолжающая разговор `resume`.
+    fn running_with(&self, resume: &str) -> Option<SessionState> {
+        self.sessions.lock().unwrap().values().find(|s| s.continues(resume)).map(|s| s.state())
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<DeskSession>> {

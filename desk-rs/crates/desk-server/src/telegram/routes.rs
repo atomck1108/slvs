@@ -48,6 +48,12 @@ async fn route_test(State(desk): State<AppState>) -> Result<Response, ApiError> 
     Ok(Json(v).into_response())
 }
 
+/// Пинг вкладки панели: владелец здесь (карточки и сообщения кураторов ждут).
+async fn route_presence(State(desk): State<AppState>) -> Result<Response, ApiError> {
+    desk.telegram.owner_ping();
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
 /// `/api/telegram…`.
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -57,4 +63,5 @@ pub fn routes() -> Router<AppState> {
         .route("/api/telegram/unpair", post(route_unpair))
         .route("/api/telegram/settings", post(route_settings))
         .route("/api/telegram/test", post(route_test))
+        .route("/api/telegram/presence", post(route_presence))
 }

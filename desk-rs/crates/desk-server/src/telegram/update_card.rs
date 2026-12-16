@@ -88,7 +88,10 @@ impl Telegram {
         let token = random_token(12);
         let markup = Self::update_markup(&token, &r.rows);
         match retrying(|| bot.send_message(chat, &r.text, Some(markup.clone()), settings.quiet_now(), None, true)).await {
-            Ok(mid) => self.set_update(Some(UpdCard { key, message_id: mid, text: r.text, state: UpdState::Offered, token, started: None })),
+            Ok(mid) => {
+                self.set_update(Some(UpdCard { key, message_id: mid, text: r.text, state: UpdState::Offered, token, started: None }));
+                self.note_send("update", "", settings.quiet_now());
+            }
             Err(e) => self.warn("карточка новой версии", &e),
         }
     }

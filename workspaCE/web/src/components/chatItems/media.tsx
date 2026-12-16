@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ChatItem } from '../../../../shared/types.ts';
 import { formatSize } from '../../attach.ts';
@@ -54,13 +54,137 @@ export function ImageViewer({ src, name, caption, download, onClose }: { src: st
           <Icon name="x" />
         </button>
       </div>
-      <img
-        src={download ?? src}
-        alt={caption ?? name}
-        onClick={onClose}
-      />
+      <ZoomStage src={download ?? src} alt={caption ?? name} onClose={onClose} />
     </div>,
     document.body,
+  );
+}
+
+type View = { s: number; x: number; y: number };
+const MAX_SCALE = 6;
+const TAP_SLOP = 10;
+const DOUBLE_TAP_MS = 300;
+
+/**
+ * Свой зум картинки вместо масштаба страницы: щипок двумя пальцами или колесо мыши увеличивают,
+ * увеличенную картинку двигают одним пальцем или мышью, двойное касание увеличивает или сбрасывает.
+ * Одиночное касание без увеличения закрывает просмотр.
+ */
+function ZoomStage({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const view = useRef<View>({ s: 1, x: 0, y: 0 });
+  const [zoomed, setZoomed] = useState(false);
+
+  const apply = useCallback((next: View) => {
+    const stage = stageRef.current;
+    const img = imgRef.current;
+    if (!stage || !img) return;
+    const s = Math.min(MAX_SCALE, Math.max(1, next.s));
+    const maxX = Math.max(0, (img.offsetWidth * s - stage.clientWidth) / 2);
+    const maxY = Math.max(0, (img.offsetHeight * s - stage.clientHeight) / 2);
+    const v = { s, x: Math.min(maxX, Math.max(-maxX, next.x)), y: Math.min(maxY, Math.max(-maxY, next.y)) };
+    view.current = v;
+    img.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`;
+    setZoomed(v.s > 1.01);
+  }, []);
+
+  /** Точка экрана в координатах от центра сцены. */
+  const local = useCallback((cx: number, cy: number) => {
+    const r = stageRef.current!.getBoundingClientRect();
+    return { x: cx - r.left - r.width / 2, y: cy - r.top - r.height / 2 };
+  }, []);
+
+  /** Масштаб в s раз так, чтобы точка p осталась под пальцем или курсором. */
+  const zoomAt = useCallback(
+    (p: { x: number; y: number }, s: number) => {
+      const v = view.current;
+      const k = Math.min(MAX_SCALE, Math.max(1, s)) / v.s;
+      apply({ s: v.s * k, x: p.x - k * (p.x - v.x), y: p.y - k * (p.y - v.y) });
+    },
+    [apply],
+  );
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomAt(local(e.clientX, e.clientY), view.current.s * Math.exp(-e.deltaY * 0.002));
+    };
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    return () => stage.removeEventListener('wheel', onWheel);
+  }, [zoomAt, local]);
+
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef({ moved: false, multi: false, sx: 0, sy: 0 });
+  const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) gesture.current = { moved: false, multi: false, sx: e.clientX, sy: e.clientY };
+    else gesture.current.multi = true;
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const map = pointers.current;
+    const prev = map.get(e.pointerId);
+    if (!prev) return;
+    const g = gesture.current;
+    if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > TAP_SLOP) g.moved = true;
+    if (map.size >= 2) {
+      const [a, b] = [...map.entries()].slice(0, 2);
+      const other = a[0] === e.pointerId ? b[1] : a[1];
+      const before = Math.hypot(prev.x - other.x, prev.y - other.y);
+      const after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+      const midBefore = local((prev.x + other.x) / 2, (prev.y + other.y) / 2);
+      const midAfter = local((e.clientX + other.x) / 2, (e.clientY + other.y) / 2);
+      if (before > 0) zoomAt(midBefore, (view.current.s * after) / before);
+      const v = view.current;
+      apply({ ...v, x: v.x + midAfter.x - midBefore.x, y: v.y + midAfter.y - midBefore.y });
+    } else if (view.current.s > 1) {
+      const v = view.current;
+      apply({ ...v, x: v.x + e.clientX - prev.x, y: v.y + e.clientY - prev.y });
+    }
+    map.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const map = pointers.current;
+    if (!map.delete(e.pointerId) || map.size > 0) return;
+    const g = gesture.current;
+    if (e.type === 'pointercancel' || g.moved || g.multi) {
+      lastTap.current = null;
+      return;
+    }
+    const now = Date.now();
+    const prev = lastTap.current;
+    if (prev && now - prev.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 30) {
+      window.clearTimeout(closeTimer.current);
+      lastTap.current = null;
+      if (view.current.s > 1.01) apply({ s: 1, x: 0, y: 0 });
+      else zoomAt(local(e.clientX, e.clientY), 2.5);
+      return;
+    }
+    lastTap.current = { t: now, x: e.clientX, y: e.clientY };
+    if (view.current.s <= 1.01) closeTimer.current = window.setTimeout(onClose, DOUBLE_TAP_MS);
+  };
+
+  return (
+    <div
+      ref={stageRef}
+      className={zoomed ? 'image-viewer-stage zoomed' : 'image-viewer-stage'}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      <img ref={imgRef} src={src} alt={alt} draggable={false} />
+    </div>
   );
 }
 

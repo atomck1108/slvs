@@ -486,13 +486,56 @@ async fn pick_lessons_top(desk: &Desk, pid: &str, lessons: &[Lesson], query: &st
     if lessons.len() <= top || query.trim().is_empty() {
         return None;
     }
-    let e = crate::embed::get(desk).await?;
     let texts: Vec<String> = lessons.iter().map(|l| l.text.clone()).collect();
+    // Тот же запрос и те же уроки — тот же отбор: подъём куратора после перезапуска панели не ждёт
+    // ключа BotHub и сети, а промпт остаётся прежним (кэш промпта провайдера не ломается).
+    let key = pick_key(&desk.bothub.config.embed_model, top, query, &texts);
+    let memo_path = picks_path(desk, pid);
+    if let Some(p) = load_picks(&memo_path).into_iter().find(|(k, _)| *k == key).map(|(_, p)| p) {
+        return Some(p);
+    }
+    let e = crate::embed::get(desk).await?;
     let docs = crate::embed::vectors(&*e, &vectors_path(desk, pid), crate::embed::Kind::Doc, &texts).await?;
     let q = crate::embed::one(&*e, crate::embed::Kind::Query, query).await?;
     let mut picked: Vec<usize> = crate::embed::rank(&q, &docs).into_iter().take(top).map(|(i, _)| i).collect();
     picked.sort_unstable();
+    remember_pick(&memo_path, key, &picked);
     Some(picked)
+}
+
+/// Готовые отборы уроков (`pick_lessons_top`): ключ запроса и уроков → номера.
+fn picks_path(desk: &Desk, pid: &str) -> PathBuf {
+    desk.board.knowledge_dir(pid).join("lessons.picks.json")
+}
+
+/// Сколько последних отборов помнить на проект (куратор и агенты задач — у каждого свой запрос).
+const PICKS_KEPT: usize = 32;
+
+fn pick_key(model: &str, top: usize, query: &str, texts: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(format!("{model}\0{top}\0{query}\0").as_bytes());
+    for t in texts {
+        h.update(t.as_bytes());
+        h.update([0u8]);
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn load_picks(path: &Path) -> Vec<(String, Vec<usize>)> {
+    std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn remember_pick(path: &Path, key: String, picked: &[usize]) {
+    let mut all = load_picks(path);
+    all.retain(|(k, _)| *k != key);
+    all.insert(0, (key, picked.to_vec()));
+    all.truncate(PICKS_KEPT);
+    let Ok(text) = serde_json::to_string(&all) else { return };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// Запрос куратора для отбора уроков: открытые задачи доски (названия и начало описаний).

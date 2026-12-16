@@ -135,9 +135,12 @@ async fn with_embeddings_top_k_lessons_cached_vectors_and_meaning_duplicates() {
     assert!(text.contains(&format!("the {LESSONS_TOP} of {} closest", TOPICS.len())), "{text}");
     let shown = TOPICS.iter().chain([&PARAPHRASE]).filter(|t| text.contains(**t)).count();
     assert_eq!(shown, LESSONS_TOP, "не весь список");
-    // Повторный отбор: векторы уроков из кеша, считается только запрос.
+    // Тот же запрос и те же уроки (подъём куратора после перезапуска) — отбор из памяти, без BotHub.
     let before = bag.texts();
-    block(d, &ctx, true, query, crate::board::prompt_tier::Tier::Detailed).await;
+    assert_eq!(block(d, &ctx, true, query, crate::board::prompt_tier::Tier::Detailed).await, text);
+    assert_eq!(bag.texts(), before, "повторный отбор не ходит за эмбеддингами");
+    // Другой запрос: векторы уроков из кеша, считается только запрос.
+    block(d, &ctx, true, "Скриншот окна Tauri под Xvfb", crate::board::prompt_tier::Tier::Detailed).await;
     assert_eq!(bag.texts(), before + 1, "векторы уроков не пересчитываются без изменения текста");
     // Правка одного урока (перевод, #49) — один новый вектор (и запрос).
     update(d, "mega", |b| b.lessons[0].text = "The Tauri window on Linux is captured via WEBKIT_INSPECTOR_HTTP_SERVER".into()).unwrap();
@@ -150,9 +153,10 @@ async fn with_embeddings_top_k_lessons_cached_vectors_and_meaning_duplicates() {
     assert!(q.contains("CLIProxy"), "{q}");
     let cur = block(d, &ctx, false, &q, crate::board::prompt_tier::Tier::Detailed).await;
     assert!(cur.contains(TOPICS[1]) && cur.contains("closest"), "{cur}");
-    // BotHub не отвечает — снова все уроки.
+    // BotHub не отвечает: готовый отбор — из памяти, новый запрос — снова все уроки.
     crate::embed::set_for_tests(&d.paths.data_dir, std::sync::Arc::new(crate::embed::fake::Broken));
-    let all = block(d, &ctx, true, query, crate::board::prompt_tier::Tier::Detailed).await;
+    assert_eq!(block(d, &ctx, false, &q, crate::board::prompt_tier::Tier::Detailed).await, cur);
+    let all = block(d, &ctx, true, "Новый запрос без отбора", crate::board::prompt_tier::Tier::Detailed).await;
     assert!(all.contains("Lessons from past tasks:\n") && all.contains(TOPICS[9]), "{all}");
 }
 

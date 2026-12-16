@@ -43,11 +43,27 @@ export function useSessionCommands(o: {
   const onDraft = useRef(o.onDraft);
   onDraft.current = o.onDraft;
   const [starting, setStarting] = useState(false);
-  const openCurator = useCallback(async () => {
-    const st = await api<SessionState>(`/api/p/${projectId}/board/curator`, { json: {} });
-    setSelected(st.id);
-    void reloadSessions();
-    return st.id;
+  // Подъём куратора в пути (после перезапуска панели — секунды): второй вызов ждёт тот же, отправка из
+  // поля ввода уходит в поднятую сессию. `woken` — поднятая здесь сессия, пока список чатов о ней не знает.
+  const waking = useRef<Promise<string> | null>(null);
+  const [curatorWaking, setCuratorWaking] = useState(false);
+  const [woken, setWoken] = useState<string | null>(null);
+  const openCurator = useCallback((): Promise<string> => {
+    if (waking.current) return waking.current;
+    setCuratorWaking(true);
+    const p = api<SessionState>(`/api/p/${projectId}/board/curator`, { json: {} })
+      .then((st) => {
+        setWoken(st.id);
+        setSelected(st.id);
+        void reloadSessions();
+        return st.id;
+      })
+      .finally(() => {
+        waking.current = null;
+        setCuratorWaking(false);
+      });
+    waking.current = p;
+    return p;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
   const start = useCallback(
@@ -136,7 +152,8 @@ export function useSessionCommands(o: {
         // Вложения прежнего сообщения уже на сервере — ссылками.
         const uploaded = [...keep.map((a) => a.url), ...(sentFiles.uploaded ?? [])];
         if (uploaded.length) sentFiles.uploaded = uploaded;
-        const id = replaced ?? (selected && (!ended || toDeadCurator) ? selected : await start(undefined, text));
+        // Куратор ещё поднимается — сообщение ждёт его и уходит ему, а не запускает отдельную сессию.
+        const id = replaced ?? (selected && (!ended || toDeadCurator) ? selected : waking.current ? await waking.current : await start(undefined, text));
         if (toDeadCurator) setReviving(true);
         let sent: Awaited<ReturnType<typeof sendClaudeMessage>>;
         try {
@@ -252,7 +269,7 @@ export function useSessionCommands(o: {
     }
   };
 
-  return { starting, openCurator, start, startRef, reviving, inFlight: inFlight > 0, send, rewind, answer, closeSession, changeMode, changeModel, interrupt, notifyError, queueAction, openTask };
+  return { starting, openCurator, curatorWaking, woken, start, startRef, reviving, inFlight: inFlight > 0, send, rewind, answer, closeSession, changeMode, changeModel, interrupt, notifyError, queueAction, openTask };
 }
 
 /** «Очистить историю» и починка куратора: прежний разговор — в «Чаты проекта», на его месте новый. */

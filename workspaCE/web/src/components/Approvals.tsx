@@ -4,6 +4,7 @@ import { api, errorText, useDeskEvents } from '../api.ts';
 import { t, tMap } from '../i18n/index.ts';
 import { DigestQuestions } from './DecisionsDigest.tsx';
 import { RedmineDraftDialog } from './RedmineDialogs.tsx';
+import { SecretFileForm } from './SecretFileForm.tsx';
 import { Icon } from './Icon.tsx';
 
 const BY_LABEL: Record<ApprovalBy, string> = tMap({ pc: 'board.approvals.by.pc', phone: 'board.approvals.by.phone', ui: 'board.approvals.by.ui', chat: 'board.approvals.by.chat' });
@@ -99,12 +100,21 @@ export function useApprovals() {
     [dropLater],
   );
 
-  return { rows, error, decide };
+  /** Карточка решена своей формой (секретный файл): подпись на пару секунд. */
+  const markDone = useCallback(
+    (id: string, note: string) => {
+      setRows((list) => list.map((r) => (r.approval.id === id ? { ...r, busy: false, note } : r)));
+      dropLater(id);
+    },
+    [dropLater],
+  );
+
+  return { rows, error, decide, markDone };
 }
 
 /** Кнопка «Ждут решения (N)» в верхней панели и список под ней. */
 export function ApprovalsButton() {
-  const { rows, error, decide } = useApprovals();
+  const { rows, error, decide, markDone } = useApprovals();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const pending = rows.filter((r) => r.note === null).length;
@@ -129,10 +139,11 @@ export function ApprovalsButton() {
     />
   ) : null;
 
-  // Push «Нужны решения» ведёт на `#/…?decisions=<id>`: открыть список, ответы — в карточке.
+  // Push «Нужны решения» ведёт на `#/…?decisions=<id>`, секретный файл — на `?secret=<id>`: открыть список.
   useEffect(() => {
     const check = () => {
-      if (new URLSearchParams(location.hash.split('?')[1] ?? '').get('decisions')) setOpen(true);
+      const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
+      if (q.get('decisions') || q.get('secret')) setOpen(true);
     };
     check();
     window.addEventListener('hashchange', check);
@@ -191,10 +202,11 @@ export function ApprovalsButton() {
                 <div className="approval-top">
                   <span className="approval-project">{a.projectName}</span>
                   {a.agent && <span className="approval-agent muted">{a.agent}</span>}
-                  <span className="approval-tool">{a.kind === 'question' ? t('board.approvals.kind.question') : a.kind === 'plan' ? t('board.approvals.kind.plan') : a.kind === 'rule' ? t('board.approvals.kind.rule') : a.kind === 'digest' ? t('board.approvals.kind.digest') : a.kind === 'budget' ? t('board.approvals.kind.budget') : a.kind === 'report' ? t('board.approvals.kind.report') : a.kind === 'redmine' ? 'Redmine' : a.toolName}</span>
+                  <span className="approval-tool">{a.kind === 'question' ? t('board.approvals.kind.question') : a.kind === 'plan' ? t('board.approvals.kind.plan') : a.kind === 'rule' ? t('board.approvals.kind.rule') : a.kind === 'digest' ? t('board.approvals.kind.digest') : a.kind === 'budget' ? t('board.approvals.kind.budget') : a.kind === 'report' ? t('board.approvals.kind.report') : a.kind === 'redmine' ? 'Redmine' : a.kind === 'secret' ? t('board.approvals.kind.secret') : a.toolName}</span>
                   <span className="muted approval-time">{ago(a.createdAt)}</span>
                 </div>
-                {a.kind === 'digest' ? <strong className="approval-summary">{a.toolName}</strong> : <code className="approval-summary">{a.summary}</code>}
+                {a.kind === 'digest' ? <strong className="approval-summary">{a.toolName}</strong> : a.kind === 'secret' ? null : <code className="approval-summary">{a.summary}</code>}
+                {a.kind !== 'secret' && (
                 <a
                   className="approval-session"
                   href={a.url}
@@ -202,6 +214,7 @@ export function ApprovalsButton() {
                 >
                   {a.kind === 'rule' ? t('board.approvals.ruleLink', { summary: a.summary, title: a.sessionTitle }) : a.kind === 'digest' ? t('board.approvals.toBoard') : a.kind === 'report' ? t('board.approvals.openReport') : a.sessionTitle || t('board.approvals.session')} →
                 </a>
+                )}
                 <div className="approval-actions">
                   {note !== null ? (
                     <span className="approval-note">{note}</span>
@@ -256,6 +269,11 @@ export function ApprovalsButton() {
                     </button>
                   ) : a.kind === 'digest' ? (
                     <DigestQuestions digest={a.id} />
+                  ) : a.kind === 'secret' ? (
+                    <SecretFileForm
+                      id={a.id}
+                      onDone={(n) => markDone(a.id, n)}
+                    />
                   ) : a.kind === 'rule' ? (
                     <>
                       <button

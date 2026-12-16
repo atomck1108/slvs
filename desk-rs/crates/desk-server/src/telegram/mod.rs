@@ -7,7 +7,7 @@
 //!
 //! Сообщения сверяются с реестром [`crate::approvals::Approvals`] ([`Telegram::reconcile`]): по
 //! событиям `approval-new` / `approval-resolved` и раз в [`TICK`]. Новая карточка — сообщение с
-//! кнопками; изменилась (ответили на вопрос «Нужны решения», подтверждение опасного) — правка;
+//! кнопками; изменилась (ответили на вопрос «Нужны решения», выбрали вариант) — правка;
 //! решена где угодно — правка «✓ Разрешено (в панели)» без кнопок. Пачки — как в панели: карточка
 //! «Нужны решения (N)» (`board::decisions`) — одно сообщение.
 //!
@@ -28,6 +28,7 @@ mod admin;
 pub mod api;
 mod curator;
 mod incoming;
+mod noise;
 pub mod render;
 mod reconcile;
 mod routes;
@@ -42,7 +43,7 @@ pub use tasks::spawn;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -87,6 +88,14 @@ pub const KINDS: &[(&str, &str)] = &[
     ("update", "Новые версии панели (кнопка «Обновить»)"),
 ];
 
+/// Виды, выключенные, пока владелец не включит: «Нужны решения» и планы отвечают в панели.
+pub const KINDS_OFF: &[&str] = &["digest", "plan"];
+
+/// Слать ли вид `k`, если ключа в настройках нет.
+pub fn kind_default(k: &str) -> bool {
+    !KINDS_OFF.contains(&k)
+}
+
 /// Итога обновления не дождались за 6 ч (панель долго стояла) — больше не ждём.
 const UPD_GIVE_UP_SECS: i64 = 6 * 3600;
 
@@ -98,10 +107,10 @@ pub struct Quiet {
     pub to: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    /// Вид карточки → слать ли; нет ключа — слать.
+    /// Вид карточки → слать ли; нет ключа — [`kind_default`].
     #[serde(default)]
     pub kinds: BTreeMap<String, bool>,
     /// Тихие часы: сообщения приходят без звука.
@@ -112,12 +121,32 @@ pub struct Settings {
     /// Адрес панели для ссылки в сообщении (`https://…ts.net:4318`); пусто — без ссылки.
     #[serde(default)]
     pub panel_url: String,
+    /// Новая карточка уходит, если не решена за столько минут (0 — сразу).
+    #[serde(default = "default_delay")]
+    pub delay_min: u32,
+    /// Не слать карточки, пока владелец в панели (`noise`): уйдут, когда он уйдёт.
+    #[serde(default = "yes")]
+    pub hold_when_present: bool,
+}
+
+fn default_delay() -> u32 {
+    3
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { kinds: BTreeMap::new(), quiet: None, danger: DangerMode::default(), panel_url: String::new(), delay_min: default_delay(), hold_when_present: true }
+    }
 }
 
 impl Settings {
     pub fn kind_on(&self, kind: ApprovalKind) -> bool {
         let k = serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
-        self.kinds.get(&k).copied().unwrap_or(true)
+        self.kinds.get(&k).copied().unwrap_or_else(|| kind_default(&k))
     }
 
     fn quiet_at(&self, hhmm: u32) -> bool {
@@ -231,6 +260,9 @@ struct Stored {
     /// чтобы реплай владельца дошёл до нужного куратора и после перезапуска.
     #[serde(default)]
     outbox: Vec<curator::Out>,
+    /// Отправки за последние сутки — для счётчиков в настройках.
+    #[serde(default)]
+    sends: Vec<noise::Mark>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -254,8 +286,6 @@ pub struct Telegram {
     pairing: Mutex<Option<(String, i64)>>,
     /// Токен кнопки → (карточка, действие).
     tokens: Mutex<HashMap<String, (String, Act)>>,
-    /// Опасные карточки, где нажали «Разрешить…» и ждут «Да, точно».
-    confirming: Mutex<HashSet<String>>,
     /// Сообщение «напишите ответ» → чего оно ждёт.
     prompts: Mutex<HashMap<i64, Prompt>>,
     /// Ответы на вопросы агента, выбранные кнопками, пока не отправлены: карточка → ответы.
@@ -269,6 +299,10 @@ pub struct Telegram {
     update_lock: tokio::sync::Mutex<()>,
     /// Сообщения владельца из Telegram, переданные куратору: ответ его хода уйдёт реплаем.
     awaiting: Mutex<Vec<curator::Awaiting>>,
+    /// Проекты, чей ход куратора начат сообщением из Telegram: его `send_telegram` уходит всегда.
+    tg_turns: Mutex<HashSet<String>>,
+    /// Последний пинг вкладки панели (мс Unix, 0 — не было).
+    owner_active_at: AtomicI64,
 }
 
 fn random_token(bytes: usize) -> String {
@@ -345,7 +379,6 @@ impl Telegram {
             tick: Mutex::new(TICK),
             pairing: Mutex::new(None),
             tokens: Mutex::new(HashMap::new()),
-            confirming: Mutex::new(HashSet::new()),
             prompts: Mutex::new(HashMap::new()),
             picks: Mutex::new(HashMap::new()),
             gen: watch::channel(0).0,
@@ -354,6 +387,8 @@ impl Telegram {
             sync_lock: tokio::sync::Mutex::new(()),
             update_lock: tokio::sync::Mutex::new(()),
             awaiting: Mutex::new(Vec::new()),
+            tg_turns: Mutex::new(HashSet::new()),
+            owner_active_at: AtomicI64::new(0),
         })
     }
 
@@ -422,7 +457,6 @@ impl Telegram {
 
     fn forget(&self, card: &str) {
         self.tokens.lock().unwrap().retain(|_, (c, _)| c != card);
-        self.confirming.lock().unwrap().remove(card);
         self.picks.lock().unwrap().remove(card);
     }
 

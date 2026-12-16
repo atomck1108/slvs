@@ -254,6 +254,49 @@
   min-width: 0;
 }
 
+/* Секретный файл: форма со скрытыми полями прямо в карточке. */
+.secret-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.secret-path code {
+  overflow-wrap: anywhere;
+}
+
+.secret-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.secret-warn {
+  color: var(--warn, #b45309);
+}
+
+.secret-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.secret-field input,
+.secret-field textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-family: var(--mono, monospace);
+}
+
+.secret-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 /* Знак агента в шапке панели: оранжевый — Claude, у остальных свой оттенок и буква. */
 .claude-mark.agent-openai { background: #10a37f; }
 .claude-mark.agent-gemini { background: #4f7cf0; }

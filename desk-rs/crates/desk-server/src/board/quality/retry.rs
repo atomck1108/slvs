@@ -185,7 +185,7 @@ pub async fn send_back(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str, kind: &str,
             None => desk.board.log(pid, id, "retry", &format!("{returns}-й возврат подряд, другой доступной модели нет — остаётся {cur}")),
         }
     }
-    session::curator_note(desk, pid, id, &format!("{why} → обратно в Running (сама), возврат {returns} из {}", q.max_returns), false).await;
+    session::curator_note(desk, pid, id, &format!("{why} → обратно в Running (сама), возврат {returns} из {}", q.max_returns), super::super::wake::Wake::Act).await;
     if let Err(e) = engine::back_to(desk, ctx, id, "running", &extra).await {
         engine::stop_auto(desk, pid, id, &format!("не вернулась в работу: {e:#}"));
     }
@@ -207,7 +207,7 @@ pub(super) async fn conflict_back(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str, 
         session::curator_note(desk, pid, id, &format!("не вливается ({why}) — встала, нужен ты или владелец"), true).await;
         return;
     }
-    session::curator_note(desk, pid, id, &format!("перед слиянием: {why} → агенту на исправление, попытка {attempts}"), false).await;
+    session::curator_note(desk, pid, id, &format!("перед слиянием: {why} → агенту на исправление, попытка {attempts}"), super::super::wake::Wake::Act).await;
     if let Err(e) = engine::back_to(desk, ctx, id, "running", extra).await {
         engine::stop_auto(desk, pid, id, &format!("не вернулась в работу после конфликта: {e:#}"));
     }

@@ -23,6 +23,8 @@ pub enum ApprovalKind {
     Digest,
     /// Запись в Redmine, подготовленная куратором или чатом (`redmine_actions.rs`): allow — записать, deny — отмена.
     Redmine,
+    /// Секретный файл (`secret_files.rs`): значения — только в форме панели; deny — отказ.
+    Secret,
 }
 
 impl ApprovalKind {
@@ -210,6 +212,7 @@ impl Approval {
             ApprovalKind::Report => "S.L.V.S.: отчёт за сутки".to_string(),
             ApprovalKind::Digest => format!("{}: {}", self.project_name, self.tool_name),
             ApprovalKind::Redmine => format!("{}: запись в Redmine", self.project_name),
+            ApprovalKind::Secret => format!("{}: секретный файл", self.project_name),
         }
     }
 

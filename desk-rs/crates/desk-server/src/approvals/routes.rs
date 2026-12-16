@@ -48,6 +48,8 @@ pub async fn decide_as(desk: &AppState, id: &str, decision: Decision, by: String
         match a.kind {
             ApprovalKind::Budget => return card_reply(crate::board::budget::decide_card(desk, id, allow, &by).await),
             ApprovalKind::Redmine => return card_reply(crate::redmine_actions::decide_card(desk, id, allow, &by).await),
+            ApprovalKind::Secret if allow && a.state == ApprovalState::Pending => return error(409, "Значения вводят в форме панели"),
+            ApprovalKind::Secret => return card_reply(crate::secret_files::decline(desk, id, &by).await),
             ApprovalKind::Report => {
                 return match desk.approvals.resolve(id, ApprovalState::Answered, &by) {
                     Claim::Won(a) => {

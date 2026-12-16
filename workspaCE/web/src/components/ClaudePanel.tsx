@@ -18,7 +18,7 @@ import { useSession } from './claude-panel/useSession.ts';
 import { useAutoSelect, useChoice } from './claude-panel/useChatSelection.ts';
 import { useHistoryCommands, useModelLock, useSessionCommands } from './claude-panel/useSessionCommands.ts';
 import { usePhoneHead } from './claude-panel/usePhoneHead.ts';
-import { canContinue as turnBroken, chatRoles, clearTitle, endWho, endedSuccessor, headTitle } from './claude-panel/chatRoles.ts';
+import { canContinue as turnBroken, chatRoles, clearTitle, curatorTail, endWho, endedSuccessor, headTitle } from './claude-panel/chatRoles.ts';
 import { setReadingMode } from './claude-panel/layout.ts';
 import { PanelHead } from './claude-panel/PanelHead.tsx';
 import { HealthBars, SessionBars } from './claude-panel/SessionBars.tsx';
@@ -26,6 +26,7 @@ import { CONTINUE_TEXT, ClearHistoryDialog, CuratorRepairDialog, EndSessionDialo
 import { ChatLog, NO_ITEMS, lastOwnMessage } from './claude-panel/ChatLog.tsx';
 import type { UserAction } from './ChatItems.tsx';
 import { EmptyState } from './claude-panel/EmptyState.tsx';
+import { CuratorTail } from './claude-panel/CuratorTail.tsx';
 import { Composer, type ComposerDraft } from './claude-panel/Composer.tsx';
 import { draftId } from '../chatDrafts.ts';
 import { t, useLang } from '../i18n/index.ts';
@@ -291,6 +292,12 @@ function ClaudePanelView({
   const agent = agentLabel(agentModel, models.data?.models, providerLabel);
   // Запросы уходят не той модели, что выбрана (процесс на другой стороне подписки, ответ провайдера).
   const mismatch = selected && !ended ? modelMismatch(view.state) : null;
+  // Чат куратора без живой ленты (подъём после перезапуска, снимок в пути) — хвост его прошлого
+  // разговора; пока список чатов не пришёл, неизвестно, куратор ли это, — не рисуем и пустой новый чат.
+  const tailSdk = curatorTail({ board: boardChats, selected, feedReady: mine && (Boolean(view.state) || view.gone), woken: cmd.woken });
+  const listPending = sel.choice === undefined && !sessions.data && !sessions.error;
+  // Поле ввода не пересоздаётся, когда поднятая сессия куратора сменила пустой выбор: набранное и фокус остаются.
+  const composerKey = selected && selected !== cmd.woken ? selected : 'new';
   const phone = usePhoneHead();
   const { narrow } = phone;
   const head = headTitle(roles, agent, taskLabel);
@@ -365,7 +372,13 @@ function ClaudePanelView({
         style={extras.hostClass ? undefined : { display: 'contents' }}
       >
       {extras.dock}
-      {!visible ? null : selected ? (
+      {!visible ? null : tailSdk ? (
+        <CuratorTail
+          sdk={tailSdk}
+          waking={cmd.curatorWaking || Boolean(selected)}
+          verboseTools={verboseTools}
+        />
+      ) : selected ? (
         <ChatLog
           key={`log:${selected}`}
           items={mine ? view.items : NO_ITEMS}
@@ -380,6 +393,8 @@ function ClaudePanelView({
           userAction={userAction}
           userBlock={editBlock}
         />
+      ) : listPending ? (
+        <div className="chat-wrap" />
       ) : (
         <EmptyState
           taskLabel={taskLabel}
@@ -484,7 +499,7 @@ function ClaudePanelView({
         onNotify={notify}
       />
       <Composer
-        key={selected ?? 'new'}
+        key={composerKey}
         projectId={projectId}
         draftKey={draftKey}
         hasTask={taskKey !== null}

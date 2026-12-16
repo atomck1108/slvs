@@ -33,7 +33,8 @@ export function NewProject({ onCreated, stay = false }: { onCreated: (i: Setting
     if (!nameTouched || nextName !== undefined) setName(n);
     if (!idTouched) setId(n ? slug(n) : '');
   };
-  const ready = clone ? !!url.trim() : !!path.trim();
+  const ready = clone ? !!url.trim() : !!path.trim() || !!name.trim();
+  const autoPath = `~/Projects/${id.trim() || slug(name) || 'app'}`;
   const create = async () => {
     setBusy(true);
     setError(null);
@@ -46,7 +47,7 @@ export function NewProject({ onCreated, stay = false }: { onCreated: (i: Setting
         if (dir.trim()) body.dir = dir.trim();
         if (token.trim()) body.token = token.trim();
       } else {
-        body.path = path.trim();
+        if (path.trim()) body.path = path.trim();
       }
       const next = await api<SettingsInfo>('/api/settings/projects', { json: body });
       onCreated(next);
@@ -116,10 +117,10 @@ export function NewProject({ onCreated, stay = false }: { onCreated: (i: Setting
             </Field>
           </>
         ) : (
-          <Field label={t('settings.newProject.path')}>
+          <Field label={t('settings.newProject.path')} hint={t('settings.newProject.pathHint')}>
             <input
               value={path}
-              placeholder="~/projects/app"
+              placeholder={autoPath}
               onChange={(e) => {
                 setPath(e.target.value);
                 fill(e.target.value);

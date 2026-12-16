@@ -3,8 +3,10 @@
 //! Читаются на лету при каждом обращении — правка на странице действует без перезапуска панели.
 //!
 //! Ключи записи проекта (все необязательны):
-//! - `curatorWake: { "debounceSeconds": 10, "fallbackMinutes": 10 }` — сколько собирать события доски
-//!   в одно сообщение куратору и через сколько минут тишины проверить, не встал ли он;
+//! - `curatorWake: { "debounceSeconds": 10, "fallbackMinutes": 10, "mode": "actionable" }` — сколько
+//!   собирать события доски в одно сообщение куратору, через сколько минут тишины проверить, не встал
+//!   ли он, и какие события будят его сами (`actionable` — только требующие действия и подписки,
+//!   `all` — как раньше: любое при открытых пунктах плана; `wake.rs`);
 //! - `phaseModels: { "planning": "auto", "running": "auto", "review": "auto" }` — `auto` (как раньше:
 //!   модель задачи на всех фазах), `router` (маршрутизатор решает по фазе и итогам моделей) или id модели;
 //! - `knowledge: true | false | { "enabled": true, "summary": false }` — знания проекта в промптах
@@ -65,6 +67,8 @@ pub struct Tuning {
     pub wake_debounce: Option<Duration>,
     /// Запасная проверка куратора после тишины; `None` — нет.
     pub wake_fallback: Option<Duration>,
+    /// Какие события доски будят куратора сами (`wake.rs`).
+    pub wake_mode: super::wake::Mode,
     pub phase_models: PhaseModels,
     pub knowledge: bool,
     pub knowledge_summary: bool,
@@ -101,6 +105,7 @@ impl Tuning {
         Tuning {
             wake_debounce: debounce,
             wake_fallback: fallback,
+            wake_mode: super::wake::Mode::parse(w.get("mode")),
             phase_models: PhaseModels { planning: PhaseModel::parse(p.get("planning")), running: PhaseModel::parse(p.get("running")), review: PhaseModel::parse(p.get("review")) },
             knowledge,
             knowledge_summary: summary,

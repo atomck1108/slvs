@@ -58,6 +58,7 @@ pub mod tuning;
 mod writer;
 pub mod visual;
 pub mod wake;
+pub mod wake_subs;
 pub mod warm;
 
 #[cfg(test)]

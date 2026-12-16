@@ -367,8 +367,9 @@ pub fn plan(desk: &Desk, snap: Option<&Snapshot>, now: DateTime<Utc>) -> Vec<Act
         }
     }
     let sessions: Vec<&SessionSnap> = if snap_fresh { snap.map(|s| s.sessions.iter().collect()).unwrap_or_default() } else { vec![] };
-    // Ждали разрешения — уведомить (задачи и куратор тоже).
-    for s in sessions.iter().filter(|s| !s.approvals.is_empty()) {
+    // Ждали разрешения — уведомить (куратор и чаты). Задачи не нужно: `board::engine::recover` перевёл
+    // их в «ход прерван», выше они продолжаются, и агент спрашивает снова.
+    for s in sessions.iter().filter(|s| !s.approvals.is_empty() && s.kind != "task") {
         out.push(Action::Approval((*s).clone()));
     }
     // Кураторы.

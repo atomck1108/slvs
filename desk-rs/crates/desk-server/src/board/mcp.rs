@@ -104,8 +104,8 @@ pub fn curator_tools() -> Vec<Value> {
         tool("get_notifications", "Board notes that did not wake you (clears them).", json!({}), &[]),
         tool(
             "send_telegram",
-            "Message the owner in Telegram (project prefix, quiet hours respected); replies come back marked «[из Telegram]».",
-            json!({ "text": s("Markdown"), "path": s("image or file to attach") }),
+            "Message the owner in Telegram (project prefix, quiet hours respected); replies come back marked «[из Telegram]». While the owner is at the panel it is not sent (answer in the chat instead).",
+            json!({ "text": s("Markdown"), "path": s("image or file to attach"), "owner_asked": { "type": "boolean", "description": "true only when the owner explicitly asked to be messaged in Telegram: sends even while they are at the panel" } }),
             &["text"],
         ),
         tool(
@@ -118,10 +118,12 @@ pub fn curator_tools() -> Vec<Value> {
     tools.extend(super::memory::tools());
     tools.extend(super::budget::curator_tools());
     tools.extend(crate::shared_files::tools());
+    tools.push(crate::secret_files::tool());
     tools.extend(crate::project_mcp::ops::curator_tools());
     tools.extend(crate::project_skills::curator_tools());
     tools.extend(super::mcp_pick::curator_tools());
     tools.extend(super::rules_review::curator_tools());
+    tools.extend(super::wake_subs::curator_tools());
     crate::ext::curator_tools(&mut tools);
     tools
 }
@@ -134,6 +136,7 @@ pub const CHAT_BOARD_TOOLS: [&str; 10] =
 /// Обычный чат проекта: файлы владельцу и, если у проекта своя доска, — посмотреть её и завести задачу.
 pub fn chat_tools(desk: &Desk, pid: &str) -> Vec<Value> {
     let mut tools = crate::shared_files::tools();
+    tools.push(crate::secret_files::tool());
     if super::native(&desk.config(), pid) {
         let redmine = desk.config().project(pid).is_some_and(|p| p.redmine);
         let shown = |n: &str| CHAT_BOARD_TOOLS.contains(&n) && (redmine || n != "create_task_note");
@@ -234,6 +237,7 @@ pub fn task_tools() -> Vec<Value> {
     ];
     tools.extend(super::memory::tools());
     tools.extend(crate::shared_files::tools());
+    tools.push(crate::secret_files::tool());
     tools.extend(super::mcp_pick::task_tools());
     tools
 }
@@ -413,6 +417,10 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
         };
         return crate::shared_files::call(desk, pid, roots, name, a, caller.role == Role::Curator).await;
     }
+    // Секретный файл через форму владельца: куратор, агенты задач и чат проекта.
+    if name == crate::secret_files::TOOL {
+        return crate::secret_files::request(desk, caller, a).await;
+    }
     if caller.role == Role::Chat {
         // План обычного чата (`chat_plan.rs`) — и без своей доски.
         if caller.chat.is_some() {
@@ -435,6 +443,8 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
     } else if let Some(r) = super::mcp_pick::tool_call(desk, caller, name, a).await {
         return r;
     } else if let Some(r) = super::rules_review::tool_call(desk, caller, name, a).await {
+        return r;
+    } else if let Some(r) = super::wake_subs::tool_call(desk, caller, name, a).await {
         return r;
     }
     let resolved = resolve_refs(&desk.board.get(pid), a);
@@ -519,7 +529,7 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
         (Role::Curator, "send_telegram") => {
             let roots = engine::file_roots(desk, &engine::ctx(desk, pid)?);
             let text = str_arg(a, "text").unwrap_or("");
-            desk.telegram.curator_send(desk, pid, text, str_arg(a, "path"), &roots).await
+            desk.telegram.curator_send(desk, pid, text, str_arg(a, "path"), &roots, flag(a, "owner_asked")).await
         }
         (Role::Curator, "read_task_output") => engine::read_output(desk, pid, need(a, "task_id")?, limit(a), flag(a, "full")).await,
         (Role::Curator | Role::Chat, "set_priority") => actions::set_priority(desk, pid, need(a, "task_id")?, need(a, "level")?, str_arg(a, "before")),
@@ -576,7 +586,10 @@ pub async fn call(desk: &Arc<Desk>, caller: &Caller, name: &str, a: &Value) -> a
             let _ = desk.board.update_task(pid, me, |t| t.last_report = Some(store::clip(&body, 4000)));
             session::changed(desk, pid);
             super::qa::on_report(desk, pid, me, &super::brief::lessons_from(text, &list_arg(a, "lessons"))).await;
-            session::curator_note_files(desk, pid, me, &format!("отчёт агента: {body}"), true, &files).await;
+            // Промежуточный отчёт — информационный: будит подписка «отчёт #N» (`wake.rs`). Отчёт с
+            // файлами будит сразу: входящие хранят только текст, картинки до куратора не дошли бы.
+            let kind = if files.is_empty() { super::wake::Wake::Report } else { super::wake::Wake::Now };
+            session::curator_note_files(desk, pid, me, &format!("отчёт агента: {body}"), kind, &files).await;
             Ok(json!({ "ok": true }))
         }
         (Role::Task(me), "ask_curator") => {

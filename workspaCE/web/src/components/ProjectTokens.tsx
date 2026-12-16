@@ -67,6 +67,7 @@ function PhaseModelsCard({ project, models, onSaved }: { project: ProjectSetting
     review: typeof pm.review === 'string' ? pm.review : 'auto',
     debounce: String(num(wake.debounceSeconds, 10)),
     fallback: String(num(wake.fallbackMinutes, 10)),
+    wakeMode: wake.mode === 'all' ? 'all' : 'actionable',
   });
   const [d, setD] = useState(init);
   const [state, setState] = useState<{ busy?: boolean; error?: string; saved?: boolean }>({});
@@ -79,7 +80,7 @@ function PhaseModelsCard({ project, models, onSaved }: { project: ProjectSetting
         method: 'PUT',
         json: {
           phaseModels: { planning: d.planning || 'auto', running: d.running || 'auto', review: d.review || 'auto' },
-          curatorWake: { debounceSeconds: Math.max(0, Math.round(Number(d.debounce) || 0)), fallbackMinutes: Math.max(0, Number(d.fallback) || 0) },
+          curatorWake: { debounceSeconds: Math.max(0, Math.round(Number(d.debounce) || 0)), fallbackMinutes: Math.max(0, Number(d.fallback) || 0), mode: d.wakeMode },
         },
       });
       onSaved(next);
@@ -152,6 +153,21 @@ function PhaseModelsCard({ project, models, onSaved }: { project: ProjectSetting
               setD((x) => ({ ...x, fallback: e.target.value }));
             }}
           />
+        </Field>
+        <Field
+          label={t('integrations.tokens.wakeMode')}
+          hint={t('integrations.tokens.wakeModeHint')}
+        >
+          <select
+            value={d.wakeMode}
+            onChange={(e) => {
+              setState({});
+              setD((x) => ({ ...x, wakeMode: e.target.value === 'all' ? 'all' : 'actionable' }));
+            }}
+          >
+            <option value="actionable">{t('integrations.tokens.wakeActionable')}</option>
+            <option value="all">{t('integrations.tokens.wakeAll')}</option>
+          </select>
         </Field>
       </div>
       <div className="settings-inline">

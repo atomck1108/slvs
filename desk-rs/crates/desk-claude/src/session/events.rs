@@ -8,7 +8,13 @@ impl DeskSession {
         let mut inner = self.inner.lock().unwrap();
         inner.last_activity = Instant::now();
         let what = parse::event_label(&m);
-        if matches!(m, CliMessage::StreamEvent(_) | CliMessage::Assistant(_)) {
+        // Только сама модель, не фоновый субагент: его события идут и после итога хода.
+        let top = match &m {
+            CliMessage::StreamEvent(e) => e.parent_tool_use_id.is_none(),
+            CliMessage::Assistant(a) => a.parent_tool_use_id.is_none(),
+            _ => false,
+        };
+        if top {
             self.reopen_late_turn(&mut inner);
         }
         if let Some(what) = what {

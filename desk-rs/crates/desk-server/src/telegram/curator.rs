@@ -130,6 +130,7 @@ impl Telegram {
             render::mask(&e.to_string(), &known)
         };
         let mut ids = Vec::new();
+        let is_reply = reply_to.is_some();
         let mut reply_to = reply_to;
         // Короткий текст — подписью к файлу; иначе текст сообщениями, файл — после них.
         let caption_fits = file.is_some() && render::units(&head_plain) + 1 + render::units(&text) <= CAPTION;
@@ -171,13 +172,20 @@ impl Telegram {
             return Err("Пустое сообщение: нужен text или path".into());
         }
         self.remember(pid, &ids);
+        self.note_send(if is_reply { "reply" } else { "curator" }, pid, silent);
         Ok(ids)
     }
 
     /// `send_telegram` куратора: текст и необязательный файл из `roots` (правила `show_image`).
-    pub async fn curator_send(&self, desk: &Arc<Desk>, pid: &str, text: &str, path: Option<&str>, roots: &[PathBuf]) -> anyhow::Result<Value> {
+    /// Владелец в панели — не шлём (кроме хода, начатого из Telegram, и явной просьбы `owner_asked`).
+    pub async fn curator_send(&self, desk: &Arc<Desk>, pid: &str, text: &str, path: Option<&str>, roots: &[PathBuf], owner_asked: bool) -> anyhow::Result<Value> {
         if self.ready().is_none() {
             anyhow::bail!("{}", self.not_ready());
+        }
+        let tg_turn = self.tg_turns.lock().unwrap().contains(pid);
+        if !owner_asked && !tg_turn && self.owner_present() {
+            tracing::info!("telegram: сообщение куратора не отправлено — владелец в панели (project={pid})");
+            return Ok(json!({ "ok": true, "sent": false, "note": "The owner is at the panel right now: not sent to Telegram. Say it in your chat reply instead." }));
         }
         let file = match path.map(str::trim).filter(|p| !p.is_empty()) {
             Some(p) => {
@@ -190,7 +198,7 @@ impl Telegram {
             None => None,
         };
         let ids = self.deliver(desk, pid, text, file, None).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-        Ok(json!({ "ok": true, "message_id": ids[0], "message_ids": ids }))
+        Ok(json!({ "ok": true, "sent": true, "message_id": ids[0], "message_ids": ids }))
     }
 
     /// Ответ владельцу на сообщение `reply_to` (без префикса куратора — служебная строка).
@@ -276,11 +284,13 @@ impl Telegram {
         }
         let mut a = self.awaiting.lock().unwrap();
         let i = a.iter().position(|w| w.project == pid && w.display == display)?;
+        self.tg_turns.lock().unwrap().insert(pid.to_string());
         Some(a.remove(i).message_id)
     }
 
     /// Итог хода куратора, начатого из Telegram, — реплаем на сообщение владельца, без разметки сборки.
     pub async fn reply_turn(&self, desk: &Arc<Desk>, pid: &str, reply_to: i64, text: &str, failed: bool) {
+        self.tg_turns.lock().unwrap().remove(pid);
         let clean = crate::ext::clean_reply(text);
         let body = match clean.trim() {
             "" if failed => "Ход куратора закончился ошибкой — подробности в панели.".to_string(),

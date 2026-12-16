@@ -128,14 +128,20 @@ pub async fn start_server(desk: Arc<Desk>, port: u16) -> std::io::Result<Running
         tasks.push(tokio::spawn(crate::board::rules_review::run_loop(desk.clone())));
         // Пункты плана куратора, ждущие запуск CI: итог — заметкой куратору (`board/ci_watch.rs`).
         tasks.push(tokio::spawn(crate::board::ci_watch::run_loop(desk.clone())));
+        // Будильники куратора (`wake_at`): срок, пришедший пока панель стояла, — сразу после старта.
+        tasks.push(tokio::spawn(crate::board::wake_subs::run_loop(desk.clone())));
         tasks.push(tokio::spawn(clean_permission_junk(desk.clone())));
     }
     // Снимок прошлого запуска — до того, как снимок на ходу его перезапишет.
     let resume_snap = crate::resume::take(&desk.paths.data_dir);
     // Сессий задач после перезапуска нет — ходы прерваны; задачи agtx — один раз импорт.
     crate::board::engine::recover(&desk);
+    // Вопросы «Нужны решения»: что ждёт владельца сейчас — карточкой заново, закрытое без ответа — нет.
+    crate::board::decisions::restore_after_restart(&desk).await;
     // Ждавшие одобрения защищённых путей — карточка заново (`board/protected.rs`).
     crate::board::protected::reask_after_restart(&desk);
+    // Секретные файлы, что ждали владельца, — карточкой заново (значений не хранили).
+    crate::secret_files::restore(&desk);
     if !cfg!(test) {
         let d = desk.clone();
         tasks.push(tokio::spawn(async move {

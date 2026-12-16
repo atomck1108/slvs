@@ -190,6 +190,7 @@ pub fn router(desk: AppState) -> Router {
         .merge(crate::telegram::routes())
         .merge(crate::board::external::routes())
         .merge(crate::embed::routes())
+        .merge(crate::secret_files::routes())
         .fallback(frontend::frontend)
         .layer(axum::middleware::from_fn_with_state(desk.clone(), watch_request))
         .layer(axum::extract::DefaultBodyLimit::max(crate::uploads::MAX_BODY))

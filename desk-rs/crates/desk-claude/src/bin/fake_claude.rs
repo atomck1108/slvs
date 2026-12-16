@@ -31,6 +31,8 @@
 //!   проверки безопасности (`permission_denied`, `decision_reason_type: "safetyCheck"`, без can_use_tool),
 //!   в остальных — can_use_tool с её причиной и после «разрешить» настоящее удаление; служебная записка
 //!   панели о проверке безопасности — повтор последнего такого вызова;
+//! - `selfturn <мс>` — ответ и итог, потом CLI сам (без сообщения) начинает новый ход, как после
+//!   фоновой команды: через паузу ответ и итог;
 //! - `say <текст>` — ответ ровно этим текстом (`\n` — перевод строки): разметка ответа на стенде;
 //! - любой другой текст — ответ «echo: <текст>» стримом.
 //!
@@ -377,6 +379,16 @@ fn main() {
             record(&shared, None, "user", json!({ "role": "user", "content": text }));
             record(&shared, None, "assistant", message.clone());
             shared.send(shared.base(json!({ "type": "assistant", "parent_tool_use_id": null, "message": message })));
+        } else if let Some(n) = first.strip_prefix("selfturn ").and_then(|n| n.trim().parse::<u64>().ok()) {
+            // Как фоновая команда CLI: ход кончился, через паузу CLI сам начинает новый ход (без
+            // сообщения хоста) — модель отвечает на итог фоновой задачи.
+            say(&shared, None, None, &served_model(&shared), json!([{ "type": "text", "text": "запустила в фоне" }]));
+            shared.send(shared.base(json!({
+                "type": "result", "subtype": "success", "is_error": false, "duration_ms": 5, "num_turns": 1,
+                "total_cost_usd": total_cost, "result": "ok", "permission_denials": []
+            })));
+            std::thread::sleep(Duration::from_millis(n));
+            say(&shared, None, None, &served_model(&shared), json!([{ "type": "text", "text": "фон готов" }]));
         } else if let Some(path) = first.strip_prefix("rm ") {
             run_rm(&shared, path.trim());
         } else if text.contains("Отказ выше дала встроенная проверка безопасности") && shared.last_rm.lock().unwrap().is_some() {

@@ -12,6 +12,8 @@ pub fn push_new_payload(a: &Approval) -> Value {
         ApprovalKind::Tool => json!([{ "action": "allow", "title": "Разрешить" }, { "action": "deny", "title": "Отклонить" }]),
         ApprovalKind::Budget => json!([{ "action": "allow", "title": "Продолжить" }, { "action": "deny", "title": "Остановить" }]),
         ApprovalKind::Redmine => json!([{ "action": "allow", "title": "Подтвердить" }, { "action": "deny", "title": "Отмена" }]),
+        // Значения вводят только в форме панели: «Открыть» и отказ.
+        ApprovalKind::Secret => json!([{ "action": "open", "title": "Открыть" }, { "action": "deny", "title": "Отклонить" }]),
         // Карточка правила: «Разрешать всегда» — правило в проект, «Не предлагать» — шаблон больше не предлагается.
         ApprovalKind::Rule => json!([{ "action": "allow", "title": "Разрешать всегда" }, { "action": "deny", "title": "Не предлагать" }]),
         _ => json!([{ "action": "open", "title": "Открыть" }]),
