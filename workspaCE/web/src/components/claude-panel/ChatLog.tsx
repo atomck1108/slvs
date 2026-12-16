@@ -11,6 +11,7 @@ import { type TurnSpend } from '../../turnSpend.ts';
 import { HEAD_SHOWN, headStep, type HeadScroll, type HeadState } from '../../chatHead.ts';
 import { anchorShift } from '../../chatAnchor.ts';
 import { NARROW, setReadingMode } from './layout.ts';
+import { quietService } from '../../chatService.ts';
 
 /**
  * Сколько последних элементов ленты рисовать сразу; выше — дорисовываются при прокрутке вверх
@@ -40,7 +41,7 @@ export function lastOwnMessage(items: ChatItem[]): Extract<ChatItem, { kind: 'us
 
 /** Лента под memo: перерисовывается со своими элементами, а не с каждым рендером панели. */
 export const ChatLog = memo(function ChatLog({
-  items,
+  items: all,
   older,
   loadOlder,
   answer,
@@ -70,6 +71,8 @@ export const ChatLog = memo(function ChatLog({
 }) {
   useLang();
   const agent = useAgentName();
+  // Без шума сжатия контекста и пустых «Готово» служебных ходов.
+  const items = useMemo(() => quietService(all), [all]);
   const box = useRef<HTMLDivElement>(null);
   // «Приклеена к низу»: решает только прокрутка самого человека (см. onScroll и обработчики жестов).
   // Пока приклеена — новые элементы и стрим держат ленту внизу; отлип — лента не двигается ничем.

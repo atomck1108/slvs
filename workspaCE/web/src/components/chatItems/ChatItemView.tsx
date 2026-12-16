@@ -13,8 +13,9 @@ import { PermissionItem } from './Permission.tsx';
 import { ReplyTextContext } from './replyText.ts';
 import { type Answer, TypingDots, TimeStamp } from './basics.tsx';
 import { Thumb, SharedMediaView, ReadThumbs } from './media.tsx';
-import { OpenDetails } from './openState.tsx';
+import { OpenDetails, useOpen } from './openState.tsx';
 import { ToolItem } from './tools.tsx';
+import { serviceMessage, type ServiceMessage } from '../../chatService.ts';
 
 /** Пока ответ печатается, markdown разбирается заново не чаще раза в STREAM_RENDER_MS (весь текст каждый раз). */
 const STREAM_RENDER_MS = 100;
@@ -156,6 +157,84 @@ function NoticeView({ level, text, ts }: { level: string; text: string; ts: stri
   );
 }
 
+/** Сообщение доски, панели, куратора или MCP: одной свёрнутой строкой (источник — значком и в подсказке), по клику — целиком. */
+function ServiceMessageView({ item, service }: { item: Extract<ChatItem, { kind: 'user' }>; service: ServiceMessage }) {
+  useLang();
+  const [open, toggle] = useOpen(`${item.id}:service`);
+  return (
+    <div className={`msg-service from-${service.from}${item.queued ? ' queued' : ''}`}>
+      <button
+        className="msg-service-head"
+        onClick={toggle}
+        aria-expanded={open}
+        title={`${t(`chat.service.${service.from}`)} · ${t(open ? 'chat.service.collapse' : 'chat.service.expand')}`}
+      >
+        <Icon
+          name={SERVICE_ICON[service.from]}
+          size={13}
+        />
+        <span className="msg-service-gist">{service.gist}</span>
+        <TimeStamp ts={item.ts} />
+        <Icon
+          name={open ? 'chevronDown' : 'chevronRight'}
+          size={13}
+        />
+      </button>
+      {open && (
+        <div className="msg-service-body">
+          <Markdown text={service.body} />
+          <Attachments item={item} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Вложения сообщения: картинки миниатюрами, файлы ссылками, заметки к ним. */
+function Attachments({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
+  return (
+    <>
+    {item.attachments?.length ? (
+      <div className="msg-attachments">
+        {item.attachments.map((a) =>
+          a.image ? (
+            <Thumb
+              key={a.url}
+              src={a.url}
+              full={a.url}
+              name={a.name}
+              className="msg-attach-img"
+            />
+          ) : (
+            <a
+              key={a.url}
+              href={a.url}
+              download={a.name}
+              className="msg-attach-file"
+            >
+              <Icon name="clip" /> {a.name}
+            </a>
+          ),
+        )}
+      </div>
+    ) : null}
+    {item.attachments?.some((a) => a.note) && (
+      <div className="msg-attach-notes">
+        {item.attachments
+          .filter((a) => a.note)
+          .map((a) => (
+            <div key={a.url}>
+              {a.name}: {a.note}
+            </div>
+          ))}
+      </div>
+    )}
+    </>
+  );
+}
+
+const SERVICE_ICON = { panel: 'panel', curator: 'claude', mcp: 'terminal' } as const;
+
 function UserMessage({
   item,
   queueAction,
@@ -196,41 +275,7 @@ function UserMessage({
             />
           )}
           {item.withContext && <span className="ctx-tag">{t('chat.item.taskContext')}</span>}
-          {item.attachments?.length ? (
-            <div className="msg-attachments">
-              {item.attachments.map((a) =>
-                a.image ? (
-                  <Thumb
-                    key={a.url}
-                    src={a.url}
-                    full={a.url}
-                    name={a.name}
-                    className="msg-attach-img"
-                  />
-                ) : (
-                  <a
-                    key={a.url}
-                    href={a.url}
-                    download={a.name}
-                    className="msg-attach-file"
-                  >
-                    <Icon name="clip" /> {a.name}
-                  </a>
-                ),
-              )}
-            </div>
-          ) : null}
-          {item.attachments?.some((a) => a.note) && (
-            <div className="msg-attach-notes">
-              {item.attachments
-                .filter((a) => a.note)
-                .map((a) => (
-                  <div key={a.url}>
-                    {a.name}: {a.note}
-                  </div>
-                ))}
-            </div>
-          )}
+          <Attachments item={item} />
           {item.text && <div className="bubble">{item.text}</div>}
           {!item.queued &&
             (userAction ? (
@@ -302,7 +347,9 @@ export const ChatItemView = memo(function ChatItemView({
 }) {
   useLang();
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      const service = serviceMessage(item.text);
+      if (service) return <ServiceMessageView item={item} service={service} />;
       return (
         <UserMessage
           item={item}
@@ -312,6 +359,7 @@ export const ChatItemView = memo(function ChatItemView({
           userBlock={userBlock}
         />
       );
+    }
     case 'assistant':
       return (
         <div className={`msg-assistant${item.streaming ? ' streaming' : ''}`}>

@@ -165,7 +165,8 @@ pub async fn compact(desk: &Arc<Desk>, s: &SessionState, why: &str) -> bool {
         memory::spawn_checkpoint(desk, &s.project_id, &a, "перед сжатием");
     }
     let text = format!("/compact {COMPACT_INSTRUCTIONS}");
-    let msg = OutgoingMessage { display_text: format!("Сжать контекст (план сохранён): {why}"), with_context: false, prompt: text, images: vec![], attachments: vec![] };
+    // Без текста для ленты: служебный ход, видно только «сжимаю контекст» в полосе хода.
+    let msg = OutgoingMessage { display_text: String::new(), with_context: false, prompt: text, images: vec![], attachments: vec![] };
     tracing::info!("сессия {}: /compact ({why}), контекст {:?}", s.id, s.context_tokens);
     desk.claude().send(&s.id, msg).await.is_ok()
 }

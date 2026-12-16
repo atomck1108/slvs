@@ -166,6 +166,9 @@ pub struct TurnInfo {
     pub error: Option<String>,
     /// Сколько сообщений этого хода ушло в CLI.
     pub messages: usize,
+    /// Идёт сжатие контекста (`/compact` или сжатие самого CLI): панель пишет это в полосе хода, не в ленте.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compacting: bool,
 }
 
 /// `system/api_retry` из stream-json Claude Code.

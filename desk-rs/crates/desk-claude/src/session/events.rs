@@ -327,16 +327,23 @@ impl DeskSession {
                 if let Some(mode) = m.mode() {
                     self.set_state(inner, |s| s.permission_mode = Some(mode));
                 }
+                // Сжатие — строкой в полосе хода, не сообщением в ленте.
                 if m.status_str() == Some("compacting") {
-                    self.notice(inner, NoticeLevel::Info, "Сжимаю контекст разговора…");
+                    self.set_state(inner, |s| {
+                        if let Some(t) = &mut s.turn {
+                            t.compacting = true;
+                        }
+                    });
                 }
             }
             "compact_boundary" => {
                 self.set_state(inner, |s| {
                     s.compactions += 1;
                     s.context_tokens = None;
+                    if let Some(t) = &mut s.turn {
+                        t.compacting = false;
+                    }
                 });
-                self.notice(inner, NoticeLevel::Info, "Контекст сжат, разговор продолжается.");
             }
             "api_retry" => {
                 let (err, full, status) = parse::retry_error(&m);

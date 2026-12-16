@@ -47,6 +47,16 @@ impl DeskSession {
             self.restore_after_safety(&mut inner);
             self.deliver(&mut inner, &input)?;
         }
+        // Служебное сообщение панели без текста для ленты (`/compact`) — без пузыря.
+        if input.display_text.is_empty() {
+            if queued {
+                inner.queue.push(Queued { item_id, input });
+            } else {
+                let status = if inner.pending.is_empty() { SessionStatus::Running } else { SessionStatus::Waiting };
+                self.set_status(&mut inner, status);
+            }
+            return Ok(());
+        }
         self.upsert(
             &mut inner,
             ChatItem::User {
@@ -144,8 +154,12 @@ impl DeskSession {
             }
         }
         let messages = inner.turn.as_ref().map_or(0, |t| t.inputs.len());
+        let compacting = is_compact(&input.prompt);
         self.set_state(inner, |s| match &mut s.turn {
-            Some(t) => t.messages = messages,
+            Some(t) => {
+                t.messages = messages;
+                t.compacting |= compacting;
+            }
             None => {
                 s.turn = Some(TurnInfo {
                     started_at: now_iso(),
@@ -154,6 +168,7 @@ impl DeskSession {
                     retry: None,
                     error: None,
                     messages,
+                    compacting,
                 })
             }
         });
@@ -301,4 +316,10 @@ impl DeskSession {
         self.upsert(inner, ChatItem::User { id: new_id(), ts: now_iso(), text: input.display_text.clone(), with_context: false, attachments: None, queued: None });
         self.set_status(inner, SessionStatus::Running);
     }
+}
+
+/// `/compact` в CLI (от панели или набранный владельцем).
+fn is_compact(prompt: &str) -> bool {
+    let p = prompt.trim_start();
+    p == "/compact" || p.starts_with("/compact ")
 }

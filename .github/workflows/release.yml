@@ -344,7 +344,13 @@ jobs:
           m['architecture']['64bit']['url'] = f'https://github.com/{repo}/releases/download/{tag}/{setup}#/setup.exe'
           m['architecture']['64bit']['hash'] = sha(setup)
           (tap / 'bucket/slvs.json').write_text(json.dumps(m, ensure_ascii=False, indent=4) + '\n', encoding='utf-8')
-          Path(os.environ['RUNNER_TEMP'], 'notes.md').write_text(fill((src / 'release-notes.md').read_text(encoding='utf-8')), encoding='utf-8')
+          notes = fill((src / 'release-notes.md').read_text(encoding='utf-8'))
+          changes = src / 'changes.md'
+          if changes.is_file():
+              # Сводка изменений — сразу после первой строки («S.L.V.S. X.Y.Z.»), до инструкций установки.
+              head, _, rest = notes.partition('\n\n')
+              notes = f"{head}\n\n**Что нового**\n\n{changes.read_text(encoding='utf-8').strip()}\n\n{rest}"
+          Path(os.environ['RUNNER_TEMP'], 'notes.md').write_text(notes, encoding='utf-8')
           left = [str(p) for p in tap.rglob('*') if p.is_file() and re.search(r'@(OWNER|REPO|VERSION)@', p.read_text(encoding='utf-8'))]
           if left:
               sys.exit('Не заполнены шаблоны: ' + ', '.join(left))

@@ -58,6 +58,11 @@ export const chat = dict(
     'chat.item.thinking': 'Размышления',
 
     'chat.group.expand': { one: '{n} вызов инструментов — нажмите, чтобы раскрыть', few: '{n} вызова инструментов — нажмите, чтобы раскрыть', many: '{n} вызовов инструментов — нажмите, чтобы раскрыть' },
+    'chat.service.panel': 'Панель',
+    'chat.service.curator': 'Куратор',
+    'chat.service.mcp': 'MCP',
+    'chat.service.expand': 'Служебное сообщение — нажмите, чтобы прочитать целиком',
+    'chat.service.collapse': 'Нажмите, чтобы свернуть',
     'chat.group.collapse': { one: '{n} вызов инструментов — нажмите, чтобы свернуть', few: '{n} вызова инструментов — нажмите, чтобы свернуть', many: '{n} вызовов инструментов — нажмите, чтобы свернуть' },
     'chat.group.lessThanSecond': '<1 с',
 
@@ -300,6 +305,7 @@ export const chat = dict(
     'chat.diag.noReply': 'нет ответа модели {time}',
     'chat.diag.thinking': 'думает над результатом инструмента {time}',
     'chat.diag.waitFirst': 'ждём первый ответ',
+    'chat.diag.compacting': 'сжимаю контекст разговора',
     'chat.diag.messagesInTurn': 'сообщений в ходе: {n}',
     'chat.diag.interrupt': 'Прервать',
     'chat.diag.logTitleStall': 'Журнал сессии: что приходило от CLI и когда',
@@ -557,6 +563,11 @@ export const chat = dict(
     'chat.item.thinking': 'Thinking',
 
     'chat.group.expand': { one: '{n} tool call — click to expand', other: '{n} tool calls — click to expand' },
+    'chat.service.panel': 'Panel',
+    'chat.service.curator': 'Curator',
+    'chat.service.mcp': 'MCP',
+    'chat.service.expand': 'Service message — click to read in full',
+    'chat.service.collapse': 'Click to collapse',
     'chat.group.collapse': { one: '{n} tool call — click to collapse', other: '{n} tool calls — click to collapse' },
     'chat.group.lessThanSecond': '<1 s',
 
@@ -799,6 +810,7 @@ export const chat = dict(
     'chat.diag.noReply': 'no reply from the model for {time}',
     'chat.diag.thinking': 'thinking about the tool result for {time}',
     'chat.diag.waitFirst': 'waiting for the first reply',
+    'chat.diag.compacting': 'compacting the conversation',
     'chat.diag.messagesInTurn': 'messages in the turn: {n}',
     'chat.diag.interrupt': 'Interrupt',
     'chat.diag.logTitleStall': 'Session log: what came from the CLI and when',

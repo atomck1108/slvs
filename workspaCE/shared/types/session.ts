@@ -67,6 +67,8 @@ export interface TurnInfo {
   retry?: RetryInfo;
   error?: string;
   messages: number;
+  /** Идёт сжатие контекста: показывается в полосе хода, не в ленте. */
+  compacting?: boolean;
 }
 
 /** `system/api_retry` из stream-json Claude Code. */

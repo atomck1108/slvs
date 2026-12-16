@@ -33,7 +33,7 @@ impl DeskSession {
         let messages = inner.turn.as_ref().map_or(0, |t| t.inputs.len());
         self.set_state(inner, |s| {
             s.status = SessionStatus::Running;
-            s.turn = Some(TurnInfo { started_at: now_iso(), first_event_at: None, first_token_at: None, retry: None, error: None, messages });
+            s.turn = Some(TurnInfo { started_at: now_iso(), first_event_at: None, first_token_at: None, retry: None, error: None, messages, compacting: false });
         });
     }
 

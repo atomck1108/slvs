@@ -109,8 +109,10 @@ export function StallBar({
   // Последним было инструментальное событие — модель думает над результатом: это работа, а не «нет
   // ответа модели». Такой тишине свой срок, но отсрочка не бесконечна — зависание всё равно видно.
   const tools = phase === 'tools';
-  const quiet = silent >= (tools ? TOOLS_QUIET : SILENT_AFTER) && !tool;
-  const stalled = active && !tool && (silent >= (tools ? TOOLS_STALL : STALL_AFTER) || (!!turn?.retry && silent >= SILENT_AFTER));
+  const quiet = silent >= (tools ? TOOLS_QUIET : SILENT_AFTER) && !tool && !turn?.compacting;
+  // Сжатие контекста идёт минутами без событий — это работа, а не зависание (повторы запроса — всё же видно).
+  const compacting = !!turn?.compacting;
+  const stalled = active && !tool && (compacting ? !!turn?.retry && silent >= SILENT_AFTER : silent >= (tools ? TOOLS_STALL : STALL_AFTER) || (!!turn?.retry && silent >= SILENT_AFTER));
 
   // Ошибки CLIProxy за этот ход — один раз, когда ход признан зависшим.
   useEffect(() => {
@@ -147,7 +149,8 @@ export function StallBar({
 
   const elapsed = t('chat.diag.working', { agent, time: clock(now - started) });
   let line: string;
-  if (tool) line = `${elapsed} · ${t('chat.diag.running', { tool })}`;
+  if (compacting) line = `${elapsed} · ${t('chat.diag.compacting')}`;
+  else if (tool) line = `${elapsed} · ${t('chat.diag.running', { tool })}`;
   else if (quiet) line = `${elapsed} · ${t('chat.diag.noReply', { time: clock(silent) })}`;
   else if (tools) line = `${elapsed} · ${t('chat.diag.thinking', { time: clock(silent) })}`;
   else line = `${elapsed}${turn.firstTokenAt ? '' : ` · ${t('chat.diag.waitFirst')}`}`;
