@@ -12,6 +12,7 @@ import { HEAD_SHOWN, headStep, type HeadScroll, type HeadState } from '../../cha
 import { anchorShift } from '../../chatAnchor.ts';
 import { NARROW, setReadingMode } from './layout.ts';
 import { quietService } from '../../chatService.ts';
+import { useAppendEnter } from '../../fx.ts';
 
 /**
  * Сколько последних элементов ленты рисовать сразу; выше — дорисовываются при прокрутке вверх
@@ -102,6 +103,10 @@ export const ChatLog = memo(function ChatLog({
     () => withDaySeparators(groupChat(hidden ? windowWithSubagents(items, hidden) : items, verboseTools)),
     [items, hidden, verboseTools],
   );
+
+  // Новое сообщение въезжает снизу — только дописанное после первой отрисовки (не история, не догрузка сверху);
+  // лента пересоздаётся на каждую сессию (key у ChatLog), поэтому область одна.
+  useAppendEnter(box, 0);
 
   const captureAnchor = () => {
     const el = box.current;
@@ -368,7 +373,10 @@ export const ChatLog = memo(function ChatLog({
         );
       })}
       {running && !items.some((i) => i.kind === 'assistant' && i.streaming) && (
-        <div className="working">
+        <div
+          className="working"
+          data-fx="off"
+        >
           <TypingDots /> {t('chat.log.working', { agent })}
         </div>
       )}

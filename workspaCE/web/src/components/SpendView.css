@@ -8,6 +8,14 @@
   --sp-6: #008a17;
   --sp-7: #6a4ce2;
   --sp-other: #9a92a6;
+  /* Скругление конца столбика, px (читает SpendView.tsx). */
+  --sp-bar-r: 4;
+}
+
+/* Направляющие и линейка делений — только в теме «Пульт» (console.css). */
+.sp-vguide,
+.sp-xtick {
+  display: none;
 }
 
 @media (prefers-color-scheme: dark) {

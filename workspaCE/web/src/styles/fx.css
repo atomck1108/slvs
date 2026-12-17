@@ -1,0 +1,93 @@
+/* ---------- разовые анимации (fx) ----------
+   Общая основа с web/src/fx.ts (README «Анимации»): длительности --fx-fast/--fx-base/--fx-slow и --ease-out из
+   base.css, ключевые кадры — только здесь. Всё — только в плавном режиме (:root[data-motion='smooth'], motion.ts:
+   окно рисует через GPU); в экономном режиме новых анимаций нет. Только transform и opacity, всё одноразовое;
+   «Уменьшить движение» глушит narrow-motion.css. Анимации на монтировании — только у того, что появляется по
+   действию человека (диалог, страница, полоса при открытии); элементы длинных списков (лента, доска) — fx.ts. */
+
+@keyframes fx-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fx-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+@keyframes fx-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes fx-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes fx-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* Диалог: всплывает из 97 %, подложка проявляется. */
+:root[data-motion='smooth'] .dialog[open] {
+  animation: fx-pop var(--fx-base) var(--ease-out);
+}
+
+:root[data-motion='smooth'] .dialog[open]::backdrop {
+  animation: fx-fade var(--fx-base) var(--ease-out);
+}
+
+/* Тост уходит вниз и тает (useToasts помечает его leaving за FX_MS.fast до снятия). */
+:root[data-motion='smooth'] .toast.leaving {
+  animation: fx-out var(--fx-fast) var(--ease-out) forwards;
+}
+
+/* Меню «⋯» раскрывается от своего угла (fx.ts, installRevealFx). */
+.bc-menu {
+  transform-origin: top right;
+}
+
+/* Лёгкий отклик на нажатие. */
+:root[data-motion='smooth'] :is(.btn, .icon-btn, .send-btn, .menu-item, .link-btn) {
+  transition: transform var(--fx-fast) var(--ease-out);
+}
+
+/* .chat-new стоит на своём translateX(-50%) — его не сжимаем, он только проявляется. */
+:root[data-motion='smooth'] :is(.btn, .icon-btn, .send-btn):active:not(:disabled, .chat-new) {
+  transform: scale(0.96);
+}
+
+:root[data-motion='smooth'] .chat-new {
+  animation: fx-fade var(--fx-base) var(--ease-out);
+}
+
+/* Полосы лимитов и долей трат растут от нуля при первом показе (ширина задана сразу — анимируется масштаб). */
+:root[data-motion='smooth'] :is(.limit-fill, .sp-share-bar) {
+  transform-origin: left center;
+  animation: fx-grow-x var(--fx-slow) var(--ease-out);
+}
+
+/* Столбики графика трат растут от оси. */
+:root[data-motion='smooth'] .sp-bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: fx-grow-y var(--fx-slow) var(--ease-out);
+}
+
+:root[data-motion='smooth'] .sp-bar.down {
+  transform-origin: 50% 0;
+}
+
+/* Пустые состояния проявляются, а не выскакивают. */
+:root[data-motion='smooth'] :is(.claude-empty, .page-empty, .board-empty, .empty-card) {
+  animation: fx-fade var(--fx-slow) var(--ease-out);
+}

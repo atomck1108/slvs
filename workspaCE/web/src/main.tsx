@@ -3,11 +3,14 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { ext } from './ext.ts';
 import './styles.css';
+// Тема «Пульт» — после всех стилей: её правила перекрывают базовые при той же специфичности.
+import './styles/console.css';
 import { installExpandSelection } from './expandSelection.ts';
 import { installDropGuard } from './components/Attachments.tsx';
 import { installAnimationGate } from './anim.ts';
 import { installLinkHandler } from './links.ts';
 import { installMotionMode } from './motion.ts';
+import { installRevealFx } from './fx.ts';
 import { loadLang, setLang } from './i18n/index.ts';
 import { subscribeDesk } from './api.ts';
 
@@ -16,6 +19,8 @@ installDropGuard();
 installAnimationGate();
 // Плавные анимации, если окно рисует через GPU (motion.ts).
 installMotionMode();
+// Раскрытие аккордеонов и меню «⋯» — содержимое проявляется (fx.ts, только в плавном режиме).
+installRevealFx();
 // Ссылки в чатах и тексте: внешние — в системном браузере (окно S.L.V.S.) или новой вкладке.
 installLinkHandler();
 

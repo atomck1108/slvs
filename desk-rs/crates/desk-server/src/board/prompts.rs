@@ -20,7 +20,7 @@ impl Default for PhasePrompts {
         PhasePrompts {
             planning: "Phase Planning. Study the task and the code and make a plan: steps, files, checks. Do not change any files. Record the work directions with plan_set — up to 5 milestone-level items (outcomes, not commands like «запустить тесты»): the owner follows your progress by them. The detailed plan goes in the reply.".into(),
             running: "Phase Running. Do the task by the plan (no plan — make a short one yourself). After green checks, commit to the task branch.".into(),
-            review: "Phase Review. Check your work: run the project checks, look at the diff against the base branch, commit the leftovers. Summary in the reply: what is done, what is checked, what is not. The last line of the reply is the verdict, literally: «ИТОГ: готово» (checks passed, everything committed, no open questions — the panel merges the branch itself) or «ИТОГ: не готово — <что осталось>» (the task goes back to work).".into(),
+            review: "Phase Review. Check your work: run the project checks, look at the diff against the base branch, commit the leftovers. Summary in the reply: each acceptance criterion — met (by which check) or not, and what else is done or left. The last line of the reply is the verdict, literally: «ИТОГ: готово» (checks passed, everything committed, no open questions — the panel merges the branch itself) or «ИТОГ: не готово — <что осталось>» (the task goes back to work).".into(),
             resume: "The task was returned to work. Continue from where you stopped; take the messages above into account.".into(),
         }
     }
@@ -32,8 +32,8 @@ impl PhasePrompts {
     pub fn short() -> Self {
         PhasePrompts {
             planning: "Phase Planning: no file changes yet. Record up to 5 milestone directions with plan_set (the owner follows them); the detailed plan goes in the reply.".into(),
-            running: "Phase Running: do the work, commit to the task branch, and end the reply with a short summary and the verdict line the panel reads: «ИТОГ: готово» (work committed, checks green) or «ИТОГ: не готово — <что осталось>».".into(),
-            review: "Phase Review: check the result against the acceptance criteria and the diff against the base branch, commit leftovers, summarize what is done and verified. The last line is the verdict the panel reads: «ИТОГ: готово» (the panel then merges) or «ИТОГ: не готово — <что осталось>».".into(),
+            running: "Phase Running: do the work, commit to the task branch, and end the reply with a short summary (each acceptance criterion: met — by which check, or not) and the verdict line the panel reads: «ИТОГ: готово» (work committed, checks green) or «ИТОГ: не готово — <что осталось>».".into(),
+            review: "Phase Review: check the result against the acceptance criteria and the diff against the base branch, commit leftovers; the summary goes through each criterion: met — by which check, or not. The last line is the verdict the panel reads: «ИТОГ: готово» (the panel then merges) or «ИТОГ: не готово — <что осталось>».".into(),
             resume: "The task was returned to work; continue, taking the messages above into account, and end with the «ИТОГ: …» verdict line as in Running.".into(),
         }
     }

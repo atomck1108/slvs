@@ -95,3 +95,30 @@ async fn curator_next_effort_one_turn_then_board() {
     assert_eq!(e.fake.created.lock().unwrap().len(), n, "sticky: без перезапуска");
     assert_eq!(d.board.get("mega").curator.effort.as_deref(), Some("max"));
 }
+
+#[tokio::test]
+async fn curator_restarts_after_turn_when_project_mcp_changed() {
+    let e = env_with("merge", 3);
+    *e.fake.prefix.lock().unwrap() = "mcpst".into();
+    let d = &e.desk;
+    let s0 = session::ensure_curator(d, "mega", None).await.unwrap();
+    // Процесс запущен до изменения MCP проекта (владелец одобрил сервер сам — без перезапуска по карточке).
+    for s in e.fake.sessions.lock().unwrap().iter_mut().filter(|s| s.id == s0.id) {
+        s.created_at = "2026-01-01T00:00:00.000Z".into();
+    }
+    let n = e.fake.created.lock().unwrap().len();
+    e.fake.finish_turn(&s0.id, "ok");
+    settle().await;
+    assert_eq!(e.fake.created.lock().unwrap().len(), n, "MCP не менялись — без перезапуска");
+    let c: crate::project_mcp::Change = serde_json::from_value(json!({
+        "id": "c1", "op": "add", "name": "demo", "def": { "command": "/bin/true" }, "by": "owner", "at": "2026-01-02T00:00:00.000Z"
+    }))
+    .unwrap();
+    d.project_mcp.apply_change("mega", &c, None).unwrap();
+    e.fake.finish_turn(&s0.id, "ok");
+    settle().await;
+    let c = e.fake.created.lock().unwrap().last().cloned().unwrap();
+    assert!(c.coordinator);
+    assert_eq!(c.resume.as_deref(), s0.sdk_session_id.as_deref(), "тот же разговор");
+    assert_ne!(d.board.get("mega").curator.session_id.as_deref(), Some(s0.id.as_str()));
+}

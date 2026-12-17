@@ -63,6 +63,18 @@ pub struct OutgoingMessage {
     pub attachments: Vec<ChatAttachment>,
 }
 
+/// Метка сообщений, которые пишет панель, а не владелец: модель видит, откуда указание, а лента
+/// (`chatService.ts`) показывает их служебной строкой — и вживую, и после перечитывания транскрипта.
+pub const PANEL_MARK: &str = "[S.L.V.S.]";
+
+impl OutgoingMessage {
+    /// Сообщение панели целиком (продолжить после сбоя, смены модели, перезапуска).
+    pub fn panel(text: &str) -> Self {
+        let text = format!("{PANEL_MARK} {text}");
+        OutgoingMessage { display_text: text.clone(), with_context: false, prompt: text, images: vec![], attachments: vec![] }
+    }
+}
+
 // ---------- ошибки ----------
 
 /// Ошибка бэкенда. Сервер отвечает `{ "error": message }` с кодом [`ClaudeError::status`].

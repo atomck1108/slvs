@@ -48,6 +48,7 @@ export const CompactCard = memo(function CompactCard({
   return (
     <article
       data-task-number={t.number}
+      data-fx-key={t.id}
       className={`board-card compact${t.phaseStatus === 'blocked' ? ' blocked' : ''}${t.dormant ? ' dormant' : ''}${dragOver ? ' drop-target' : ''}${dragging ? ' dragging' : ''}${focused ? ' focused' : ''}`}
       {...dragProps(t, movable && busy === null)}
       onClick={cardClick(t)}

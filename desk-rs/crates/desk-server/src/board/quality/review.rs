@@ -133,7 +133,7 @@ pub(super) async fn independent_review(desk: &Arc<Desk>, ctx: &ProjectCtx, t: &T
     let mut res = async {
         let mut rx = backend.subscribe(&sid).map_err(|e| format!("{e}"))?;
         backend
-            .send(&sid, OutgoingMessage { display_text: format!("Независимое ревью задачи «{}» перед слиянием в {base}", t.title), with_context: false, prompt, images, attachments: vec![] })
+            .send(&sid, OutgoingMessage { display_text: format!("▶ Независимое ревью задачи «{}» перед слиянием в {base}", t.title), with_context: false, prompt, images, attachments: vec![] })
             .await
             .map_err(|e| format!("{e}"))?;
         let deadline = Instant::now() + q.review.timeout;

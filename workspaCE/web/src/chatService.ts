@@ -20,9 +20,13 @@ export interface ServiceMessage {
 const PREFIXES: [RegExp, ServiceSource][] = [
   [/^\[доска\]\s*/, "panel"], // i18n-ok: server message marker
   [/^\[S\.L\.V\.S\.\]\s*/, "panel"],
+  [/^\[панель\]\s*/, "panel"], // i18n-ok: old server marker (итоги панели задачам до метки S.L.V.S.)
+  [/^(?=request_secret_file result:)/, "panel"], // старый итог секретного файла куратору — без метки
   [/^\[запасная проверка\]\s*/, "panel"], // i18n-ok: server message marker
   [/^\[куратор\]\s*/, "curator"], // i18n-ok: server message marker
   [/^\[MCP\]\s*/, "mcp"],
+  // Действия панели в ленте: «▶ Фаза Running», «▶ продолжаю после перезапуска», «↻ Продолжаю сам…», «⏰ будильник: …».
+  [/^[▶↻⏰]\s*/, "panel"],
 ];
 
 /** Сообщение панели (события доски, будильники, продолжение плана), куратора (в чате задачи) или MCP; null — написал владелец. */

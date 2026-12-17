@@ -105,13 +105,7 @@ impl Failover {
         if role.agentic() {
             env.checkpoint(s).await;
         }
-        let continue_msg = || OutgoingMessage {
-            display_text: self.cfg.continue_text.clone(),
-            with_context: false,
-            prompt: self.cfg.continue_text.clone(),
-            images: vec![],
-            attachments: vec![],
-        };
+        let continue_msg = || OutgoingMessage::panel(&self.cfg.continue_text);
         let (id, sent) = if restart {
             let taken = backend.take_unanswered(&s.id).await.ok().flatten();
             // Обычный чат в новом разговоре: выжимку прежнего собирает панель (куратору и агенту — `memory`).
@@ -244,13 +238,7 @@ impl Failover {
             .await;
         tracing::info!("сессия {}: {head} → новый разговор {id} на {}", s.id, name(current.as_deref()));
         let why = format!("{head}; разговор начат заново, прежняя часть — {}", s.sdk_session_id.as_deref().unwrap_or("?"));
-        let continue_msg = OutgoingMessage {
-            display_text: self.cfg.continue_text.clone(),
-            with_context: false,
-            prompt: self.cfg.continue_text.clone(),
-            images: vec![],
-            attachments: vec![],
-        };
+        let continue_msg = OutgoingMessage::panel(&self.cfg.continue_text);
         let mut sent = false;
         for m in [taken.or_else(|| pending.is_none().then_some(continue_msg)), pending].into_iter().flatten() {
             let mut m = without_images(m);

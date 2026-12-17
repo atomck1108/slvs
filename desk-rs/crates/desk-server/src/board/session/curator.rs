@@ -418,8 +418,12 @@ pub async fn restart_curator(desk: &Arc<Desk>, pid: &str, why: &str) -> anyhow::
 /// Конец хода куратора (`curator_watch`): разовый уровень `next_effort` снимается после хода, в
 /// котором действовал; нужный уровень не тот, с которым запущен процесс, — тихий перезапуск с
 /// `--resume`, как только куратор свободен (тот же разговор и промпт, без передачи дел и заметок).
+/// Так же — когда MCP проекта изменились после запуска процесса (одобрил владелец или занятый
+/// куратор не дождался перезапуска `schedule_curator_restart`): новые серверы подключатся.
 pub(super) fn effort_turn_end(desk: &Arc<Desk>, pid: &str, sid: &str) {
     let mut restart = false;
+    let mcp_stale = !desk.project_mcp.restarting.lock().unwrap_or_else(|e| e.into_inner()).contains(pid)
+        && desk.project_mcp.changed_at(pid).zip(desk.claude().session(sid)).is_some_and(|(at, s)| s.created_at < at);
     let _ = desk.board.update(pid, |b| {
         let c = &mut b.curator;
         if c.session_id.as_deref() != Some(sid) {
@@ -435,6 +439,7 @@ pub(super) fn effort_turn_end(desk: &Arc<Desk>, pid: &str, sid: &str) {
         if !restart && c.effort.is_some() && c.effort_session.is_none() {
             c.effort_session = Some(sid.to_string());
         }
+        restart |= mcp_stale;
     });
     if !restart || !effort_restarting().lock().unwrap_or_else(|e| e.into_inner()).insert(pid.to_string()) {
         return;

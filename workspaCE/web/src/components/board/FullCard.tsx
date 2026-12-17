@@ -39,6 +39,7 @@ export const FullCard = memo(function FullCard({
   return (
     <article
       data-task-number={t.number}
+      data-fx-key={t.id}
       className={`board-card${selected ? ' selected' : ''}${focused ? ' focused' : ''}${t.phaseStatus === 'blocked' ? ' blocked' : ''}${t.dormant ? ' dormant' : ''}${dragOver ? ' drop-target' : ''}${dragging ? ' dragging' : ''}`}
       {...dragProps(t, movable && busy === null)}
       onClick={cardClick(t)}

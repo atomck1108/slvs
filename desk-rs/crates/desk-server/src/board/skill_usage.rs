@@ -70,7 +70,9 @@ fn user_text(r: &Value) -> Option<String> {
 
 fn is_review_start(text: &str) -> bool {
     // «Фаза Review» — сообщения старых версий (промпты фаз были по-русски).
-    ["Phase Review", "Фаза Review"].iter().any(|p| text.trim_start().starts_with(p) || text.contains(&format!("\n{p}")))
+    let head = text.trim_start();
+    let head = head.strip_prefix(crate::claude_api::PANEL_MARK).unwrap_or(head).trim_start();
+    ["Phase Review", "Фаза Review"].iter().any(|p| head.starts_with(p) || text.contains(&format!("\n{p}")))
 }
 
 /// Разбор транскрипта (только строки не раньше `since`, ISO UTC; пусто — все).

@@ -496,7 +496,7 @@ async fn paid_skipped_without_allow_paid() {
     let out = f.on_trigger(env.dyn_env(), "s", trig("server_errors", "other")).await;
     assert!(matches!(&out, Outcome::Switched { to: Some(t), .. } if t == "bothub/claude-opus-5.5"), "{out:?}");
     // Повторять было нечего — «продолжай с того места».
-    assert_eq!(env.backend.sent("s"), vec![FailoverConfig::default().continue_text]);
+    assert_eq!(env.backend.sent("s"), vec![format!("[S.L.V.S.] {}", FailoverConfig::default().continue_text)]);
 }
 
 fn bothub_copy(id: &str) -> ModelEntry {
@@ -1031,7 +1031,7 @@ async fn parked_session_continues_by_itself_once_after_cooldown() {
     assert!(env.backend.sent("s").is_empty(), "проверка не прошла — ждём");
     env.probe_ok.store(true, Ordering::SeqCst);
     f.tick(env.dyn_env()).await;
-    assert_eq!(env.backend.sent("s"), vec![FailoverConfig::default().continue_text]);
+    assert_eq!(env.backend.sent("s"), vec![format!("[S.L.V.S.] {}", FailoverConfig::default().continue_text)]);
     assert_eq!(env.backend.model("s").as_deref(), Some("cursor/claude-4-sonnet"));
     // Одно «продолжай» на срыв.
     for _ in 0..3 {
@@ -1052,7 +1052,7 @@ async fn parked_session_switches_when_a_chain_model_frees_up() {
     env.set_available("bothub/x", true);
     f.tick(env.dyn_env()).await;
     assert_eq!(env.backend.model("s").as_deref(), Some("bothub/x"));
-    assert_eq!(env.backend.sent("s"), vec![FailoverConfig::default().continue_text]);
+    assert_eq!(env.backend.sent("s"), vec![format!("[S.L.V.S.] {}", FailoverConfig::default().continue_text)]);
     f.tick(env.dyn_env()).await;
     assert_eq!(env.backend.sent("s").len(), 1);
     assert!(f.snapshot().parked.is_empty());
@@ -1099,7 +1099,7 @@ async fn return_to_preferred_continues_interrupted_agent_once() {
         f.tick(env.dyn_env()).await;
         assert_eq!(env.backend.model("s").as_deref(), Some("cursor/gpt-5"));
         assert!(env.backend.notices("s").iter().any(|n| n.contains("возвращено на cursor/gpt-5")));
-        assert_eq!(env.backend.sent("s"), vec![FailoverConfig::default().continue_text; 2], "{key:?}");
+        assert_eq!(env.backend.sent("s"), vec![format!("[S.L.V.S.] {}", FailoverConfig::default().continue_text); 2], "{key:?}");
         f.tick(env.dyn_env()).await;
         expire_cooldowns(&f);
         f.tick(env.dyn_env()).await;

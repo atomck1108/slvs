@@ -133,13 +133,7 @@ impl ClaudeStop {
     pub(super) fn message_for(&self, p: &Pending) -> OutgoingMessage {
         match (&p.kind, &p.message) {
             (PendingKind::Blocked, Some(m)) => m.clone().into(),
-            _ => OutgoingMessage {
-                display_text: self.cfg.continue_text.clone(),
-                with_context: false,
-                prompt: self.cfg.continue_text.clone(),
-                images: vec![],
-                attachments: vec![],
-            },
+            _ => OutgoingMessage::panel(&self.cfg.continue_text),
         }
     }
 

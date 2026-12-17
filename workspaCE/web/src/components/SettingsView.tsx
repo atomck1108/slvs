@@ -1,6 +1,7 @@
 import { ext } from '../ext.ts';
 import { ChatsSettings } from './ChatsManager.tsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useFadeOnChange } from '../fx.ts';
 import type { SettingsInfo } from '../../../shared/types.ts';
 import { useApi, useProjectsTick } from '../api.ts';
 import { useDesk } from '../desk.ts';
@@ -69,6 +70,10 @@ export function SettingsView({
     if (sectionTab) setTab(sectionTab);
   }, [sectionTab, projectId]);
 
+  // Другая страница настроек — содержимое проявляется (fx.ts; только прозрачность: внутри есть position: fixed).
+  const body = useRef<HTMLDivElement>(null);
+  useFadeOnChange(body, projectId);
+
   if (!data) {
     return <div className="page-loading">{info.error ?? t('settings.view.loading')}</div>;
   }
@@ -97,6 +102,10 @@ export function SettingsView({
         tab={tab}
         onTab={setTab}
       />
+      <div
+        className="settings-body"
+        ref={body}
+      >
       {extSection ? (
         <extSection.Page />
       ) : projectId === '_about' ? (
@@ -155,6 +164,7 @@ export function SettingsView({
           onSaved={apply}
         />
       )}
+      </div>
     </div>
   );
 }

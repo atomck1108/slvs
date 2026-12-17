@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useFadeOnChange } from '../../fx.ts';
 import type { SettingsSection } from '../../ext.ts';
 import { t, useLang } from '../../i18n/index.ts';
 import {
@@ -96,6 +97,9 @@ export function SettingsNav({
     write(CLOSED_KEY, JSON.stringify(next));
   };
 
+  // Другая вкладка («Основные» / «Дополнительно») — список разделов проявляется.
+  const list = useRef<HTMLDivElement>(null);
+  useFadeOnChange(list, tab);
   const searching = query.trim() !== '';
   const found = searching ? filterCards(cards, query) : [];
   return (
@@ -141,6 +145,7 @@ export function SettingsNav({
               </a>
             ))}
           </div>
+          <div ref={list}>
           {tab === 'basic' ? (
             <nav
               className="settings-tabs"
@@ -180,6 +185,7 @@ export function SettingsNav({
               </details>
             ))
           )}
+          </div>
         </>
       )}
     </>

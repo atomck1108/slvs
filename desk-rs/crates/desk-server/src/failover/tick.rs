@@ -136,7 +136,7 @@ impl Failover {
     }
 
     pub(super) fn continue_msg(&self) -> OutgoingMessage {
-        OutgoingMessage { display_text: self.cfg.continue_text.clone(), with_context: false, prompt: self.cfg.continue_text.clone(), images: vec![], attachments: vec![] }
+        OutgoingMessage::panel(&self.cfg.continue_text)
     }
 
     /// Запомнить: ход сессии сорвался, переключиться не на что — продолжить сам, когда освободится.

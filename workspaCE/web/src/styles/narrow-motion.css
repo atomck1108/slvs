@@ -9,11 +9,12 @@
   }
 }
 
-/* «Уменьшить движение» в системе: ни анимаций, ни переходов (спиннер — неподвижное кольцо). */
+/* «Уменьшить движение» в системе: ни анимаций, ни переходов (спиннер — неподвижное кольцо; ::backdrop — подложка диалога). */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  *::backdrop {
     animation: none !important;
     transition: none !important;
   }

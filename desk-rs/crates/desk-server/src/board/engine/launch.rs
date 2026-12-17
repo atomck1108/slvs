@@ -85,11 +85,13 @@ async fn launch_phase_now(desk: &Arc<Desk>, ctx: &ProjectCtx, id: &str, phase: &
             super::super::prompt_tier::Tier::Short => &cfg.board.short_prompts,
             super::super::prompt_tier::Tier::Detailed => &cfg.board.prompts,
         };
+        // Метка панели: после перечитывания транскрипта лента видит в нём сообщение панели, не владельца.
         let mut text = if phase == RESTART_PHASE || phase == RECOVER_PHASE {
             restart_text(phase, &status, prompts.for_phase(&status))
         } else {
             prompts.for_phase(phase).to_string()
         };
+        text = format!("{} {text}", crate::claude_api::PANEL_MARK);
         // Проверки проекта из его CLAUDE.md — до вердикта «готово»: в Review, а у модели без хода
         // Review (`transitions::skips_review`) — в Running и при возврате в работу.
         let restart = phase == RESTART_PHASE || phase == RECOVER_PHASE;

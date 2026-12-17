@@ -63,7 +63,10 @@ pub async fn deliver_curator(desk: &Arc<Desk>, pid: &str, text: &str, wake: bool
         };
         if let Some(id) = id {
             let (images, attachments) = crate::uploads::files_for_message(&desk.paths.data_dir, files);
-            let msg = OutgoingMessage { display_text: text.to_string(), with_context: false, prompt: text.to_string(), images, attachments };
+            // Без своей метки (`[доска]`, `[MCP]`…) — метка панели: это не владелец, и лента покажет
+            // служебной строкой (итог секретного файла и т. п.).
+            let text = if text.starts_with('[') { text.to_string() } else { format!("{} {text}", crate::claude_api::PANEL_MARK) };
+            let msg = OutgoingMessage { display_text: text.clone(), with_context: false, prompt: text, images, attachments };
             let msg = super::super::memory::prepare_for(desk, pid, &super::super::memory::Agent::Curator, msg);
             if backend.send(&id, msg).await.is_ok() {
                 board.metrics.wake(pid, super::super::metrics::WAKE_EVENT);

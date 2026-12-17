@@ -39,6 +39,7 @@ import { LAUNCHES, STATUS_LABEL, modelName, nativeActions } from './board/labels
 import { ModelTag } from './board/ModelTag.tsx';
 import { useFocusTask } from './board/useFocusTask.ts';
 import { useFrozenTasks } from './board/useFrozenTasks.ts';
+import { useBoardFx } from '../fx.ts';
 
 interface Props {
   project: ProjectInfo;
@@ -149,6 +150,13 @@ export function BoardView({ project, tick, agentId, onCurator }: Props) {
     return layoutColumns((data?.tasks ?? []).filter(cardFilter).filter(matches), columnSettings, revealed, rb.counts);
   }, [data, cardFilter, query, columnSettings, revealed, rb.counts]);
   const neighbours = useMemo(() => new Map(layout.visible.map(({ col, items }) => [col.key, columnNeighbours(items)])), [layout]);
+  // Новая карточка появляется, переехавшая в другую колонку или на другое место — плавно едет (fx.ts).
+  const boardRef = useRef<HTMLDivElement>(null);
+  const places = useMemo(
+    () => (data ? new Map(layout.visible.flatMap(({ col, items }) => items.map((t, i) => [t.id, `${col.key}:${i}`] as const))) : null),
+    [data, layout],
+  );
+  useBoardFx(boardRef, places, project.id);
   const compact = columnSettings.compact !== false;
   // Done свёрнута до заголовков, пока не раскрыли (раскрытие — на этом устройстве).
   // Переход по ссылке «#12» из чата: #/p/<проект>/board?task=12 — карточка подсвечивается.
@@ -301,6 +309,7 @@ export function BoardView({ project, tick, agentId, onCurator }: Props) {
       )}
       <div
         className="board"
+        ref={boardRef}
         style={{ gridTemplateColumns: `repeat(${Math.max(layout.visible.length, 1)}, minmax(220px, 1fr))` }}
       >
         {layout.visible.map(({ col, items }) => {
@@ -343,6 +352,7 @@ export function BoardView({ project, tick, agentId, onCurator }: Props) {
                 ? items.map((t) => (
                     <div
                       key={t.id}
+                      data-fx-key={t.id}
                       className={`board-done-row${focusNumber !== null && t.number === focusNumber ? ' focused' : ''}`}
                       data-task-number={t.number}
                       title={`${t.title}${t.updatedAt ? ` · ${relativeTime(t.updatedAt)}` : ''}`}

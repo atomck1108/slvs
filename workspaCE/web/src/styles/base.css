@@ -11,6 +11,10 @@
   /* Разовые переходы (выезд панели, тост, полосы): быстрый старт и долгое мягкое торможение — основной путь
      проходится за первые кадры, а конец не «доезжает рывком», когда кадров мало (окно без DMA-BUF). */
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  /* Длительности разовых анимаций (fx.css, fx.ts FX_MS): отклик и выход, появление, переезд и рост. */
+  --fx-fast: 120ms;
+  --fx-base: 180ms;
+  --fx-slow: 240ms;
 
   --bg: #faf7fc;
   --surface: #ffffff;
@@ -546,6 +550,11 @@ a.chip:hover {
 .banner.error {
   background: var(--err-soft);
   color: var(--err-text);
+}
+
+.banner.mcp-pending-bar {
+  align-items: center;
+  justify-content: space-between;
 }
 
 .spinner {

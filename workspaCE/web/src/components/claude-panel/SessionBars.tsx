@@ -1,7 +1,8 @@
-// Плашки над полем ввода: сессия закрыта, перезапуск MCP, оборванный ход; связь, зависание, лимиты, петля.
+// Плашки над полем ввода: сессия закрыта, секретный файл и MCP на одобрение, перезапуск MCP, оборванный ход; связь, зависание, лимиты, петля.
 import type { DeskContextValue } from '../../desk.ts';
 import type { ChatItem, SessionState } from '../../../../shared/types.ts';
-import { McpRestartBar } from '../ProjectMcp.tsx';
+import { McpPendingBar, McpRestartBar } from '../ProjectMcp.tsx';
+import { SecretBars } from '../SecretBars.tsx';
 import { ExhaustedBar, LoopBar, StallBar } from '../SessionDiag.tsx';
 import type { useModels } from '../ModelPicker.tsx';
 import { t } from '../../i18n/index.ts';
@@ -36,6 +37,8 @@ export function SessionBars(p: {
         </div>
       )}
 
+      <SecretBars projectId={p.projectId} />
+      <McpPendingBar projectId={p.projectId} />
       {!ended && p.mine && (
         <McpRestartBar
           projectId={p.projectId}

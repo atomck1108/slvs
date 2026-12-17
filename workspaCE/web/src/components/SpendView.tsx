@@ -84,6 +84,10 @@ function BarChart({ columns, series, stacked, aria }: { columns: Column[]; serie
   const step = labelStep(n, plotW);
   const ticks = low < 0 ? [low, 0, top / 2, top] : [0, top / 2, top];
   const hc = hover !== null ? columns[hover] : null;
+  // Скругление конца столбика задаёт тема (`--sp-bar-r`: у «Пульта» 0 — квадратные столбики).
+  const rv = ref.current ? parseFloat(getComputedStyle(ref.current).getPropertyValue('--sp-bar-r')) : NaN;
+  const r = Number.isFinite(rv) ? rv : 4;
+  const base = PAD.t + plotH;
   return (
     <div
       className="sp-chart"
@@ -97,6 +101,31 @@ function BarChart({ columns, series, stacked, aria }: { columns: Column[]; serie
           role="img"
           aria-label={aria}
         >
+          {/* Вертикальные направляющие и линейка делений под графиком — видны только в теме «Пульт» (SpendView.css). */}
+          {columns.map((_, i) => {
+            const cx = PAD.l + i * band + band / 2;
+            const major = i % step === 0;
+            return (
+              <g key={`r${i}`}>
+                {major && (
+                  <line
+                    x1={cx}
+                    x2={cx}
+                    y1={PAD.t}
+                    y2={base}
+                    className="sp-vguide"
+                  />
+                )}
+                <line
+                  x1={cx}
+                  x2={cx}
+                  y1={base + 1}
+                  y2={base + (major ? 6 : 3)}
+                  className="sp-xtick"
+                />
+              </g>
+            );
+          })}
           {ticks.map((tk) => (
             <g key={tk}>
               <line
@@ -135,7 +164,8 @@ function BarChart({ columns, series, stacked, aria }: { columns: Column[]; serie
                     return (
                       <path
                         key={p.key}
-                        d={last ? barPath(x0, y1, groupW, hh, 4) : `M${x0},${y1}h${groupW}v${hh}h${-groupW}Z`}
+                        className="sp-bar"
+                        d={last ? barPath(x0, y1, groupW, hh, r) : `M${x0},${y1}h${groupW}v${hh}h${-groupW}Z`}
                         fill={color(series, p.key)}
                       />
                     );
@@ -146,13 +176,15 @@ function BarChart({ columns, series, stacked, aria }: { columns: Column[]; serie
                   return v >= 0 ? (
                     <path
                       key={p.key}
-                      d={barPath(x, y(v), each, y(0) - y(v), 4)}
+                      className="sp-bar"
+                      d={barPath(x, y(v), each, y(0) - y(v), r)}
                       fill={color(series, p.key)}
                     />
                   ) : (
                     <path
                       key={p.key}
-                      d={barDownPath(x, y(0), each, y(v) - y(0), 4)}
+                      className="sp-bar down"
+                      d={barDownPath(x, y(0), each, y(v) - y(0), r)}
                       fill={color(series, p.key)}
                     />
                   );

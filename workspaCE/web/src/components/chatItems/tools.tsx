@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { useCheckPop } from '../../fx.ts';
 import { useOpen } from './openState.tsx';
 import type { ChatItem } from '../../../../shared/types.ts';
 import { shortPath, useDesk } from '../../desk.ts';
@@ -77,8 +79,14 @@ export function ToolInput({ name, input, shown }: { name: string; input: unknown
 }
 
 export function StatusIcon({ status }: { status: GroupStatus | 'denied' }) {
+  // Спиннер сменился галочкой — она щёлкает (fx.ts); пришедшая готовой из истории — нет.
+  const ref = useRef<HTMLSpanElement>(null);
+  useCheckPop(ref, status === 'ok');
   return (
-    <span className="tool-status">
+    <span
+      className="tool-status"
+      ref={ref}
+    >
       {status === 'running' ? (
         <span className="spinner small" />
       ) : status === 'ok' ? (

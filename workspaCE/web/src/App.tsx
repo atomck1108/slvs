@@ -314,7 +314,7 @@ export function App() {
           {toasts.map((t) => (
             <div
               key={t.id}
-              className={`toast ${t.tone}`}
+              className={`toast ${t.tone}${t.leaving ? ' leaving' : ''}`}
             >
               {t.text}
             </div>

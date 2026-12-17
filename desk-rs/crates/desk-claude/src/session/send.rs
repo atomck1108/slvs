@@ -307,7 +307,7 @@ impl DeskSession {
             return;
         }
         inner.auto_continued += 1;
-        let input = UserInput { display_text: "↻ Продолжаю сам: прошлый ход оборвался".into(), with_context: false, prompt: crate::turn_error::CONTINUE_PROMPT.into(), images: vec![], attachments: vec![] };
+        let input = UserInput { display_text: "↻ Продолжаю сам: прошлый ход оборвался".into(), with_context: false, prompt: format!("[S.L.V.S.] {}", crate::turn_error::CONTINUE_PROMPT), images: vec![], attachments: vec![] };
         self.log("turn", "ход оборвался — продолжаю сам (один раз)");
         if let Err(e) = self.deliver(inner, &input) {
             self.log("turn", &format!("продолжение не ушло: {e:#}"));

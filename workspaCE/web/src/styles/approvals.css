@@ -358,3 +358,8 @@
   white-space: nowrap;
 }
 
+
+.banner.secret-bar {
+  display: block;
+  background: var(--warn-soft);
+}

@@ -501,7 +501,7 @@ async fn stop_interrupts_queues_and_resumes_in_order() {
     stop.tick(dyn_env.clone(), &env.limits(true).await, t(12, 1)).await;
     wait_for("продолжение", || env.backend.sent.lock().unwrap().len() == 3).await;
     let sent = env.backend.sent.lock().unwrap().clone();
-    assert_eq!(sent[0], ("run".to_string(), DEFAULT_CONTINUE.to_string()));
+    assert_eq!(sent[0], ("run".to_string(), format!("[S.L.V.S.] {DEFAULT_CONTINUE}")));
     assert_eq!(sent[1], ("idle".to_string(), "сделай тесты".to_string()));
     assert_eq!(sent[2], ("new-0".to_string(), "закрытый".to_string()));
     {

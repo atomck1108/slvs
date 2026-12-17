@@ -1,8 +1,14 @@
 import { t, tMap } from '../../i18n/index.ts';
 
-export type Theme = 'system' | 'light' | 'dark';
-const THEMES: Theme[] = ['system', 'light', 'dark'];
-const THEME_LABEL = tMap<Theme>({ system: 'settings.theme.system', light: 'settings.theme.light', dark: 'settings.theme.dark' });
+/** `console` — «Пульт»: янтарь на почти чёрном, квадратные углы (токены и правила — styles/console.css). */
+export type Theme = 'system' | 'light' | 'dark' | 'console';
+const THEMES: Theme[] = ['system', 'light', 'dark', 'console'];
+const THEME_LABEL = tMap<Theme>({
+  system: 'settings.theme.system',
+  light: 'settings.theme.light',
+  dark: 'settings.theme.dark',
+  console: 'settings.theme.console',
+});
 
 /** Тема оформления: своя у каждого устройства и браузера (localStorage), сервер её не хранит. */
 export function ThemeCard({ theme, onTheme }: { theme: Theme; onTheme: (t: Theme) => void }) {

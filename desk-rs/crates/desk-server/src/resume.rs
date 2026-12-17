@@ -581,7 +581,7 @@ async fn resume_chat(desk: &Arc<Desk>, s: &SessionSnap) -> anyhow::Result<()> {
             m
         }
         (Some(q), false) => q.clone().into(),
-        (None, _) => OutgoingMessage { display_text: cont.clone(), with_context: false, prompt: cont, images: vec![], attachments: vec![] },
+        (None, _) => OutgoingMessage::panel(&cont),
     };
     let state = desk.claude().session(&id).ok_or_else(|| anyhow::anyhow!("сессия закрылась"))?;
     // Остановка Claude на 95 % и переключение моделей решают как обычно (очередь до сброса или запасная).

@@ -29,6 +29,8 @@ pub async fn send_to_task(desk: &Arc<Desk>, pid: &str, id: &str, text: &str, fil
     let prompt = match from {
         "curator" => format!("[куратор] {body}"),
         "owner" => body.clone(),
+        // Итоги, которые шлёт сама панель (секретный файл…): метка панели — лента покажет служебной строкой.
+        "панель" => format!("{} {body}", crate::claude_api::PANEL_MARK),
         other => format!("[{other}] {body}"),
     };
     // Задача ждёт в очереди (места, пересечения файлов, разморозки): сообщение ждёт с ней и уйдёт

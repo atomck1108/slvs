@@ -15,6 +15,7 @@ assert.equal(
   "События доски (2): #86 «Модалка»: ход закончен.",
 );
 assert.equal(serviceMessage("[куратор] сделай так")?.from, "curator");
+assert.equal(serviceMessage("▶ продолжаю после перезапуска")?.gist, "продолжаю после перезапуска");
 assert.equal(serviceMessage("[из Telegram] привет"), null);
 assert.equal(serviceMessage("обычное сообщение"), null);
 
